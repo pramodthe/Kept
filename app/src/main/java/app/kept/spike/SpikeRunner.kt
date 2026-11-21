@@ -169,18 +169,13 @@ class SpikeRunner(private val context: Context, private val log: (String) -> Uni
         else -> m.toString()
     }
 
-    private fun loadNotes(): List<SpikeNote> =
-        context.assets.open("spike/notes.jsonl").bufferedReader().readLines()
-            .filter { it.isNotBlank() }
-            .map { Json.decodeFromString(SpikeNote.serializer(), it) }
+    private fun loadNotes(): List<SpikeNote> = SpikeNotes.load(context)
 
     private fun norm(s: String) = s.replace(Regex("\\s+"), " ").trim()
     private fun exact(src: String, q: String) = q.isNotBlank() && norm(src).contains(norm(q))
     private fun loose(s: String) = s.lowercase().replace(Regex("[^a-z0-9£ ]"), "").replace(Regex("\\s+"), " ").trim()
     private fun tolerant(src: String, q: String) = q.isNotBlank() && loose(src).contains(loose(q))
     private fun pct(a: Int, b: Int) = if (b == 0) 0.0 else Math.round(1000.0 * a / b) / 10.0
-
-    @Serializable data class SpikeNote(val id: String, val date: String, val kind: String, val text: String)
 
     @Serializable data class NoteResult(
         val id: String, val ok: Boolean, val ms: Long, val source: String? = null, val attempts: Int = 1,

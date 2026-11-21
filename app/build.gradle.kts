@@ -22,6 +22,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -63,4 +64,26 @@ dependencies {
     implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
     ksp("com.google.firebase:firebase-ai-ksp-processor:17.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    // On-device STT (ML Kit GenAI, used when available) and embeddings (EmbeddingGemma via MediaPipe)
+    implementation("com.google.mlkit:genai-speech-recognition:1.0.0-alpha2")
+    implementation("com.google.mediapipe:tasks-text:1.2.3")
+
+    // Persistence and background work
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.lifecycle:lifecycle-process:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.compose.material:material-icons-extended")
+
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }

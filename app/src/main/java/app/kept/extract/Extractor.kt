@@ -1,0 +1,137 @@
+package app.kept.extract
+
+import androidx.room.withTransaction
+import app.kept.ai.AiClient
+import app.kept.ai.Extraction
+import app.kept.ai.Prompts
+import app.kept.ai.Source
+import app.kept.data.Evidence
+import app.kept.data.Fact
+import app.kept.data.FactEntity
+import app.kept.data.GraphEntity
+import app.kept.data.EntityAlias
+import app.kept.data.KeptDatabase
+import app.kept.data.MergeDecision
+
+/** Paragraph chunking within the on-device token budget (design.md §6.3: chunk ≤ 2,500 tokens ≈ chars/4). */
+object Chunker {
+    data class Piece(val idx: Int, val text: String, val start: Int, val end: Int)
+
+    fun chunk(text: String, maxChars: Int = 6_000): List<Piece> {
+        // Paragraph ranges, split on blank lines.
+        val paras = mutableListOf<IntRange>(); var from = 0
+        Regex("\\n\\s*\\n").findAll(text).forEach { m -> if (m.range.first > from) paras += from until m.range.first; from = m.range.last + 1 }
+        if (from < text.length) paras += from until text.length
+        paras.removeAll { text.substring(it.first, it.last + 1).isBlank() }
+        if (paras.isEmpty()) return emptyList()
+        val out = mutableListOf<Piece>()
+        var s = paras.first().first; var e = paras.first().last + 1
+        for (r in paras.drop(1)) {
+            if (r.last + 1 - s > maxChars) { out += Piece(out.size, text.substring(s, e), s, e); s = r.first }
+            e = r.last + 1
+        }
+        out += Piece(out.size, text.substring(s, e), s, e)
+        // A single giant paragraph is hard-split on sentence-ish boundaries.
+        return out.flatMap { p -> if (p.text.length <= maxChars) listOf(p) else hardSplit(p, maxChars) }
+            .mapIndexed { i, p -> p.copy(idx = i) }
+    }
+
+    private fun hardSplit(p: Piece, maxChars: Int): List<Piece> {
+        val out = mutableListOf<Piece>(); var s = 0
+        while (s < p.text.length) {
+            var e = minOf(p.text.length, s + maxChars)
+            if (e < p.text.length) p.text.lastIndexOf(". ", e).takeIf { it > s + maxChars / 2 }?.let { e = it + 1 }
+            out += Piece(0, p.text.substring(s, e), p.start + s, p.start + e); s = e
+        }
+        return out
+    }
+}
+
+/** Runs on-device extraction over a note and returns validated, grounded results (R4, R5). */
+class Extractor(private val ai: AiClient) {
+    data class Output(val result: Validator.Result, val source: Source, val producer: String, val latencyMs: Long)
+
+    suspend fun run(noteDate: String, text: String): Output {
+        val pieces = Chunker.chunk(text)
+        var latency = 0L
+        var source = Source.ON_DEVICE
+        val merged = pieces.map { p ->
+            val r = ai.extract(noteDate, p.text)
+            latency += r.latencyMs
+            if (r.source == Source.IN_CLOUD) source = Source.IN_CLOUD
+            r.value
+        }.let { parts -> Extraction(parts.flatMap { it.entities }, parts.flatMap { it.facts }) }
+        return Output(Validator.validate(text, noteDate, merged), source, ai.onDeviceModelName(), latency)
+    }
+}
+
+/**
+ * Transactional per-note write (task 9.4): previous model facts for the note are replaced, entities are
+ * resolved against the alias table, evidence is stored, and the cleanup pass removes orphans (§4.2).
+ */
+class ExtractionWriter(private val db: KeptDatabase) {
+    data class Summary(val facts: Int, val review: Int, val newEntities: Int, val linkedEntities: Int)
+
+    suspend fun write(noteId: Long, noteDate: String, out: Extractor.Output, afterWrite: suspend () -> Unit = {}): Summary =
+        db.withTransaction {
+            val g = db.graph()
+            g.deleteModelFactsForNote(noteId)
+
+            val different = g.mergeDecisions().filter { it.decision == MergeDecision.Decision.DIFFERENT }
+                .map { it.aliasA to it.aliasB }.toSet()
+            val resolver = EntityResolver(
+                g.allAliases().map { a -> EntityResolver.Alias(a.entityId, g.entity(a.entityId)?.type ?: "thing", a.normalizedAlias) },
+                different,
+            )
+            val now = System.currentTimeMillis()
+            var created = 0; var linked = 0
+            val ids = HashMap<String, Pair<Long, Boolean>>()   // Validator.norm(name) → (entityId, fuzzy)
+
+            suspend fun resolve(name: String, type: String, relationship: String?): Pair<Long, Boolean> {
+                ids[Validator.norm(name)]?.let { return it }
+                val r = when (val res = resolver.resolve(name, type)) {
+                    is EntityResolver.Resolution.Existing -> {
+                        g.entity(res.entityId)?.let { e -> if (noteDate > e.lastSeen) g.updateEntity(e.copy(lastSeen = noteDate)) }
+                        linked++; res.entityId to false
+                    }
+                    is EntityResolver.Resolution.Fuzzy -> { linked++; res.entityId to true }
+                    is EntityResolver.Resolution.New -> {
+                        val attrs = (res.relationship ?: relationship)?.let { """{"relationship":${quoteJson(it)}}""" } ?: "{}"
+                        val id = g.insertEntity(GraphEntity(type = res.type, canonicalName = res.canonical, attributesJson = attrs,
+                            firstSeen = noteDate, lastSeen = noteDate))
+                        g.insertAlias(EntityAlias(entityId = id, alias = name.trim(), normalizedAlias = res.normalized))
+                        resolver.add(EntityResolver.Alias(id, res.type, res.normalized))
+                        created++; id to false
+                    }
+                }
+                ids[Validator.norm(name)] = r
+                return r
+            }
+
+            val v = out.result
+            v.entities.forEach { resolve(it.name, it.type, it.relationship) }
+            var review = 0
+            for (f in v.facts) {
+                val links = f.entities.map { name ->
+                    val type = v.entities.firstOrNull { Validator.norm(it.name) == Validator.norm(name) }?.type ?: "thing"
+                    resolve(name, type, null)
+                }
+                val needsReview = f.needsReview || links.any { it.second }
+                if (needsReview) review++
+                val factId = g.insertFact(Fact(
+                    type = f.type, summary = f.summary, factDate = f.date ?: noteDate, due = f.due, reason = f.reason,
+                    confidence = f.confidence, state = if (needsReview) Fact.State.REVIEW else Fact.State.ACCEPTED,
+                    source = Fact.Source.MODEL, producer = out.producer, promptVersion = Prompts.EXTRACT_VERSION,
+                    inferenceSource = out.source.name, createdAt = now,
+                ))
+                links.distinctBy { it.first }.forEach { (eid, _) -> g.insertFactEntity(FactEntity(factId, eid)) }
+                g.insertEvidence(Evidence(factId = factId, noteId = noteId, start = f.span.start, end = f.span.end,
+                    quote = f.quote, match = if (f.span.exact) Evidence.Match.EXACT else Evidence.Match.TOLERANT))
+            }
+            g.deleteOrphanModelFacts(); g.deleteOrphanEntities(); g.deleteOrphanEmbeddings()
+            afterWrite()
+            Summary(v.facts.size, review, created, linked)
+        }
+
+    private fun quoteJson(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+}

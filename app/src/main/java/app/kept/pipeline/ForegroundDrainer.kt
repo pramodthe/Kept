@@ -1,0 +1,139 @@
+package app.kept.pipeline
+
+import android.util.Log
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import app.kept.ai.AiException
+import app.kept.ai.AiFailure
+import app.kept.data.Job
+import app.kept.data.KeptDatabase
+import app.kept.data.Note
+import app.kept.extract.ExtractionWriter
+import app.kept.extract.Extractor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class DrainerStatus(
+    val running: Boolean = false,
+    val currentNoteId: Long? = null,
+    val pausedUntil: Long? = null,
+    val lastError: String? = null,
+)
+
+/**
+ * Runs Gemini Nano extraction jobs only while the app is in the foreground (design.md §5.3): AICore
+ * rejects background use (BACKGROUND_USE_BLOCKED), even from WorkManager or a foreground service.
+ * One job at a time; exponential backoff on BUSY; 15-minute pause on battery quota.
+ */
+class ForegroundDrainer(
+    private val db: KeptDatabase,
+    private val queue: JobQueue,
+    private val extractor: Extractor,
+    private val writer: ExtractionWriter,
+    private val embedModelId: () -> String,
+    private val scope: CoroutineScope,
+) : DefaultLifecycleObserver {
+
+    private val _status = MutableStateFlow(DrainerStatus())
+    val status: StateFlow<DrainerStatus> = _status
+    private var loop: kotlinx.coroutines.Job? = null
+
+    override fun onStart(owner: LifecycleOwner) {
+        if (loop?.isActive == true) return
+        loop = scope.launch { drain() }
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        loop?.cancel(); loop = null
+        _status.value = _status.value.copy(running = false, currentNoteId = null)
+    }
+
+    private suspend fun drain() {
+        while (scope.isActive) {
+            val job = queue.next(Job.Kind.EXTRACT)
+            if (job == null) {
+                _status.value = _status.value.copy(running = false, currentNoteId = null)
+                val wait = queue.earliestPending(Job.Kind.EXTRACT)?.let { (it - JobQueue.now()).coerceIn(500, 60_000) } ?: 60_000
+                withTimeoutOrNull(wait) { queue.wake.filter { it == Job.Kind.EXTRACT }.first() }
+                continue
+            }
+            process(job)
+        }
+    }
+
+    private suspend fun process(job: Job) {
+        val note = db.notes().get(job.noteId)
+        if (note == null || note.trashedAt != null) { queue.done(job); return }
+        _status.value = DrainerStatus(running = true, currentNoteId = note.id)
+        db.notes().setStatus(note.id, Note.Status.PROCESSING)
+        try {
+            val out = extractor.run(note.noteDate, note.text)
+            val s = writer.write(note.id, note.noteDate, out) {
+                queue.done(job)
+                queue.enqueueEmbed(note.id, note.text, embedModelId())
+                db.notes().setStatus(note.id, Note.Status.PROCESSED)
+            }
+            queue.notifyEmbed()
+            Log.i(TAG, "note ${note.id}: ${s.facts} facts (${s.review} review), +${s.newEntities} entities, ${out.latencyMs} ms ${out.source}")
+            _status.value = DrainerStatus()
+        } catch (e: CancellationException) {
+            // App went to background mid-call: put the job back untouched (no attempt penalty).
+            withContext(NonCancellable) {
+                db.jobs().finish(job.id, Job.State.PENDING, "interrupted", 0, JobQueue.now())
+                db.notes().setStatus(note.id, Note.Status.QUEUED)
+            }
+            throw e
+        } catch (e: AiException) {
+            handleFailure(job, note, e.failure, e.message ?: e.failure.name)
+        } catch (e: Exception) {
+            Log.e(TAG, "extract failed for note ${note.id}", e)
+            handleFailure(job, note, AiFailure.OTHER, "${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private suspend fun handleFailure(job: Job, note: Note, failure: AiFailure, msg: String) {
+        val now = JobQueue.now()
+        Log.w(TAG, "note ${note.id} attempt ${job.attempts}: $failure $msg")
+        when (failure) {
+            AiFailure.BUSY, AiFailure.POLICY -> {
+                val backoff = (2_000L shl (job.attempts - 1).coerceIn(0, 5)).coerceAtMost(60_000)
+                if (failure == AiFailure.POLICY && job.attempts >= MAX_ATTEMPTS) return fail(job, note, msg)
+                queue.retryAt(job, now + backoff, msg); db.notes().setStatus(note.id, Note.Status.QUEUED)
+            }
+            AiFailure.QUOTA -> {
+                queue.retryAt(job, now + QUOTA_PAUSE_MS, msg); db.notes().setStatus(note.id, Note.Status.QUEUED)
+                _status.value = DrainerStatus(pausedUntil = now + QUOTA_PAUSE_MS, lastError = "On-device AI is resting (battery quota)")
+            }
+            AiFailure.BACKGROUND_BLOCKED -> {
+                db.jobs().finish(job.id, Job.State.PENDING, msg, now + 1_000, now); db.notes().setStatus(note.id, Note.Status.QUEUED)
+            }
+            AiFailure.MODEL_UNAVAILABLE -> {
+                queue.retryAt(job, now + 5 * 60_000, msg); db.notes().setStatus(note.id, Note.Status.PENDING_MODEL)
+                _status.value = DrainerStatus(lastError = "On-device model not ready")
+            }
+            AiFailure.OTHER -> if (job.attempts >= MAX_ATTEMPTS) fail(job, note, msg) else {
+                queue.retryAt(job, now + 5_000L * job.attempts, msg); db.notes().setStatus(note.id, Note.Status.QUEUED)
+            }
+        }
+    }
+
+    private suspend fun fail(job: Job, note: Note, msg: String) {
+        queue.fail(job, msg); db.notes().setStatus(note.id, Note.Status.FAILED)
+        _status.value = DrainerStatus(lastError = msg.take(120))
+    }
+
+    companion object {
+        const val TAG = "KeptPipeline"
+        const val MAX_ATTEMPTS = 3
+        const val QUOTA_PAUSE_MS = 15 * 60_000L
+    }
+}

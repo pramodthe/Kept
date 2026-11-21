@@ -26,7 +26,7 @@
 
 - [ ] 3. Create the project skeleton
   - [x] 3.1 `git init`; add Apache-2.0 `LICENSE`, `.gitignore` (incl. `google-services.json`, `local.properties`) — README stub still to do
-  - [ ] 3.2 Compose + Material 3 + Hilt + Room + KSP + kotlinx-serialization; package layout per design.md §3.1
+  - [x] 3.2 Compose + Material 3 + Hilt + Room + KSP + kotlinx-serialization; package layout per design.md §3.1 — done without Hilt (manual `AppGraph`, saves build time)
   - [x] 3.3 Add and pin `firebase-ai`, `firebase-ai-ondevice` (not in BoM), `firebase-ai-ksp-processor`, `firebase-appcheck-debug`; record resolved versions in design.md §15.2
   - [ ] 3.4 App Check debug provider; register the debug token from Logcat in the console
   - [x] 3.5 (spike version in `spike/SpikeRunner.kt`) `AiClient` minimal: one `generateText` call per route; log `inferenceSource` and latency
@@ -40,11 +40,11 @@
 - [ ] 5. Spikes (each timeboxed; record results in `bench/results/day1/`)
   - [x] 5.1 **Extraction spike** (3 h) — PASS with extract.v2: validity 100%, exact quotes 96.3%, 2.7 facts/note, 0 ungrounded entities, p50 7.7 s (see `bench/results/day1/summary.md`): `Extraction` schema + `extract.v1` prompt on the 10 notes, `ONLY_ON_DEVICE`; measure JSON validity, exact-quote rate, latency; try `PREVIEW_FAST` vs `STABLE`
     - _Requirements: 4.1, 4.3, 5.1 · Bench: B1, B8_
-  - [ ] 5.2 **STT spike** (1 h): ML Kit GenAI Speech Recognition `checkStatus()` (Advanced/Basic) and transcribe a recorded file; else platform on-device `SpeechRecognizer`
+  - [x] 5.2 **STT spike** (1 h) — platform on-device `SpeechRecognizer` chosen (605 ms / 14 s audio, WER 15%); ML Kit GenAI Advanced gated off on this device (`AICORE_NOT_ENABLED_RUNTIME_LIMITS`):: ML Kit GenAI Speech Recognition `checkStatus()` (Advanced/Basic) and transcribe a recorded file; else platform on-device `SpeechRecognizer`
     - _Requirements: 2.2, 2.4_
-  - [ ] 5.3 **Embedder spike** (3 h max): EmbeddingGemma 2 via MediaPipe Universal Embedder (load from `filesDir`, embed text + image, latency, memory); fallback EmbeddingGemma 1 via Text Embedder
+  - [x] 5.3 **Embedder spike** (3 h max) — EmbeddingGemma 300M `.task` via MediaPipe `tasks-text:1.2.3`, 256d Matryoshka: load 277 ms, embed p50 490 ms, retrieval top-1 8/8:: EmbeddingGemma 2 via MediaPipe Universal Embedder (load from `filesDir`, embed text + image, latency, memory); fallback EmbeddingGemma 1 via Text Embedder
     - _Requirements: 6.1 · Bench: B8_
-  - [ ] 5.4 **Vector benchmark** (30 min): brute-force cosine over 10k × 256 random vectors on device
+  - [x] 5.4 **Vector benchmark** (30 min) — p50 2.2 ms, p95 2.3 ms:: brute-force cosine over 10k × 256 random vectors on device
     - _Requirements: 6.2 · Bench: B8_
 
 - [ ] **Checkpoint 0 — Go / no-go**
@@ -58,34 +58,34 @@
 ## Phase 1 — Data, capture and the pipeline (Day 2 · Nov 23)
 
 - [ ] 6. Implement the database
-  - [ ] 6.1 Room entities and DAOs for all tables in design.md §4.1, incl. `NoteFts` (FTS4)
-  - [ ] 6.2 Cascades and cleanup pass (evidence → orphan facts → orphan entities)
-  - [ ] 6.3 Two-hop recursive CTE query (design.md §4.3)
-  - [ ] 6.4 Room tests: cascades, CTE, FTS, dedupe-key uniqueness
+  - [x] 6.1 Room entities and DAOs for all tables in design.md §4.1, incl. `NoteFts` (FTS4) — + `Fact.inference_source` for the badge
+  - [x] 6.2 Cascades and cleanup pass (evidence → orphan facts → orphan entities)
+  - [x] 6.3 Two-hop recursive CTE query (design.md §4.3)
+  - [x] 6.4 Room tests: cascades, CTE, FTS, dedupe-key uniqueness — `DatabaseTest`, 5/5 on device
   - _Requirements: 1.6, 4.6, 5.5, 6.7_
 
 - [ ] 7. Implement capture
-  - [ ] 7.1 Capture timeline screen + compose screen (no title/folder/tag; back-dating; mood chip)
-  - [ ] 7.2 Share-sheet receiver (`ACTION_SEND`, `text/plain`) with source app name
-  - [ ] 7.3 Voice recorder: save audio to app storage; playback in note detail
-  - [ ] 7.4 `Transcriber` with the engine chosen in 5.2; editable transcript
+  - [x] 7.1 Capture timeline screen + compose screen (no title/folder/tag; back-dating; mood chip)
+  - [x] 7.2 Share-sheet receiver (`ACTION_SEND`, `text/plain`) with source app name — verified via adb
+  - [x] 7.3 Voice recorder: save audio to app storage; playback in note detail — 16 kHz WAV; live speech test pending
+  - [x] 7.4 `Transcriber` with the engine chosen in 5.2; editable transcript
   - _Requirements: 1.1–1.5, 2.1–2.5_
 
 - [ ] 8. Implement durable processing
-  - [ ] 8.1 `JobQueue` over the `Job` table with dedupe keys and process-death reset (`running` → `pending`)
-  - [ ] 8.2 `ForegroundDrainer` bound to `ProcessLifecycleOwner`; one Nano job at a time; backoff for `BUSY`; 15-min pause on quota
-  - [ ] 8.3 WorkManager `EmbedWorker` (and later `OcrWorker`) with retries
-  - [ ] 8.4 "Organizing your notes… n left" indicator
-  - [ ] 8.5 Instrumented test: kill app mid-extraction → resume with no loss or duplicates
+  - [x] 8.1 `JobQueue` over the `Job` table with dedupe keys and process-death reset (`running` → `pending`)
+  - [x] 8.2 `ForegroundDrainer` bound to `ProcessLifecycleOwner`; one Nano job at a time; backoff for `BUSY`; 15-min pause on quota
+  - [x] 8.3 WorkManager `EmbedWorker` (and later `OcrWorker`) with retries
+  - [x] 8.4 "Organizing your notes… n left" indicator
+  - [x] 8.5 Instrumented test: kill app mid-extraction → resume with no loss or duplicates — verified on device with `am force-stop` mid-extraction (3 notes, 1 running, 1 embed running → all processed once); recovery logic covered by `DatabaseTest`
   - _Requirements: 3.1–3.8_
 
 - [ ] 9. Implement extraction
-  - [ ] 9.1 `Extractor`: chunking by paragraph with token budget; `ONLY_ON_DEVICE`; merge chunk results
-  - [ ] 9.2 `Validator`: exact substring → tolerant match → cap/discard; entity/date support caps; review state for low confidence
-  - [ ] 9.3 `EntityResolver`: normalize, exact alias, relationship terms, fuzzy → provisional + review card, remember decisions
-  - [ ] 9.4 Transactional write per note (replace previous model facts for that note)
-  - [ ] 9.5 Note detail: highlighted evidence spans; facts list with **On-device** badge
-  - [ ] 9.6 Unit tests: Validator, EntityResolver
+  - [x] 9.1 `Extractor`: chunking by paragraph with token budget; `ONLY_ON_DEVICE`; merge chunk results
+  - [x] 9.2 `Validator`: exact substring → tolerant match → cap/discard; entity/date support caps; review state for low confidence
+  - [x] 9.3 `EntityResolver`: normalize, exact alias, relationship terms, fuzzy → provisional + review card, remember decisions — review = Keep/Forget on the fact card; merge-decision UI later
+  - [x] 9.4 Transactional write per note (replace previous model facts for that note)
+  - [x] 9.5 Note detail: highlighted evidence spans; facts list with **On-device** badge
+  - [x] 9.6 Unit tests: Validator, EntityResolver — 19/19 JVM tests
   - _Requirements: 4.1–4.7, 5.1–5.5, 10.1, 14.1–14.4 · Bench: B1_
 
 - [ ] **Checkpoint 1** — Typed and spoken notes become accepted facts and entities offline; kill-and-resume works; B1 re-run on 10 notes meets spike thresholds.

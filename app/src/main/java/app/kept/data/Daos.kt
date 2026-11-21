@@ -1,0 +1,220 @@
+package app.kept.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+data class NoteRow(
+    val id: Long,
+    @ColumnInfo(name = "note_date") val noteDate: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    val kind: String,
+    val text: String,
+    val mood: String?,
+    val status: String,
+    @ColumnInfo(name = "source_app") val sourceApp: String?,
+    @ColumnInfo(name = "fact_count") val factCount: Int,
+)
+
+data class FactDepth(val id: Long, val depth: Int)
+
+data class EvidenceSpan(
+    @ColumnInfo(name = "fact_id") val factId: Long,
+    val start: Int,
+    val end: Int,
+    val match: String,
+)
+
+data class FactEntityName(
+    @ColumnInfo(name = "fact_id") val factId: Long,
+    @ColumnInfo(name = "entity_id") val entityId: Long,
+    @ColumnInfo(name = "canonical_name") val name: String,
+    val type: String,
+)
+
+@Dao
+interface NoteDao {
+    @Insert suspend fun insert(note: Note): Long
+    @Update suspend fun update(note: Note)
+
+    @Query("SELECT * FROM Note WHERE id = :id") suspend fun get(id: Long): Note?
+    @Query("SELECT * FROM Note WHERE id = :id") fun observe(id: Long): Flow<Note?>
+
+    @Query("UPDATE Note SET status = :status WHERE id = :id") suspend fun setStatus(id: Long, status: String)
+    @Query("UPDATE Note SET text = :text WHERE id = :id") suspend fun setText(id: Long, text: String)
+
+    @Query(
+        """
+        SELECT n.id, n.note_date, n.created_at, n.kind, n.text, n.mood, n.status, n.source_app,
+               (SELECT COUNT(DISTINCT e.fact_id) FROM Evidence e JOIN Fact f ON f.id = e.fact_id
+                 WHERE e.note_id = n.id AND f.state != 'rejected') AS fact_count
+        FROM Note n WHERE n.trashed_at IS NULL
+        ORDER BY n.note_date DESC, n.created_at DESC
+        """
+    )
+    fun timeline(): Flow<List<NoteRow>>
+
+    /** Full-text search over notes (lexical retrieval signal, design.md §7.1). */
+    @Query(
+        """
+        SELECT Note.* FROM Note JOIN NoteFts ON Note.rowid = NoteFts.rowid
+        WHERE NoteFts MATCH :query AND Note.trashed_at IS NULL
+        """
+    )
+    suspend fun search(query: String): List<Note>
+
+    @Query("UPDATE Note SET trashed_at = :at WHERE id = :id") suspend fun trash(id: Long, at: Long)
+    @Query("DELETE FROM Note WHERE id = :id") suspend fun deleteHard(id: Long)
+    @Query("SELECT COUNT(*) FROM Note") suspend fun count(): Int
+}
+
+@Dao
+interface GraphDao {
+    // ---- entities ----
+    @Insert suspend fun insertEntity(e: GraphEntity): Long
+    @Update suspend fun updateEntity(e: GraphEntity)
+    @Query("SELECT * FROM Entity WHERE id = :id") suspend fun entity(id: Long): GraphEntity?
+    @Query("SELECT * FROM Entity ORDER BY last_seen DESC") fun observeEntities(): Flow<List<GraphEntity>>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAlias(a: EntityAlias): Long
+    @Query("SELECT * FROM EntityAlias") suspend fun allAliases(): List<EntityAlias>
+    @Query("SELECT * FROM MergeDecision") suspend fun mergeDecisions(): List<MergeDecision>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMergeDecision(d: MergeDecision): Long
+
+    // ---- facts ----
+    @Insert suspend fun insertFact(f: Fact): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertFactEntity(fe: FactEntity)
+    @Insert suspend fun insertEvidence(e: Evidence): Long
+    @Query("SELECT * FROM Fact WHERE id = :id") suspend fun fact(id: Long): Fact?
+    @Query("UPDATE Fact SET state = :state WHERE id = :id") suspend fun setFactState(id: Long, state: String)
+
+    @Query(
+        """
+        SELECT DISTINCT f.* FROM Fact f JOIN Evidence e ON e.fact_id = f.id
+        WHERE e.note_id = :noteId AND f.state != 'rejected' ORDER BY e.start
+        """
+    )
+    fun observeFactsForNote(noteId: Long): Flow<List<Fact>>
+
+    @Query(
+        """
+        SELECT DISTINCT f.* FROM Fact f JOIN Evidence e ON e.fact_id = f.id
+        WHERE e.note_id = :noteId AND f.state != 'rejected'
+        """
+    )
+    suspend fun factsForNoteOnce(noteId: Long): List<Fact>
+
+    @Query("SELECT e.fact_id, e.start, e.`end`, e.`match` FROM Evidence e WHERE e.note_id = :noteId ORDER BY e.start")
+    fun observeEvidenceForNote(noteId: Long): Flow<List<EvidenceSpan>>
+
+    @Query(
+        """
+        SELECT fe.fact_id, fe.entity_id, en.canonical_name, en.type FROM FactEntity fe
+        JOIN Entity en ON en.id = fe.entity_id JOIN Evidence ev ON ev.fact_id = fe.fact_id
+        WHERE ev.note_id = :noteId
+        """
+    )
+    fun observeEntitiesForNote(noteId: Long): Flow<List<FactEntityName>>
+
+    /** Model-produced facts whose evidence points at this note — replaced wholesale on re-extraction (§5.4). */
+    @Query(
+        """
+        DELETE FROM Fact WHERE source = 'model'
+          AND id IN (SELECT fact_id FROM Evidence WHERE note_id = :noteId)
+        """
+    )
+    suspend fun deleteModelFactsForNote(noteId: Long): Int
+
+    // ---- cleanup pass (design.md §4.2) ----
+    @Query("DELETE FROM Fact WHERE source = 'model' AND id NOT IN (SELECT fact_id FROM Evidence)")
+    suspend fun deleteOrphanModelFacts(): Int
+
+    @Query(
+        """
+        DELETE FROM Entity WHERE user_confirmed = 0
+          AND id NOT IN (SELECT entity_id FROM FactEntity)
+          AND id NOT IN (SELECT person_entity_id FROM Action WHERE person_entity_id IS NOT NULL)
+        """
+    )
+    suspend fun deleteOrphanEntities(): Int
+
+    @Query(
+        """
+        DELETE FROM Embedding WHERE (owner_kind = 'chunk' AND owner_id NOT IN (SELECT id FROM Chunk))
+           OR (owner_kind = 'fact' AND owner_id NOT IN (SELECT id FROM Fact))
+        """
+    )
+    suspend fun deleteOrphanEmbeddings(): Int
+
+    // ---- graph queries (design.md §4.3) ----
+    @Query(
+        """
+        WITH RECURSIVE hop(entity_id, depth) AS (
+          SELECT id, 0 FROM Entity WHERE id IN (:seeds)
+          UNION
+          SELECT fe2.entity_id, hop.depth + 1
+          FROM hop JOIN FactEntity fe1 ON fe1.entity_id = hop.entity_id
+                   JOIN Fact f ON f.id = fe1.fact_id AND f.state = 'accepted'
+                   JOIN FactEntity fe2 ON fe2.fact_id = f.id
+          WHERE hop.depth < 2
+        )
+        SELECT f.id AS id, MIN(hop.depth) AS depth
+        FROM hop JOIN FactEntity fe ON fe.entity_id = hop.entity_id
+                 JOIN Fact f ON f.id = fe.fact_id AND f.state = 'accepted'
+        GROUP BY f.id
+        """
+    )
+    suspend fun twoHopFacts(seeds: List<Long>): List<FactDepth>
+
+    @Query("SELECT COUNT(*) FROM Fact WHERE state = 'accepted'") fun observeAcceptedFactCount(): Flow<Int>
+}
+
+@Dao
+interface ChunkDao {
+    @Insert suspend fun insertAll(chunks: List<Chunk>): List<Long>
+    @Query("DELETE FROM Chunk WHERE note_id = :noteId") suspend fun deleteForNote(noteId: Long)
+    @Query("SELECT * FROM Chunk WHERE note_id = :noteId ORDER BY idx") suspend fun forNote(noteId: Long): List<Chunk>
+}
+
+@Dao
+interface EmbeddingDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(e: Embedding): Long
+    @Query("SELECT * FROM Embedding WHERE model_id = :modelId") suspend fun all(modelId: String): List<Embedding>
+    @Query("SELECT COUNT(*) FROM Embedding") suspend fun count(): Int
+}
+
+@Dao
+interface JobDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(job: Job): Long
+    @Query("SELECT * FROM Job WHERE id = :id") suspend fun get(id: Long): Job?
+
+    @Query(
+        """
+        SELECT * FROM Job WHERE kind IN (:kinds) AND state = 'pending' AND next_attempt_at <= :now
+        ORDER BY id LIMIT 1
+        """
+    )
+    suspend fun nextRunnable(kinds: List<String>, now: Long): Job?
+
+    @Query("SELECT MIN(next_attempt_at) FROM Job WHERE kind IN (:kinds) AND state = 'pending'")
+    suspend fun earliestPending(kinds: List<String>): Long?
+
+    @Query("UPDATE Job SET state = 'running', attempts = attempts + 1, updated_at = :now WHERE id = :id AND state = 'pending'")
+    suspend fun claim(id: Long, now: Long): Int
+
+    @Query("UPDATE Job SET state = :state, last_error = :error, next_attempt_at = :nextAt, updated_at = :now WHERE id = :id")
+    suspend fun finish(id: Long, state: String, error: String?, nextAt: Long, now: Long)
+
+    /** Process-death recovery (R3.2): anything left running is retried. */
+    @Query("UPDATE Job SET state = 'pending' WHERE state = 'running'") suspend fun resetRunning(): Int
+
+    @Query("SELECT COUNT(*) FROM Job WHERE state IN ('pending','running')") fun observeOutstanding(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM Job WHERE state IN ('pending','running') AND kind IN (:kinds)")
+    suspend fun outstanding(kinds: List<String>): Int
+    @Query("SELECT * FROM Job WHERE note_id = :noteId ORDER BY id") suspend fun forNote(noteId: Long): List<Job>
+    @Query("UPDATE Job SET state = 'pending', next_attempt_at = 0, attempts = 0 WHERE note_id = :noteId AND state = 'failed'")
+    suspend fun retryFailed(noteId: Long)
+}

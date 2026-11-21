@@ -36,6 +36,8 @@ class KeptApplication : Application() {
             )
             Log.w(TAG, "No google-services.json — on-device only mode")
         }
+        // Starts the durable pipeline: job recovery, foreground drainer, embedding worker.
+        AppGraph.get(this)
     }
 
     companion object {
