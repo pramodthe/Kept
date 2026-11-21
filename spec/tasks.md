@@ -1,0 +1,315 @@
+# Kept — Implementation Plan
+
+> Spec set: [requirements.md](requirements.md) (what & why) · [design.md](design.md) (how) · **tasks.md** (do)
+> Version 0.4 · 2026-11-21 · Submit by **Nov 29** (hard deadline Nov 30, 2:00 PM PT)
+>
+> Conventions: `- [ ]` to do · `- [x]` done · `- [ ]*` optional (P2 — only after the video is recorded).
+> Each task lists the requirements it satisfies (`_Requirements: 7.3, 9.5_`) and, where relevant, the benchmark it is measured by (`_Bench: B3_`, see design.md §12).
+> **Checkpoints** are gates: don't start the next phase until the checkpoint passes or a fallback is chosen.
+
+---
+
+## Phase 0 — Setup and de-risking spikes (Day 1 · Nov 21–22)
+
+- [ ] 1. Prepare the reference device
+  - [x] 1.1 Confirm the bootloader is locked (unlocked → on-device unsupported, error 606) — verified via adb: `flash.locked=1`, verifiedbootstate `green`; RMX5011, SM8750, Android 17 (SDK 37), AICore 26.10.15 installed
+  - [x] 1.2 ~~AICore Developer Preview~~ **not needed**: on this device the `STABLE` option already resolves to `nano-v4-fast` (Gemini Nano 4 Fast). `PREVIEW`/`PREVIEW_FAST` return 606 FEATURE_NOT_FOUND without enrollment. Use `STABLE`.
+  - [x] 1.3 Enable USB debugging; confirm `adb devices` sees the phone
+  - _Requirements: 11.1, 11.2_
+
+- [ ] 2. Prepare accounts and tooling
+  - [x] 2.1 CLI toolchain (no Android Studio): JDK 21 (Homebrew), Android SDK platform + build-tools via `sdkmanager` (target SDK 37, minSdk 31); `adb`, `gradle`, `sdkmanager` already present
+  - [ ] 2.2 Create Firebase project; register Android app (package `app.kept`); download `google-services.json` (keep out of git, document in README)
+  - [ ] 2.3 Enable Firebase AI Logic with the Gemini Developer API (free tier)
+  - [ ] 2.4 Enable App Check; plan to register the debug token printed by the app
+  - _Requirements: 24.1, 24.2_
+
+- [ ] 3. Create the project skeleton
+  - [x] 3.1 `git init`; add Apache-2.0 `LICENSE`, `.gitignore` (incl. `google-services.json`, `local.properties`) — README stub still to do
+  - [ ] 3.2 Compose + Material 3 + Hilt + Room + KSP + kotlinx-serialization; package layout per design.md §3.1
+  - [x] 3.3 Add and pin `firebase-ai`, `firebase-ai-ondevice` (not in BoM), `firebase-ai-ksp-processor`, `firebase-appcheck-debug`; record resolved versions in design.md §15.2
+  - [ ] 3.4 App Check debug provider; register the debug token from Logcat in the console
+  - [x] 3.5 (spike version in `spike/SpikeRunner.kt`) `AiClient` minimal: one `generateText` call per route; log `inferenceSource` and latency
+  - [x] 3.6 (spike version) `ModelManager`: `checkStatus()`, `download()` with progress, `warmUp()`
+  - _Requirements: 11.1, 11.2, 24.1, 24.2, 24.3_
+
+- [ ] 4. Write the first golden notes
+  - [x] 4.1 Write 10 of the 40 Maya notes in `testdata/maya/notes.jsonl` (mixed threads, ≤ 2 health) — `facts_expected.jsonl` still to do
+  - _Requirements: 23.1_
+
+- [ ] 5. Spikes (each timeboxed; record results in `bench/results/day1/`)
+  - [x] 5.1 **Extraction spike** (3 h) — PASS with extract.v2: validity 100%, exact quotes 96.3%, 2.7 facts/note, 0 ungrounded entities, p50 7.7 s (see `bench/results/day1/summary.md`): `Extraction` schema + `extract.v1` prompt on the 10 notes, `ONLY_ON_DEVICE`; measure JSON validity, exact-quote rate, latency; try `PREVIEW_FAST` vs `STABLE`
+    - _Requirements: 4.1, 4.3, 5.1 · Bench: B1, B8_
+  - [ ] 5.2 **STT spike** (1 h): ML Kit GenAI Speech Recognition `checkStatus()` (Advanced/Basic) and transcribe a recorded file; else platform on-device `SpeechRecognizer`
+    - _Requirements: 2.2, 2.4_
+  - [ ] 5.3 **Embedder spike** (3 h max): EmbeddingGemma 2 via MediaPipe Universal Embedder (load from `filesDir`, embed text + image, latency, memory); fallback EmbeddingGemma 1 via Text Embedder
+    - _Requirements: 6.1 · Bench: B8_
+  - [ ] 5.4 **Vector benchmark** (30 min): brute-force cosine over 10k × 256 random vectors on device
+    - _Requirements: 6.2 · Bench: B8_
+
+- [ ] **Checkpoint 0 — Go / no-go**
+  - Extraction: validity ≥ 90% and exact quotes ≥ 75% on the spike (or a fix identified: split calls / narrower taxonomy / shorter chunks)
+  - A hybrid call returns `ON_DEVICE` and a cloud call returns `IN_CLOUD` with App Check
+  - STT engine chosen; embedder chosen (or keyword+graph mode accepted)
+  - Decisions written into design.md §15
+
+---
+
+## Phase 1 — Data, capture and the pipeline (Day 2 · Nov 23)
+
+- [ ] 6. Implement the database
+  - [ ] 6.1 Room entities and DAOs for all tables in design.md §4.1, incl. `NoteFts` (FTS4)
+  - [ ] 6.2 Cascades and cleanup pass (evidence → orphan facts → orphan entities)
+  - [ ] 6.3 Two-hop recursive CTE query (design.md §4.3)
+  - [ ] 6.4 Room tests: cascades, CTE, FTS, dedupe-key uniqueness
+  - _Requirements: 1.6, 4.6, 5.5, 6.7_
+
+- [ ] 7. Implement capture
+  - [ ] 7.1 Capture timeline screen + compose screen (no title/folder/tag; back-dating; mood chip)
+  - [ ] 7.2 Share-sheet receiver (`ACTION_SEND`, `text/plain`) with source app name
+  - [ ] 7.3 Voice recorder: save audio to app storage; playback in note detail
+  - [ ] 7.4 `Transcriber` with the engine chosen in 5.2; editable transcript
+  - _Requirements: 1.1–1.5, 2.1–2.5_
+
+- [ ] 8. Implement durable processing
+  - [ ] 8.1 `JobQueue` over the `Job` table with dedupe keys and process-death reset (`running` → `pending`)
+  - [ ] 8.2 `ForegroundDrainer` bound to `ProcessLifecycleOwner`; one Nano job at a time; backoff for `BUSY`; 15-min pause on quota
+  - [ ] 8.3 WorkManager `EmbedWorker` (and later `OcrWorker`) with retries
+  - [ ] 8.4 "Organizing your notes… n left" indicator
+  - [ ] 8.5 Instrumented test: kill app mid-extraction → resume with no loss or duplicates
+  - _Requirements: 3.1–3.8_
+
+- [ ] 9. Implement extraction
+  - [ ] 9.1 `Extractor`: chunking by paragraph with token budget; `ONLY_ON_DEVICE`; merge chunk results
+  - [ ] 9.2 `Validator`: exact substring → tolerant match → cap/discard; entity/date support caps; review state for low confidence
+  - [ ] 9.3 `EntityResolver`: normalize, exact alias, relationship terms, fuzzy → provisional + review card, remember decisions
+  - [ ] 9.4 Transactional write per note (replace previous model facts for that note)
+  - [ ] 9.5 Note detail: highlighted evidence spans; facts list with **On-device** badge
+  - [ ] 9.6 Unit tests: Validator, EntityResolver
+  - _Requirements: 4.1–4.7, 5.1–5.5, 10.1, 14.1–14.4 · Bench: B1_
+
+- [ ] **Checkpoint 1** — Typed and spoken notes become accepted facts and entities offline; kill-and-resume works; B1 re-run on 10 notes meets spike thresholds.
+
+---
+
+## Phase 2 — Retrieval and Ask (Day 3 · Nov 24)
+
+- [ ] 10. Implement embeddings and vector search
+  - [ ] 10.1 `Embedder` (chosen model; 256-dim Matryoshka truncation + L2 normalization; `model_id` stored)
+  - [ ] 10.2 `VectorIndex` brute force over a contiguous `FloatArray`; reload on change
+  - [ ] 10.3 Re-embed job when `model_id` changes
+  - _Requirements: 6.1, 6.6, 6.7_
+
+- [ ] 11. Implement the hybrid ranker
+  - [ ] 11.1 `FtsSearch` (keywords + exact phrase bonus); `GraphExpander` (seed entities → CTE, depth-tagged)
+  - [ ] 11.2 `HybridRanker`: RRF (k = 60) with weights from policy; time filter vs recency decay; exclusions (review/rejected/trash/feedback rules)
+  - [ ] 11.3 `TraceBuilder`: signals with ranks, entity path, evidence
+  - [ ] 11.4 Keyword+graph mode when the embedder is unavailable
+  - [ ] 11.5 Unit tests: RRF math, time filter, exclusions
+  - _Requirements: 6.2–6.6 · Bench: B2_
+
+- [ ] 12. Implement redaction (needed for Ask's cloud-capable route)
+  - [ ] 12.1 `Redactor`: typed token map from graph, longest-first alias replacement, relationship labels
+  - [ ] 12.2 `PiiScanner`: emails, phones, URLs, addresses, ID-like numbers, optional money, ISO-week dates
+  - [ ] 12.3 `Rehydrator`
+  - [ ] 12.4 `LeakAssertions` A1–A4 and `CloudPayload` (internal constructor) gate in `AiClient`
+  - [ ] 12.5 Unit tests incl. seeded alias leak → blocked; `CloudPayload` not constructible outside `privacy`
+  - _Requirements: 9.1–9.7 · Bench: B5_
+
+- [ ] 13. Implement Ask
+  - [ ] 13.1 `QueryParser` (`ParsedQuery`, `ONLY_ON_DEVICE`)
+  - [ ] 13.2 `ContextAssembler` (numbered sources, facts before chunks, ≤ 2 chunks/note, budget from policy)
+  - [ ] 13.3 Answer call `PREFER_ON_DEVICE` with redacted context; `NOT_FOUND` → refusal UI
+  - [ ] 13.4 Ask screen: suggestions, answer card with `[n]` chips, badge, trace bottom sheet (quote, note link, date, confidence, path)
+  - [ ] 13.5 "Try Reflect" suggestion over thresholds
+  - _Requirements: 7.1–7.9, 10.1 · Bench: B3_
+
+- [ ] 14. Benchmark retrieval and answers
+  - [ ] 14.1 Complete golden set to 40 notes + 25 questions (`questions.jsonl`, 5 unanswerable)
+  - [ ] 14.2 Instrumented B2 (keyword-only, vector-only, hybrid) and B3; write `bench/results/day3/`
+  - _Requirements: 23.1, 23.2 · Bench: B2, B3_
+
+- [ ] **Checkpoint 2** — In airplane mode, "Who is Daniel?" returns a cited answer with an expandable trace; refusals work; B2 Recall@5 ≥ 75% and hybrid beats keyword-only (tune weights if not).
+
+---
+
+## Phase 3 — Privacy surfaces and cloud reflection (Day 4 · Nov 25)
+
+- [ ] 15. Implement the ledger
+  - [ ] 15.1 `Ledger` write-before-send for cloud-capable routes; finalize with actual `inferenceSource`; blocked/failed states
+  - [ ] 15.2 Ledger screen: counters (on-device calls, cloud calls, unredacted characters sent) and payload viewer
+  - [ ] 15.3 Instrumented test: ledger row exists before the request leaves
+  - _Requirements: 10.2–10.4_
+
+- [ ] 16. Implement Reflect
+  - [ ] 16.1 Graph slice by entity × ISO week from accepted facts; deterministic aggregates; no quotes or note text
+  - [ ] 16.2 Consent preview sheet: exact payload, plain summary, category toggles (e.g., exclude Health)
+  - [ ] 16.3 `ONLY_IN_CLOUD` call (`Reflection` schema); rehydrate; claims linked to facts → notes; **Cloud · redacted** badge
+  - [ ] 16.4 Offline: save question and run when online
+  - [ ] 16.5 Starter questions and window picker
+  - _Requirements: 8.1–8.8, 9.1–9.6 · Bench: B5_
+
+- [ ] 17. Implement Deep look (redacted one item)
+  - [ ] 17.1 Note menu action; redacted text; editable preview (tap-to-redact, tokens non-removable, "possible name" flags)
+  - [ ] 17.2 A1/A3/A4 assertions; `ONLY_IN_CLOUD`; rehydrate; ledger "one item, redacted"
+  - [ ] 17.3 Media represented only by transcript/OCR text
+  - _Requirements: 17.1–17.5, 9.6 · Bench: B5_
+
+- [ ] 18. Write `redaction.jsonl` (5 notes with planted PII/nicknames) and run B5
+  - _Requirements: 23.2 · Bench: B5_
+
+- [ ] **Checkpoint 3** — Reflect and Deep look work end to end with previews; a seeded leak is blocked and shown in the ledger as blocked; B5 alias and PII leaks = 0.
+
+---
+
+## Phase 4 — Agent, photos and Firebase policy (Day 5 · Nov 26)
+
+- [ ] 19. Implement the on-device agent
+  - [ ] 19.1 `ToolRegistry` with the allowlist and schemas (design.md §9.1)
+  - [ ] 19.2 `ToolCallParser` (`ToolCall` schema, `ONLY_ON_DEVICE`) routed from `ParsedQuery.intent = action`
+  - [ ] 19.3 `ToolValidator`: allowlist, schema, local date resolution (device tz, future), target existence, ambiguity → clarification
+  - [ ] 19.4 `PreviewRenderer` + action preview screen; `Executor` in a transaction; `AuditLog` with undo payload; Undo snackbar and Audit screen
+  - [ ] 19.5 `CommitmentParser` → "Create reminder?" chips; local notifications for reminders; Actions list
+  - [ ] 19.6 `actions.jsonl` (10 requests) and B4
+  - _Requirements: 12.1–12.9 · Bench: B4_
+
+- [ ] 20. Implement photo capture and receipts
+  - [ ] 20.1 Camera/gallery capture (optional ML Kit Document Scanner); store image privately
+  - [ ] 20.2 `OcrWorker` with ML Kit Text Recognition v2 (bundled)
+  - [ ] 20.3 Receipt/document structuring with OCR text + bitmap, `ONLY_ON_DEVICE`; caption; line items in a second call if needed
+  - [ ] 20.4 Embed OCR text + caption; receipts appear as `Purchase` facts / `Resource` entities
+  - [ ] 20.5 5 synthetic receipt/document images + expected fields; B6
+  - _Requirements: 13.1–13.5 · Bench: B6_
+
+- [ ] 21. Wire Firebase policy and identity
+  - [ ] 21.1 `PolicyRepository` with Remote Config keys and bundled defaults (design.md §11); fetch-and-activate on start
+  - [ ] 21.2 Anonymous Auth on first launch
+  - [ ] 21.3 Developer panel showing active policy values
+  - _Requirements: 18.1–18.3, 24.1_
+
+- [ ] **Checkpoint 4** — "Remind me to call Daniel Thursday at 6" → preview → reminder → undo works; "Find the desk-lamp receipt" returns the photo; changing `ondevice_model_option` in the console takes effect without reinstall.
+
+---
+
+## Phase 5 — Memory experience and hardening (Day 6 · Nov 27)
+
+- [ ] 22. Implement the memory browser
+  - [ ] 22.1 Tabs: People, Projects, Health, Places, Resources; Timeline
+  - [ ] 22.2 Entity page: first/last mention, facts timeline, related entities, source notes
+  - _Requirements: 15.1, 15.2_
+
+- [ ] 23. Implement the graph view
+  - [ ] 23.1 Bundle Cytoscape.js and a local `graph.html` in assets (no network)
+  - [ ] 23.2 `GraphWebView` with JS bridge: tap node/edge → Compose sheet with evidence and source note
+  - [ ] 23.3 "Why this answer" highlights the retrieval path
+  - _Requirements: 15.3–15.5_
+
+- [ ] 24. Implement review and corrections
+  - [ ] 24.1 Review screen: "Same person?" and low-confidence cards
+  - [ ] 24.2 Edit / retype / re-link / delete facts; user-sourced immutability
+  - [ ] 24.3 Feedback rules on rejection; list and disable rules
+  - _Requirements: 5.4, 14.3, 16.1–16.4_
+
+- [ ] 25. Implement the answer verifier
+  - [ ] 25.1 Citations map to real sources; dates/numbers present in cited evidence; no unknown tokens; inline "Couldn't verify" note
+  - _Requirements: 7.3, 9.7 · Bench: B3_
+
+- [ ] 26. Implement fallbacks and settings
+  - [ ] 26.1 No-Nano mode: pending notes, honest copy, per-note redacted cloud extraction with preview
+  - [ ] 26.2 Delete everything (typed confirmation)
+  - [ ] 26.3 Settings: model/embedder/STT status, last error
+  - [ ] 26.4 All error states in design.md §13
+  - _Requirements: 11.5, 19.1–19.3, 20.1_
+
+- [ ] 27. Implement onboarding and demo memory
+  - [ ] 27.1 Onboarding: promise → Nano download/warm-up → embedder download → "Load demo memory (synthetic)"
+  - [ ] 27.2 `DemoMemoryLoader` from `testdata/maya/`
+  - [ ] 27.3 Visual polish: green/blue/amber semantics, dark mode, empty states
+  - _Requirements: 11.1–11.4, 24.4_
+
+- [ ] **Checkpoint 5 — Feature freeze.** Full demo script (design.md §17) runs start to finish on the device without errors. No new features after this point.
+
+---
+
+## Phase 6 — Benchmarks and video (Day 7 · Nov 28)
+
+- [ ] 28. Run the full benchmark suite
+  - [ ] 28.1 B1–B9 on the reference device (`./gradlew connectedAndroidTest -Pbench=true`)
+  - [ ] 28.2 Fix the top failures (prompt versions via Remote Config, ranker weights, validator rules); re-run affected benchmarks
+  - [ ] 28.3 Generate `bench/report.md` (targets vs results, B2 baselines, B9 comparison)
+  - _Requirements: 23.1–23.3 · Bench: B1–B9_
+
+- [ ] 29. Produce the video
+  - [ ] 29.1 Pre-download models; enable quota bypass; load demo memory; rehearse twice in airplane mode
+  - [ ] 29.2 Record screen captures per scene (design.md §17); voice-over of the Maya hook
+  - [ ] 29.3 Architecture slide and benchmark card
+  - [ ] 29.4 Edit to ≤ 3:00, English, captions; upload to YouTube as public
+  - _Requirements: 24.5_
+
+- [ ] **Checkpoint 6** — Video uploaded and public; benchmark report generated.
+
+---
+
+## Phase 7 — Submission (Day 8 · Nov 29)
+
+- [ ] 30. Prepare the repository
+  - [ ] 30.1 README: problem and story, how Firebase AI Logic hybrid is used (routing table), architecture diagram, privacy model and honest limits, benchmark results, setup (Firebase project, `google-services.json`, App Check debug token, AICore Developer Preview, model downloads), demo memory, no-Nano mode, disclosure of AI coding tools and any templates
+  - [ ] 30.2 Verify Apache-2.0 license appears in the GitHub About section; repo public
+  - [ ] 30.3 Secret and PII scan of the repo (no keys, no real personal data)
+  - [ ] 30.4 Build a release (or debug-signed) APK and attach it to a GitHub release
+  - _Requirements: 24.3, 24.4, 24.6, 24.7_
+
+- [ ] 31. Submit on Devpost
+  - [ ] 31.1 Platform: Android; title, tagline, short and long description (requirements.md Introduction)
+  - [ ] 31.2 Video link, repo link, APK/testing instructions
+  - [ ] 31.3 Submit; verify the submission page; screenshot confirmation
+  - _Requirements: 24.5, 24.6, 24.8_
+
+- [ ] **Checkpoint 7 — Submitted before Nov 29 end of day.** Nov 30 is buffer only (deadline 2:00 PM PT).
+
+---
+
+## Optional (P2) — only after Checkpoint 6
+
+- [ ]* 32. Multi-step cloud agent: tool declarations, redacted context with `[NOTE_n]` tokens, plan preview, execute, rollback
+  - _Requirements: 21.1–21.4_
+- [ ]* 33. Image-vector search with multimodal EmbeddingGemma 2 ("find the photo of…")
+  - _Requirements: 22.1_
+- [ ]* 34. Read answers aloud with Android `TextToSpeech`
+  - _Requirements: 22.2_
+- [ ]* 35. SQLCipher encryption at rest with Keystore key
+  - _Requirements: 22.3_
+- [ ]* 36. JSON export; opt-in content-free usage counters
+  - _Requirements: 22.4_
+- [ ]* 37. Google Account Quota request (Sprint 3) — only if paid models are needed; deadline **Wed Nov 25, 10:00 AM PT**
+
+---
+
+## Traceability summary
+
+| Requirement | Tasks |
+|---|---|
+| R1 Capture | 7, 6.2 |
+| R2 Voice | 5.2, 7.3, 7.4 |
+| R3 Durable processing | 8 |
+| R4 Extraction | 5.1, 9 |
+| R5 Validation | 9.2, 24 |
+| R6 Retrieval | 5.3, 5.4, 10, 11 |
+| R7 Ask | 13, 25 |
+| R8 Reflect | 16 |
+| R9 Redaction | 12, 16, 17 |
+| R10 Transparency | 9.5, 13.4, 15 |
+| R11 Models | 1, 3.6, 26.3, 27.1 |
+| R12 Agent | 19 |
+| R13 Photos | 20 |
+| R14 Entity review | 9.3, 24.1 |
+| R15 Memory & graph | 22, 23 |
+| R16 Corrections | 24 |
+| R17 Deep look | 17 |
+| R18 Remote Config | 21 |
+| R19 No-Nano | 26.1 |
+| R20 Delete all | 26.2 |
+| R21 Cloud agent (P2) | 32 |
+| R22 Stretch (P2) | 33–36 |
+| R23 Benchmarks | 4, 5, 14, 18, 19.6, 20.5, 28 |
+| R24 Compliance | 2, 3, 29, 30, 31 |

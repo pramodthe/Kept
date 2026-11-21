@@ -1,0 +1,66 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.devtools.ksp")
+}
+
+// google-services.json is project-specific and not committed; apply the plugin only when present.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+android {
+    namespace = "app.kept"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }   // Compose 1.13 requires 37.1+
+    }
+
+    defaultConfig {
+        applicationId = "app.kept"
+        minSdk = 31          // platform on-device SpeechRecognizer; firebase-ai-ondevice needs >= 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        // Firebase AI Logic hybrid inference is an experimental public preview (design.md §6.2).
+        optIn.add("com.google.firebase.ai.type.PublicPreviewAPI")
+        optIn.add("androidx.compose.foundation.layout.ExperimentalLayoutApi")
+    }
+}
+
+dependencies {
+    // UI
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    implementation(composeBom)
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    // Firebase AI Logic (hybrid) — the on-device SDK is not in the Firebase BoM, so versions are pinned.
+    implementation("com.google.firebase:firebase-ai:18.2.0")
+    implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
+    // TODO(R24): move the debug provider to debugImplementation + a release provider before shipping.
+    implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
+    ksp("com.google.firebase:firebase-ai-ksp-processor:17.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+}
