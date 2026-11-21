@@ -12,10 +12,10 @@ import java.time.LocalDate
  */
 object DemoMemoryLoader {
     suspend fun load(context: Context, graph: AppGraph): Int {
-        if (graph.db.notes().count() > 0 && graph.db.notes().search("Okafor").isNotEmpty()) return 0  // already loaded
-        val notes = SpikeNotes.load(context)
+        // Idempotent: adds only the demo notes that are not already present (matched by text).
+        val notes = SpikeNotes.load(context).filter { graph.db.notes().idWithText(it.text.trim()) == null }
         notes.forEach { n ->
-            val kind = if (n.kind == "voice") Note.Kind.VOICE else Note.Kind.TEXT
+            val kind = if (n.kind == "voice") Note.Kind.VOICE else Note.Kind.TEXT   // photo notes arrive with OCR on Day 5
             graph.notes.addText(n.text, LocalDate.parse(n.date), kind = kind)
         }
         return notes.size

@@ -19,6 +19,9 @@ import androidx.compose.runtime.setValue
 import app.kept.demo.DemoMemoryLoader
 import app.kept.spike.Day1Spikes
 import app.kept.spike.SpikeRunner
+import app.kept.ui.AskScreen
+import app.kept.ui.LedgerScreen
+import app.kept.ui.ReflectScreen
 import app.kept.ui.KeptTheme
 import app.kept.ui.NoteDetailScreen
 import app.kept.ui.SpikeLab
@@ -34,10 +37,12 @@ import java.time.LocalDate
  *   --es spike <name> [--es option STABLE]   open the model lab and run a spike
  *   --es note "<text>" [--es date 2026-10-12] add a typed note
  *   --ez seed true                            load Maya's demo memory
+ *   --es ask "<question>"                     open Ask and run the question
  */
 class MainActivity : ComponentActivity() {
 
     private val labLines = mutableStateListOf<String>()
+    private val askRequest = mutableStateOf<String?>(null)
     private val log: (String) -> Unit = { msg -> Log.i(KeptApplication.TAG, msg); runOnUiThread { labLines += msg } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +59,8 @@ class MainActivity : ComponentActivity() {
             KeptTheme {
                 Surface {
                     var screen by rememberSaveable { mutableStateOf(if (autoSpike != null) "lab" else "timeline") }
+                    val pendingAsk by askRequest
+                    androidx.compose.runtime.LaunchedEffect(pendingAsk) { if (pendingAsk != null) screen = "ask" }
                     var noteId by rememberSaveable { mutableLongStateOf(0L) }
                     val scope = rememberCoroutineScope()
                     BackHandler(enabled = screen != "timeline") { screen = "timeline" }
@@ -61,6 +68,12 @@ class MainActivity : ComponentActivity() {
                         "write" -> WriteScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "detail" -> NoteDetailScreen(graph, noteId) { screen = "timeline" }
+                        "ledger" -> LedgerScreen(graph) { screen = "timeline" }
+                        "reflect" -> ReflectScreen(graph, onBack = { screen = "timeline" }, onOpenNote = { noteId = it; screen = "detail" })
+                        "ask" -> androidx.compose.runtime.key(pendingAsk) {
+                            AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; screen = "timeline" },
+                                onOpenNote = { noteId = it; screen = "detail" })
+                        }
                         "lab" -> SpikeLab(remember { SpikeRunner(applicationContext, log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
                         else -> {
                             val notes by graph.db.notes().timeline().collectAsState(initial = emptyList())
@@ -72,6 +85,8 @@ class MainActivity : ComponentActivity() {
                                 onOpen = { noteId = it; screen = "detail" },
                                 onWrite = { screen = "write" }, onVoice = { screen = "voice" }, onLab = { screen = "lab" },
                                 onSeedDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } },
+                                onAsk = { askRequest.value = null; screen = "ask" },
+                                onReflect = { screen = "reflect" }, onLedger = { screen = "ledger" },
                             )
                         }
                     }
@@ -90,6 +105,7 @@ class MainActivity : ComponentActivity() {
         val note = intent.getStringExtra("note")
         val date = intent.getStringExtra("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
         val seed = intent.getBooleanExtra("seed", false)
+        intent.getStringExtra("ask")?.let { askRequest.value = it }
         if (note == null && !seed) return
         graph.scope.launch {
             if (seed) DemoMemoryLoader.load(applicationContext, graph)

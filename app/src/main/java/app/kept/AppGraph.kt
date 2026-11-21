@@ -12,7 +12,10 @@ import app.kept.extract.Extractor
 import app.kept.pipeline.EmbedWorker
 import app.kept.pipeline.ForegroundDrainer
 import app.kept.pipeline.JobQueue
+import app.kept.retrieval.AskEngine
 import app.kept.retrieval.GemmaEmbedder
+import app.kept.retrieval.HybridRanker
+import app.kept.retrieval.VectorIndex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,21 +27,34 @@ import java.time.LocalDate
 class AppGraph private constructor(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = KeptDatabase.create(context)
-    val ai = AiClient()
+    val ai = AiClient(cloudConfigured = (context.applicationContext as? KeptApplication)?.cloudConfigured == true)
     val queue = JobQueue(db)
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
     val drainer = ForegroundDrainer(db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope)
     val notes = NoteRepository(this)
+    val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
+    val ranker = HybridRanker(db, embedder, vectorIndex)
+    val ask = AskEngine(db, ai, ranker)
+    val cloud = app.kept.privacy.CloudFeatures(db, ai)
 
     private fun start() {
         scope.launch {
             queue.recover()
+            reembedIfModelChanged()
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }
             EmbedWorker.kick(context)
             queue.wake.filter { it == "embed" }.collect { EmbedWorker.kick(context) }
         }
+    }
+
+    /** Task 10.3: embeddings from another model id are stale — queue every live note for re-embedding. */
+    private suspend fun reembedIfModelChanged() {
+        if (db.retrieval().staleEmbeddingCount(embedder.modelId) > 0)
+            db.retrieval().liveNotes().forEach { queue.enqueueEmbed(it.id, it.text, embedder.modelId) }
+        // Self-heal: any live note without chunks (e.g. queued while Nano was unavailable) gets embedded now.
+        db.retrieval().notesWithoutChunks().forEach { queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture") }
     }
 
     companion object {
@@ -57,6 +73,7 @@ class NoteRepository(private val g: AppGraph) {
             text = text.trim(), mood = mood, sourceApp = sourceApp)
         val id = g.db.notes().insert(note)
         g.queue.enqueueExtract(note.copy(id = id))
+        embedNow(id, note.text)
         return id
     }
 
@@ -75,6 +92,16 @@ class NoteRepository(private val g: AppGraph) {
     suspend fun updateText(id: Long, text: String) {
         g.db.notes().setText(id, text)
         g.db.notes().get(id)?.let { g.queue.enqueueExtract(it) }
+        embedNow(id, text)
+    }
+
+    /**
+     * Chunks are embedded immediately (EmbeddingGemma has no AICore quota), so a note is searchable by meaning
+     * even while Gemini Nano is busy; fact vectors follow when extraction finishes.
+     */
+    private suspend fun embedNow(id: Long, text: String) {
+        g.queue.enqueueEmbed(id, text, g.embedder.modelId + ":capture")
+        g.queue.notifyEmbed()
     }
 
     suspend fun retry(id: Long) {

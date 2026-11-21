@@ -95,38 +95,38 @@
 ## Phase 2 — Retrieval and Ask (Day 3 · Nov 24)
 
 - [ ] 10. Implement embeddings and vector search
-  - [ ] 10.1 `Embedder` (chosen model; 256-dim Matryoshka truncation + L2 normalization; `model_id` stored)
-  - [ ] 10.2 `VectorIndex` brute force over a contiguous `FloatArray`; reload on change
-  - [ ] 10.3 Re-embed job when `model_id` changes
+  - [x] 10.1 `Embedder` (chosen model; 256-dim Matryoshka truncation + L2 normalization; `model_id` stored)
+  - [x] 10.2 `VectorIndex` brute force over a contiguous `FloatArray`; reload on change
+  - [x] 10.3 Re-embed job when `model_id` changes — plus self-heal for notes without chunks; chunks embedded at capture (no Nano needed)
   - _Requirements: 6.1, 6.6, 6.7_
 
 - [ ] 11. Implement the hybrid ranker
-  - [ ] 11.1 `FtsSearch` (keywords + exact phrase bonus); `GraphExpander` (seed entities → CTE, depth-tagged)
-  - [ ] 11.2 `HybridRanker`: RRF (k = 60) with weights from policy; time filter vs recency decay; exclusions (review/rejected/trash/feedback rules)
-  - [ ] 11.3 `TraceBuilder`: signals with ranks, entity path, evidence
-  - [ ] 11.4 Keyword+graph mode when the embedder is unavailable
-  - [ ] 11.5 Unit tests: RRF math, time filter, exclusions
+  - [x] 11.1 `FtsSearch` (keywords + exact phrase bonus); `GraphExpander` (seed entities → CTE, depth-tagged)
+  - [x] 11.2 `HybridRanker`: RRF (k = 60) with weights from policy; time filter vs recency decay; exclusions (review/rejected/trash/feedback rules) — feedback rules pending (R16)
+  - [x] 11.3 `TraceBuilder`: signals with ranks, entity path, evidence
+  - [x] 11.4 Keyword+graph mode when the embedder is unavailable
+  - [x] 11.5 Unit tests: RRF math, time filter, exclusions — `FusionTest`
   - _Requirements: 6.2–6.6 · Bench: B2_
 
 - [ ] 12. Implement redaction (needed for Ask's cloud-capable route)
-  - [ ] 12.1 `Redactor`: typed token map from graph, longest-first alias replacement, relationship labels
-  - [ ] 12.2 `PiiScanner`: emails, phones, URLs, addresses, ID-like numbers, optional money, ISO-week dates
-  - [ ] 12.3 `Rehydrator`
-  - [ ] 12.4 `LeakAssertions` A1–A4 and `CloudPayload` (internal constructor) gate in `AiClient`
-  - [ ] 12.5 Unit tests incl. seeded alias leak → blocked; `CloudPayload` not constructible outside `privacy`
+  - [x] 12.1 `Redactor`: typed token map from graph, longest-first alias replacement, relationship labels
+  - [x] 12.2 `PiiScanner`: emails, phones, URLs, addresses, ID-like numbers, optional money, ISO-week dates — money kept; ISO weeks done in Reflect outline
+  - [x] 12.3 `Rehydrator`
+  - [x] 12.4 `LeakAssertions` A1–A4 and `CloudPayload` (internal constructor) gate in `AiClient` — private constructor + `CloudPayload.seal()` (Kotlin `internal` is module-wide, so `private` is the real gate)
+  - [x] 12.5 Unit tests incl. seeded alias leak → blocked; `CloudPayload` not constructible outside `privacy` — `PrivacyTest`, 9 tests
   - _Requirements: 9.1–9.7 · Bench: B5_
 
 - [ ] 13. Implement Ask
-  - [ ] 13.1 `QueryParser` (`ParsedQuery`, `ONLY_ON_DEVICE`)
-  - [ ] 13.2 `ContextAssembler` (numbered sources, facts before chunks, ≤ 2 chunks/note, budget from policy)
-  - [ ] 13.3 Answer call `PREFER_ON_DEVICE` with redacted context; `NOT_FOUND` → refusal UI
-  - [ ] 13.4 Ask screen: suggestions, answer card with `[n]` chips, badge, trace bottom sheet (quote, note link, date, confidence, path)
+  - [x] 13.1 `QueryParser` (`ParsedQuery`, `ONLY_ON_DEVICE`) — falls back to keywords + alias scan if Nano is busy
+  - [x] 13.2 `ContextAssembler` (numbered sources, facts before chunks, ≤ 2 chunks/note, budget from policy)
+  - [x] 13.3 Answer call `PREFER_ON_DEVICE` with redacted context; `NOT_FOUND` → refusal UI
+  - [x] 13.4 Ask screen: suggestions, answer card with `[n]` chips, badge, trace bottom sheet (quote, note link, date, confidence, path)
   - [ ] 13.5 "Try Reflect" suggestion over thresholds
   - _Requirements: 7.1–7.9, 10.1 · Bench: B3_
 
 - [ ] 14. Benchmark retrieval and answers
-  - [ ] 14.1 Complete golden set to 40 notes + 25 questions (`questions.jsonl`, 5 unanswerable)
-  - [ ] 14.2 Instrumented B2 (keyword-only, vector-only, hybrid) and B3; write `bench/results/day3/`
+  - [x] 14.1 Complete golden set to 40 notes + 25 questions (`questions.jsonl`, 5 unanswerable)
+  - [x] 14.2 Instrumented B2 (keyword-only, vector-only, hybrid) and B3; write `bench/results/day3/` — B2 hybrid 95% R@5; B3 coverage 59% (below target, see summary)
   - _Requirements: 23.1, 23.2 · Bench: B2, B3_
 
 - [ ] **Checkpoint 2** — In airplane mode, "Who is Daniel?" returns a cited answer with an expandable trace; refusals work; B2 Recall@5 ≥ 75% and hybrid beats keyword-only (tune weights if not).
@@ -136,22 +136,22 @@
 ## Phase 3 — Privacy surfaces and cloud reflection (Day 4 · Nov 25)
 
 - [ ] 15. Implement the ledger
-  - [ ] 15.1 `Ledger` write-before-send for cloud-capable routes; finalize with actual `inferenceSource`; blocked/failed states
-  - [ ] 15.2 Ledger screen: counters (on-device calls, cloud calls, unredacted characters sent) and payload viewer
+  - [x] 15.1 `Ledger` write-before-send for cloud-capable routes; finalize with actual `inferenceSource`; blocked/failed states
+  - [x] 15.2 Ledger screen: counters (on-device calls, cloud calls, unredacted characters sent) and payload viewer
   - [ ] 15.3 Instrumented test: ledger row exists before the request leaves
   - _Requirements: 10.2–10.4_
 
 - [ ] 16. Implement Reflect
-  - [ ] 16.1 Graph slice by entity × ISO week from accepted facts; deterministic aggregates; no quotes or note text
-  - [ ] 16.2 Consent preview sheet: exact payload, plain summary, category toggles (e.g., exclude Health)
-  - [ ] 16.3 `ONLY_IN_CLOUD` call (`Reflection` schema); rehydrate; claims linked to facts → notes; **Cloud · redacted** badge
+  - [x] 16.1 Graph slice by entity × ISO week from accepted facts; deterministic aggregates; no quotes or note text
+  - [x] 16.2 Consent preview sheet: exact payload, plain summary, category toggles (e.g., exclude Health)
+  - [x] 16.3 `ONLY_IN_CLOUD` call (`Reflection` schema); rehydrate; claims linked to facts → notes; **Cloud · redacted** badge — built; untested until Firebase is configured
   - [ ] 16.4 Offline: save question and run when online
-  - [ ] 16.5 Starter questions and window picker
+  - [x] 16.5 Starter questions and window picker
   - _Requirements: 8.1–8.8, 9.1–9.6 · Bench: B5_
 
 - [ ] 17. Implement Deep look (redacted one item)
-  - [ ] 17.1 Note menu action; redacted text; editable preview (tap-to-redact, tokens non-removable, "possible name" flags)
-  - [ ] 17.2 A1/A3/A4 assertions; `ONLY_IN_CLOUD`; rehydrate; ledger "one item, redacted"
+  - [x] 17.1 Note menu action; redacted text; editable preview (tap-to-redact, tokens non-removable, "possible name" flags) — possible-name chips toggle extra redaction
+  - [x] 17.2 A1/A3/A4 assertions; `ONLY_IN_CLOUD`; rehydrate; ledger "one item, redacted" — built; untested until Firebase is configured
   - [ ] 17.3 Media represented only by transcript/OCR text
   - _Requirements: 17.1–17.5, 9.6 · Bench: B5_
 

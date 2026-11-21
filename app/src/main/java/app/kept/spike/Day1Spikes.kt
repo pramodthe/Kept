@@ -27,7 +27,7 @@ import kotlin.random.Random
  * Day-1 spikes 5.2 (STT), 5.3 (embedder), 5.4 (vector search). Results go to Logcat (tag KeptBench)
  * and the on-screen log.
  */
-class Day1Spikes(private val context: Context, private val log: (String) -> Unit) {
+class Day1Spikes(val context: Context, val log: (String) -> Unit) {
 
     // ---------- 5.2 Speech-to-text: ML Kit GenAI Speech Recognition ----------
 

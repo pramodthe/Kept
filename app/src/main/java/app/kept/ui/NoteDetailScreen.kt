@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -69,6 +70,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     val ents by graph.db.graph().observeEntitiesForNote(noteId).collectAsState(initial = emptyList())
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Long?>(null) }
+    var deepLook by remember { mutableStateOf(false) }
     val n = note ?: return
 
     Scaffold(topBar = {
@@ -76,6 +78,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
             title = { Text(dayLabel(n.noteDate)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             actions = {
+                IconButton(onClick = { deepLook = true }) { Icon(Icons.Outlined.Cloud, "Deep look (redacted)") }
                 IconButton(onClick = { editing = true }) { Icon(Icons.Outlined.Edit, "Edit text") }
                 IconButton(onClick = { scope.launch { graph.notes.trash(noteId); onBack() } }) { Icon(Icons.Outlined.Delete, "Move to trash") }
             },
@@ -108,6 +111,8 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
             }
         }
     }
+
+    if (deepLook) DeepLookSheet(graph, n.text) { deepLook = false }
 
     if (editing) {
         var text by remember { mutableStateOf(n.text) }

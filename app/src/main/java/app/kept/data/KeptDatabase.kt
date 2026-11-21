@@ -21,6 +21,8 @@ abstract class KeptDatabase : RoomDatabase() {
     abstract fun chunks(): ChunkDao
     abstract fun embeddings(): EmbeddingDao
     abstract fun jobs(): JobDao
+    abstract fun retrieval(): RetrievalDao
+    abstract fun ledger(): LedgerDao
 
     companion object {
         fun create(context: Context): KeptDatabase =

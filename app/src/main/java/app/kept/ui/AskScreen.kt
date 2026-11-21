@@ -1,0 +1,237 @@
+package app.kept.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import app.kept.AppGraph
+import app.kept.ai.Source
+import app.kept.retrieval.AskOutcome
+import app.kept.retrieval.Citation
+import app.kept.retrieval.Fusion
+import kotlinx.coroutines.launch
+
+/** Ask Kept (R7): cited answers over your own memory, with an inspectable retrieval trace (R6.4). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var question by remember { mutableStateOf(initial.orEmpty()) }
+    var asked by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<AskOutcome?>(null) }
+    var trace by remember { mutableStateOf<Citation?>(null) }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+
+    LaunchedEffect(Unit) {
+        val people = graph.db.retrieval().recentPeople(3)
+        suggestions = people.map { "Who is $it?" } + listOf("What do I need to do this week?", "What did I spend money on recently?", "Why did I make my last big decision?")
+    }
+    fun submit(q: String) {
+        if (q.isBlank() || busy) return
+        asked = q; busy = true; outcome = null
+        scope.launch { outcome = try { graph.ask.ask(q) } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }; busy = false }
+    }
+    LaunchedEffect(initial) { if (!initial.isNullOrBlank()) submit(initial) }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Ask Kept") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
+    }) { pad ->
+        Column(Modifier.padding(pad).imePadding()) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (asked == null) {
+                    item { Text("Ask anything about your life. Answers come only from your notes, with sources.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            suggestions.forEach { s -> SuggestionChip(onClick = { question = s; submit(s) }, label = { Text(s) }) }
+                        }
+                    }
+                } else {
+                    item { Text(asked!!, style = MaterialTheme.typography.titleLarge) }
+                    if (busy) item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp))
+                            Text("Searching your memory on this phone…", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    outcome?.let { o ->
+                        item { OutcomeCard(o) { n -> trace = o.citations.firstOrNull { it.n == n } } }
+                        if (o.citations.isNotEmpty() && o !is AskOutcome.NotFound) {
+                            item { Text("Sources", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
+                            val shown = if (o is AskOutcome.Answer && o.cited.isNotEmpty()) o.citations.filter { it.n in o.cited } else o.citations.take(5)
+                            itemsIndexed(shown, key = { _, c -> c.n }) { _, c -> SourceRow(c) { trace = c } }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = question, onValueChange = { question = it }, modifier = Modifier.weight(1f),
+                    placeholder = { Text("Who is Daniel?") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit(question) }),
+                )
+                IconButton(enabled = question.isNotBlank() && !busy, onClick = { submit(question) }) { Icon(Icons.AutoMirrored.Outlined.Send, "Ask") }
+            }
+        }
+    }
+
+    trace?.let { c ->
+        ModalBottomSheet(onDismissRequest = { trace = null }) { TraceSheet(c) { trace = null; onOpenNote(c.result.noteId) } }
+    }
+}
+
+@Composable
+private fun OutcomeCard(o: AskOutcome, onCite: (Int) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Card(colors = CardDefaults.cardColors(containerColor = c.surfaceContainerLow), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (o) {
+                is AskOutcome.Answer -> {
+                    val linkStyle = TextLinkStyles(SpanStyle(color = c.primary, fontWeight = FontWeight.Bold))
+                    val text = buildAnnotatedString {
+                        var last = 0
+                        Regex("\\[(\\d{1,2})]").findAll(o.text).forEach { m ->
+                            append(o.text.substring(last, m.range.first))
+                            val n = m.groupValues[1].toInt()
+                            withLink(LinkAnnotation.Clickable("cite-$n", linkStyle) { onCite(n) }) { append(m.value) }
+                            last = m.range.last + 1
+                        }
+                        append(o.text.substring(last))
+                    }
+                    Text(text, style = MaterialTheme.typography.bodyLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SourceBadge(if (o.source == Source.IN_CLOUD) "IN_CLOUD" else "ON_DEVICE")
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            buildString {
+                                append("${o.cited.size} of ${o.citations.size} sources cited")
+                                if (o.redactedTokens > 0) append(" · names swapped for tokens before the model saw them")
+                                o.timings.values.sum().takeIf { it > 0 }?.let { append(" · %.1f s".format(it / 1000.0)) }
+                            },
+                            style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
+                        )
+                    }
+                }
+                is AskOutcome.NotFound -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.SearchOff, null, tint = c.onSurfaceVariant); Spacer(Modifier.width(10.dp))
+                    Text("I couldn't find that in your notes. Kept only answers from what you've written or said.", style = MaterialTheme.typography.bodyMedium)
+                }
+                is AskOutcome.Blocked -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Shield, null, tint = c.error); Spacer(Modifier.width(10.dp))
+                    Text("Blocked to protect your privacy: ${o.reasons.joinToString("; ")}", style = MaterialTheme.typography.bodyMedium)
+                }
+                is AskOutcome.Failed -> Text("Couldn't answer right now (${o.message}). Your sources are below.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(c: Citation, onClick: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val f = c.result.fact
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Text("[${c.n}]", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(36.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = factColor(f?.type ?: "Note", dark), fontWeight = FontWeight.SemiBold)) { append((f?.type ?: "Note").uppercase()) }
+                    append("  ·  " + (c.result.date?.toString()?.let(::dayLabel) ?: ""))
+                },
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Text(f?.summary ?: "\"${c.result.chunk?.text?.take(160)}…\"", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun TraceSheet(c: Citation, onOpenNote: () -> Unit) {
+    val r = c.result
+    val f = r.fact
+    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Why this source [${c.n}]", style = MaterialTheme.typography.titleLarge)
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
+            Text("“${f?.quote ?: r.chunk?.text?.take(400)}”", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(14.dp))
+        }
+        Text(listOfNotNull(r.date?.toString()?.let(::dayLabel), f?.type, f?.confidence?.let { "$it confidence" }).joinToString(" · "),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (r.trace.entityPath.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Hub, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+            Text(r.trace.entityPath.joinToString("  →  "), style = MaterialTheme.typography.bodySmall)
+        }
+        Text("Found by", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            r.trace.ranks.forEach { (sig, rank) ->
+                val label = when (sig) {
+                    Fusion.VECTOR -> "meaning #$rank"
+                    Fusion.LEXICAL -> "keywords #$rank"
+                    Fusion.GRAPH -> if ((r.trace.graphDepth ?: 0) == 0) "memory graph (direct)" else "memory graph (${r.trace.graphDepth} hops)"
+                    else -> "$sig #$rank"
+                }
+                SuggestionChip(onClick = {}, label = { Text(label) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp))
+            Text("Searched on this phone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onOpenNote) { Text("Open note") }
+        }
+    }
+}

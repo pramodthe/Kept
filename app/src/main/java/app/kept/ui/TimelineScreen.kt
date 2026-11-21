@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,6 +66,9 @@ fun TimelineScreen(
     onVoice: () -> Unit,
     onLab: () -> Unit,
     onSeedDemo: () -> Unit,
+    onAsk: () -> Unit,
+    onReflect: () -> Unit,
+    onLedger: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Scaffold(
@@ -80,6 +84,8 @@ fun TimelineScreen(
                 actions = {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Reflect (cloud, redacted)") }, onClick = { menu = false; onReflect() })
+                        DropdownMenuItem(text = { Text("Privacy ledger") }, onClick = { menu = false; onLedger() })
                         DropdownMenuItem(text = { Text("Load demo memory (Maya)") }, onClick = { menu = false; onSeedDemo() })
                         DropdownMenuItem(text = { Text("Model lab") }, onClick = { menu = false; onLab() })
                     }
@@ -96,7 +102,17 @@ fun TimelineScreen(
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            PrivacyStrip(factCount, outstanding, drainer)
+            PrivacyStrip(factCount, outstanding, drainer, onLedger)
+            Surface(
+                onClick = onAsk, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Ask Kept… “Who is Daniel?”", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (notes.isEmpty()) EmptyState(onSeedDemo) else LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -118,8 +134,8 @@ fun TimelineScreen(
 }
 
 @Composable
-private fun PrivacyStrip(facts: Int, outstanding: Int, drainer: DrainerStatus) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+private fun PrivacyStrip(facts: Int, outstanding: Int, drainer: DrainerStatus, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (outstanding > 0 && drainer.pausedUntil == null) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)

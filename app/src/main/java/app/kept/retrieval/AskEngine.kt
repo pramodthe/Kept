@@ -1,0 +1,139 @@
+package app.kept.retrieval
+
+import android.util.Log
+import app.kept.ai.AiClient
+import app.kept.ai.AiException
+import app.kept.ai.Prompts
+import app.kept.ai.Source
+import app.kept.data.KeptDatabase
+import app.kept.data.LedgerItem
+import app.kept.privacy.CloudPayload
+import app.kept.privacy.ConsentLevel
+import app.kept.privacy.Redactor
+import app.kept.privacy.Rehydrator
+import java.time.LocalDate
+
+/** A numbered source shown under the answer and passed (redacted) to the model. */
+data class Citation(val n: Int, val result: RankedResult, val line: String)
+
+sealed interface AskOutcome {
+    val citations: List<Citation>
+    val timings: Map<String, Long>
+    data class Answer(val text: String, val source: Source, override val citations: List<Citation>, val cited: Set<Int>,
+                      override val timings: Map<String, Long>, val redactedTokens: Int) : AskOutcome
+    data class NotFound(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
+    data class Blocked(val reasons: List<String>, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
+    data class Failed(val message: String, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
+}
+
+/**
+ * Ask pipeline (design.md §10.2): parse on-device → hybrid rank → numbered context → redact + leak-check →
+ * answer PREFER_ON_DEVICE → rehydrate on-device → verify citations.
+ */
+class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker) {
+
+    suspend fun parse(question: String, today: LocalDate): Query {
+        val p = try { ai.parse(today.toString(), question).value } catch (e: AiException) {
+            Log.w(TAG, "parse failed (${e.failure}); falling back to keywords"); null
+        }
+        fun d(s: String?) = s?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+        var start = d(p?.timeStart); var end = d(p?.timeEnd)
+        if (start != null && end != null && start.isAfter(end)) { val t = start; start = end; end = t }
+        // Only trust a time range when the question actually talks about time.
+        if (!TIME_WORDS.containsMatchIn(question.lowercase())) { start = null; end = null }
+        return Query(question, p?.entities.orEmpty(), p?.keywords.orEmpty(), start, end, p?.intent)
+    }
+
+    suspend fun ask(question: String, today: LocalDate = LocalDate.now()): AskOutcome =
+        askInternal(question, today).also { o ->
+            val head = when (o) {
+                is AskOutcome.Answer -> "ANSWER[${o.source}] cited=${o.cited} ${o.text}"
+                is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
+            }
+            Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:${it.result.ref}/n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
+        }
+
+    private suspend fun askInternal(question: String, today: LocalDate): AskOutcome {
+        val t = LinkedHashMap<String, Long>()
+        var t0 = System.currentTimeMillis()
+        val q = parse(question, today); t["parse"] = System.currentTimeMillis() - t0
+        t0 = System.currentTimeMillis()
+        val results = ranker.rank(q, k = 12, today = today); t["retrieve"] = System.currentTimeMillis() - t0
+        val citations = assemble(results, peopleFirst = q.isPeople)
+        if (citations.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
+
+        val sources = citations.joinToString("\n") { it.line }
+        val scope = Redactor.scopeFrom(db.retrieval().aliases())
+        val prompt = Prompts.answer(today.toString(), question, sources)
+        val ledgerAt = System.currentTimeMillis()
+        val sealed = when (val o = CloudPayload.seal(prompt, scope, ConsentLevel.ANSWER_FALLBACK)) {
+            is CloudPayload.Outcome.Blocked -> {
+                db.ledger().insert(LedgerItem(at = ledgerAt, feature = "ask", consentLevel = "answer_fallback", model = ai.cloudModel,
+                    payloadText = "", payloadBytes = o.redactedPreview.length, responseBytes = 0,
+                    assertionReportJson = o.report.toJson(), status = "blocked"))
+                return AskOutcome.Blocked(o.report.failures, citations, t)
+            }
+            is CloudPayload.Outcome.Sealed -> o.payload
+        }
+        // Ledger first (§8.3): pending until we know where the answer was computed.
+        val ledgerId = db.ledger().insert(LedgerItem(at = ledgerAt, feature = "ask", consentLevel = "answer_fallback", model = ai.cloudModel,
+            payloadText = sealed.text, payloadBytes = sealed.text.length, responseBytes = 0,
+            assertionReportJson = sealed.report.toJson(), status = "pending"))
+        t0 = System.currentTimeMillis()
+        val r = try { ai.answer(sealed) } catch (e: AiException) {
+            db.ledger().finalize(ledgerId, "failed", "", 0, ai.cloudModel)
+            return AskOutcome.Failed(e.failure.name.lowercase().replace('_', ' '), citations, t)
+        }
+        t["answer"] = System.currentTimeMillis() - t0
+        if (r.source == Source.IN_CLOUD) db.ledger().finalize(ledgerId, "sent", sealed.text, r.value.length, ai.cloudModel)
+        else db.ledger().finalize(ledgerId, "on_device", "", r.value.length, "gemini-nano")   // nothing left the phone
+
+        val raw = r.value.trim()
+        if (raw.isEmpty() || raw.contains(Prompts.NOT_FOUND) || SOFT_REFUSAL.containsMatchIn(raw.lowercase())) return AskOutcome.NotFound(citations, t)
+        // Normalise "[1, 7]" / "[1,7]" → "[1][7]" so every citation is parsed and tappable.
+        val text = Rehydrator.apply(raw, sealed.map)
+            .replace(Regex("\\[(\\d{1,2}(?:\\s*,\\s*\\d{1,2})+)]")) { m -> m.groupValues[1].split(',').joinToString("") { "[${it.trim()}]" } }
+        val valid = citations.map { it.n }.toSet()
+        val cited = CITE.findAll(text).map { it.groupValues[1].toInt() }.filter { it in valid }.toSet()
+        // An answer without a single valid citation is not grounded in the notes (R7.3): show the refusal instead.
+        if (cited.isEmpty()) return AskOutcome.NotFound(citations, t)
+        val clean = CITE.replace(text) { m -> if (m.groupValues[1].toInt() in valid) m.value else "" }.replace(Regex("\\s{2,}"), " ").trim()
+        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size)
+    }
+
+    /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */
+    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false): List<Citation> {
+        val chunksPerNote = HashMap<Long, Int>()
+        val seenQuotes = HashSet<String>()
+        // Facts outrank raw chunks; within each group keep the ranker's order. For "Who is X?" the ranker's
+        // order is kept as-is: the introducing note (often a raw chunk, oldest mention) must come first.
+        val ordered = if (peopleFirst) results else results.filter { it.fact != null } + results.filter { it.chunk != null }
+        val out = mutableListOf<Citation>(); var used = 0
+        for (r in ordered) {
+            val line = when {
+                r.fact != null -> {
+                    if (!seenQuotes.add(r.fact.quote.lowercase())) continue
+                    "(${r.date ?: r.fact.noteDate}, ${r.fact.type}) ${r.fact.summary} — \"${r.fact.quote}\""
+                }
+                r.chunk != null -> {
+                    val c = chunksPerNote.merge(r.noteId, 1, Int::plus)!!
+                    if (c > 2) continue
+                    "(${r.chunk.noteDate}, note) \"${r.chunk.text.replace('\n', ' ').take(600)}\""
+                }
+                else -> continue
+            }
+            if (used + line.length > budgetChars) break
+            used += line.length
+            out += Citation(out.size + 1, r, "[${out.size + 1}] $line")
+        }
+        return out
+    }
+
+    companion object {
+        const val TAG = "KeptAsk"
+        private val CITE = Regex("\\[(\\d{1,2})]")
+        /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */
+        private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")
+        private val TIME_WORDS = Regex("\\b(today|yesterday|week|month|year|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|last|since|before|after|ago|recently|spring|summer|autumn|winter|\\d{4})\\b")
+    }
+}

@@ -126,7 +126,7 @@ interface Tool { val name: String; val schema: ToolSchema; val isWrite: Boolean
   suspend fun execute(args: JsonObject, tx: WriteTx): UndoPayload }
 ```
 
-The `CloudPayload` constructor is internal to `privacy`, so no other package can build a cloud request without redaction, assertions and a ledger entry. **The privacy invariant is enforced by the type system, not by convention.**
+*(Implementation note: Kotlin `internal` is module-wide, so the constructor is `private` and the only factory is `CloudPayload.seal()`, which itself runs redaction + assertions.)* The `CloudPayload` constructor is internal to `privacy`, so no other package can build a cloud request without redaction, assertions and a ledger entry. **The privacy invariant is enforced by the type system, not by convention.**
 
 ---
 
@@ -221,6 +221,7 @@ Jobs per kind of note:
 
 - Observes `ProcessLifecycleOwner` state; runs while `STARTED`, cancels cooperatively on `STOPPED` (job returns to `pending`).
 - Processes one Nano job at a time (on-device model is a shared, quota-limited resource).
+- **Measured Day 3:** on the reference device `ErrorCode 9` behaves as a *burst rate limit* (runs of successes, then a run of refusals, then success again) while the app is foreground. Policy: per-job backoff 2 s, 4 s, 8 s … capped at 60 s; after **3 consecutive BUSY** across jobs, pause all Nano jobs 2 → 4 → 8 → 15 min (reset on success) with an "On-device AI is resting" banner. Chunk embeddings do not depend on Nano and run at capture, so new notes are searchable by meaning even while Nano rests.
 - Backoff on `BUSY`: 2 s, 4 s, 8 s … capped at 60 s. On `PER_APP_BATTERY_USE_QUOTA_EXCEEDED`: pause Nano jobs for 15 minutes and show a banner. Non-transient errors: `failed` with retry button.
 - Emits `Flow<DrainerStatus>` for the "Organizing your notes… n left" indicator (R3.7).
 

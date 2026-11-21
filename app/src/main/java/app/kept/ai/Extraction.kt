@@ -54,3 +54,40 @@ data class XFact(
 ) {
     companion object
 }
+
+@Serializable
+@Generable(description = "A structured reading of the user's question about their own diary")
+data class ParsedQuery(
+    @Guide(description = "Names of people, places, organizations or things in the question, exactly as written")
+    val entities: List<String> = emptyList(),
+    @Guide(description = "Start of the time range the question asks about, as YYYY-MM-DD, or null if none")
+    val timeStart: String? = null,
+    @Guide(description = "End of the time range the question asks about, as YYYY-MM-DD, or null if none")
+    val timeEnd: String? = null,
+    @Guide(description = "One of: recall_fact, recall_decision, people, commitments, money, period_summary")
+    val intent: String = "recall_fact",
+    @Guide(description = "2 to 6 important search words from the question, lowercase")
+    val keywords: List<String> = emptyList(),
+) {
+    companion object
+}
+
+@Serializable
+@Generable(description = "Patterns noticed across weeks of the user's redacted memory outline")
+data class Reflection(
+    @Guide(description = "2 to 5 observations, each supported by fact ids from the outline")
+    val claims: List<Claim> = emptyList(),
+) {
+    companion object
+}
+
+@Serializable
+@Generable(description = "One observation about the user's life")
+data class Claim(
+    @Guide(description = "One or two sentences addressed to the user as 'you'. Keep tokens like [PERSON_1] unchanged.")
+    val text: String,
+    @Guide(description = "Ids of the facts that support this observation, exactly as written in the outline, e.g. f12")
+    val factRefs: List<String> = emptyList(),
+) {
+    companion object
+}

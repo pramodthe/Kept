@@ -9,7 +9,7 @@ object Prompts {
      * copied example names into unrelated notes); explicit "2–6 facts" recall nudge; health events
      * are Events; entities must appear in the note.
      */
-    fun extract(noteDate: String, noteText: String): String = """
+    fun extract(noteDate: String, noteText: String): String = fill("""
         You extract facts from the user's own private diary note, written on $noteDate.
         Extract EVERY fact in the note. Most notes contain 2 to 6 facts.
 
@@ -30,6 +30,74 @@ object Prompts {
         - "date": YYYY-MM-DD, using the note date for "today" and to resolve relative days when possible.
 
         Note:
-        $noteText
-    """.trimIndent()
+        {{note}}
+    """, "note" to noteText)
+
+    const val PARSE_VERSION = "parse.v1"
+
+    fun parse(today: String, question: String): String = fill("""
+        Today is $today. Read the user's question about their own diary and fill the fields.
+        Resolve relative times ("last month", "in September", "this week") to dates using today.
+        Leave timeStart and timeEnd null when the question does not mention a time.
+
+        Question: {{question}}
+    """, "question" to question)
+
+    const val ANSWER_VERSION = "answer.v2"
+    const val NOT_FOUND = "NOT_FOUND"
+
+    /**
+     * Answer prompt (design.md §6.5). Sources and question are already redacted: people and places appear
+     * as tokens like [PERSON_1]; the answer must keep those tokens unchanged so they can be restored on-device.
+     */
+    fun answer(today: String, question: String, sources: String): String = fill("""
+        You answer questions about the user's own diary using ONLY the numbered sources below. Today is $today.
+        Rules:
+        - Use only facts stated in the sources. Never guess or add outside knowledge.
+        - Cite every claim with its source number in square brackets, like [1] or [2][3].
+        - Tokens such as [PERSON_1], [PLACE_2] or [PHONE_1] stand for real names and details hidden for privacy.
+          Treat them as the real value, use them in your answer, and copy them exactly as written.
+        - Answer in 1 to 4 short sentences, addressed to the user as "you".
+        - If the sources do not answer the question, reply exactly: $NOT_FOUND
+
+        Sources:
+        {{sources}}
+
+        Question: {{question}}
+    """, "sources" to sources, "question" to question)
+
+    const val REFLECT_VERSION = "reflect.v1"
+
+    /** Reflect (design.md §6.5): redacted, quote-free outline of facts grouped by week. */
+    fun reflect(question: String, window: String, outline: String): String = fill("""
+        You help someone notice patterns in their own life. Below is a redacted outline of facts from their
+        private diary for $window, grouped by week. People, places and organisations appear only as tokens
+        like [PERSON_1]; keep the tokens exactly as written and never guess who they are.
+        Reason about patterns across weeks: what repeats, what changed, what seems connected.
+        Every claim must cite the fact ids (like f12) that support it. Do not invent facts.
+        Be warm and specific, not clinical. Do not give medical advice.
+
+        Outline:
+        {{outline}}
+
+        Question: {{question}}
+    """, "outline" to outline, "question" to question)
+
+    const val DEEPLOOK_VERSION = "deeplook.v1"
+
+    fun deepLook(question: String, item: String): String = fill("""
+        Below is one redacted item from someone's private diary. People and places appear as tokens like
+        [PERSON_1]; keep the tokens exactly as written. Answer their question thoughtfully in 3 to 6 sentences,
+        using only what the item says plus general knowledge. Do not give medical, legal or financial advice;
+        suggest who to ask instead when relevant.
+
+        Item:
+        {{item}}
+
+        Question: {{question}}
+    """, "item" to item, "question" to question)
+
+    /** Trims the template's indentation first, then inserts user content verbatim (multi-line safe). */
+    private fun fill(template: String, vararg values: Pair<String, String>): String =
+        values.fold(template.trimIndent()) { acc, (k, v) -> acc.replace("{{$k}}", v) }
 }

@@ -72,7 +72,7 @@ class Extractor(private val ai: AiClient) {
 class ExtractionWriter(private val db: KeptDatabase) {
     data class Summary(val facts: Int, val review: Int, val newEntities: Int, val linkedEntities: Int)
 
-    suspend fun write(noteId: Long, noteDate: String, out: Extractor.Output, afterWrite: suspend () -> Unit = {}): Summary =
+    suspend fun write(noteId: Long, noteDate: String, out: Extractor.Output, noteText: String = "", afterWrite: suspend () -> Unit = {}): Summary =
         db.withTransaction {
             val g = db.graph()
             g.deleteModelFactsForNote(noteId)
@@ -97,7 +97,7 @@ class ExtractionWriter(private val db: KeptDatabase) {
                     is EntityResolver.Resolution.Fuzzy -> { linked++; res.entityId to true }
                     is EntityResolver.Resolution.New -> {
                         val attrs = (res.relationship ?: relationship)?.let { """{"relationship":${quoteJson(it)}}""" } ?: "{}"
-                        val id = g.insertEntity(GraphEntity(type = res.type, canonicalName = res.canonical, attributesJson = attrs,
+                        val id = g.insertEntity(GraphEntity(type = res.type, canonicalName = asWritten(res.canonical, noteText), attributesJson = attrs,
                             firstSeen = noteDate, lastSeen = noteDate))
                         g.insertAlias(EntityAlias(entityId = id, alias = name.trim(), normalizedAlias = res.normalized))
                         resolver.add(EntityResolver.Alias(id, res.type, res.normalized))
@@ -132,6 +132,13 @@ class ExtractionWriter(private val db: KeptDatabase) {
             afterWrite()
             Summary(v.facts.size, review, created, linked)
         }
+
+    /** Use the note's own spelling/case for a new name (the model sometimes lowercases: "gemma" → "Gemma"). */
+    private fun asWritten(name: String, noteText: String): String {
+        if (noteText.isEmpty()) return name
+        val i = noteText.indexOf(name, ignoreCase = true)
+        return if (i >= 0) noteText.substring(i, i + name.length) else name
+    }
 
     private fun quoteJson(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }

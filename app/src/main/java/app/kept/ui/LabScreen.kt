@@ -26,7 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.kept.demo.DemoMemoryLoader
 import app.kept.spike.Day1Spikes
+import app.kept.spike.RetrievalBench
 import app.kept.spike.SpikeRunner
 import com.google.firebase.ai.InferenceMode
 import com.google.firebase.ai.OnDeviceModelOption
@@ -80,6 +82,10 @@ fun SpikeLab(
             OutlinedButton(enabled = !busy, onClick = { run { day1.sttTranscribe() } }) { Text("STT transcribe") }
             OutlinedButton(enabled = !busy, onClick = { run { day1.embedderBenchmark() } }) { Text("Embedder") }
             OutlinedButton(enabled = !busy, onClick = { run { day1.vectorBenchmark() } }) { Text("Vector 10k") }
+            OutlinedButton(enabled = !busy, onClick = { run { benchLoad(day1) } }) { Text("Load 40 golden notes") }
+            OutlinedButton(enabled = !busy, onClick = { run { day1.log(RetrievalBench(day1.context, day1.log).status()) } }) { Text("Bench status") }
+            Button(enabled = !busy, onClick = { run { RetrievalBench(day1.context, day1.log).b2() } }) { Text("B2 retrieval") }
+            Button(enabled = !busy, onClick = { run { RetrievalBench(day1.context, day1.log).b3() } }) { Text("B3 answers") }
         }
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(lines) { Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
@@ -105,9 +111,19 @@ private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, 
                 "stt-platform-prepare" -> day1.platformSttPrepare()
                 "embed" -> day1.embedderBenchmark()
                 "vector" -> day1.vectorBenchmark()
+                "bench-load" -> benchLoad(day1)
+                "bench-status" -> day1.log(RetrievalBench(day1.context, day1.log).status())
+                "b2" -> RetrievalBench(day1.context, day1.log).b2()
+                "b3" -> RetrievalBench(day1.context, day1.log).b3()
+                "bench" -> RetrievalBench(day1.context, day1.log).run { b2(); b3() }
             }
         } catch (e: Exception) {
             Log.e("Kept", "auto spike failed", e)
         }
     }
+}
+
+private suspend fun benchLoad(day1: Day1Spikes) {
+    val n = DemoMemoryLoader.load(day1.context, app.kept.AppGraph.get(day1.context))
+    day1.log("queued $n golden notes for on-device extraction (keep the app open)")
 }

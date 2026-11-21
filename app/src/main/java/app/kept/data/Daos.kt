@@ -70,6 +70,7 @@ interface NoteDao {
     @Query("UPDATE Note SET trashed_at = :at WHERE id = :id") suspend fun trash(id: Long, at: Long)
     @Query("DELETE FROM Note WHERE id = :id") suspend fun deleteHard(id: Long)
     @Query("SELECT COUNT(*) FROM Note") suspend fun count(): Int
+    @Query("SELECT id FROM Note WHERE text = :text LIMIT 1") suspend fun idWithText(text: String): Long?
 }
 
 @Dao
@@ -169,6 +170,18 @@ interface GraphDao {
     )
     suspend fun twoHopFacts(seeds: List<Long>): List<FactDepth>
 
+    /** Entities within one hop of the seeds (shared accepted fact), with their depth. */
+    @Query(
+        """
+        SELECT fe2.entity_id AS id, MIN(CASE WHEN fe2.entity_id IN (:seeds) THEN 0 ELSE 1 END) AS depth
+        FROM FactEntity fe1 JOIN Fact f ON f.id = fe1.fact_id AND f.state = 'accepted'
+             JOIN FactEntity fe2 ON fe2.fact_id = f.id
+        WHERE fe1.entity_id IN (:seeds)
+        GROUP BY fe2.entity_id
+        """
+    )
+    suspend fun oneHopEntities(seeds: List<Long>): List<FactDepth>
+
     @Query("SELECT COUNT(*) FROM Fact WHERE state = 'accepted'") fun observeAcceptedFactCount(): Flow<Int>
 }
 
@@ -217,4 +230,123 @@ interface JobDao {
     @Query("SELECT * FROM Job WHERE note_id = :noteId ORDER BY id") suspend fun forNote(noteId: Long): List<Job>
     @Query("UPDATE Job SET state = 'pending', next_attempt_at = 0, attempts = 0 WHERE note_id = :noteId AND state = 'failed'")
     suspend fun retryFailed(noteId: Long)
+}
+
+/** A fact together with its evidence and note — the unit the ranker and context assembler work on. */
+data class FactSource(
+    val id: Long,
+    val type: String,
+    val summary: String,
+    @ColumnInfo(name = "fact_date") val factDate: String?,
+    val confidence: String,
+    @ColumnInfo(name = "inference_source") val inferenceSource: String,
+    @ColumnInfo(name = "note_id") val noteId: Long,
+    val quote: String,
+    val start: Int,
+    val end: Int,
+    @ColumnInfo(name = "note_date") val noteDate: String,
+)
+
+data class ChunkSource(
+    val id: Long,
+    @ColumnInfo(name = "note_id") val noteId: Long,
+    val text: String,
+    @ColumnInfo(name = "note_date") val noteDate: String,
+)
+
+data class AliasRow(
+    @ColumnInfo(name = "entity_id") val entityId: Long,
+    val alias: String,
+    @ColumnInfo(name = "normalized_alias") val normalizedAlias: String,
+    @ColumnInfo(name = "canonical_name") val canonicalName: String,
+    val type: String,
+    @ColumnInfo(name = "attributes_json") val attributesJson: String,
+)
+
+@Dao
+interface RetrievalDao {
+    /** Accepted facts from live notes, with their first evidence span. */
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+        WHERE f.id IN (:ids) AND f.state = 'accepted' AND n.trashed_at IS NULL
+        GROUP BY f.id
+        """
+    )
+    suspend fun facts(ids: List<Long>): List<FactSource>
+
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+        WHERE e.note_id IN (:noteIds) AND f.state = 'accepted' AND n.trashed_at IS NULL
+        GROUP BY f.id
+        """
+    )
+    suspend fun factsForNotes(noteIds: List<Long>): List<FactSource>
+
+    @Query(
+        """
+        SELECT c.id, c.note_id, c.text, n.note_date FROM Chunk c JOIN Note n ON n.id = c.note_id
+        WHERE c.id IN (:ids) AND n.trashed_at IS NULL
+        """
+    )
+    suspend fun chunks(ids: List<Long>): List<ChunkSource>
+
+    @Query(
+        """
+        SELECT c.id, c.note_id, c.text, n.note_date FROM Chunk c JOIN Note n ON n.id = c.note_id
+        WHERE c.note_id IN (:noteIds) AND n.trashed_at IS NULL
+        """
+    )
+    suspend fun chunksForNotes(noteIds: List<Long>): List<ChunkSource>
+
+    /** Candidate notes for the lexical signal (FTS4 MATCH; query built by FtsSearch). */
+    @Query("SELECT Note.id FROM Note JOIN NoteFts ON Note.rowid = NoteFts.rowid WHERE NoteFts MATCH :match AND Note.trashed_at IS NULL")
+    suspend fun ftsNoteIds(match: String): List<Long>
+
+    @Query(
+        """
+        SELECT a.entity_id, a.alias, a.normalized_alias, e.canonical_name, e.type, e.attributes_json
+        FROM EntityAlias a JOIN Entity e ON e.id = a.entity_id
+        """
+    )
+    suspend fun aliases(): List<AliasRow>
+
+    @Query("SELECT fe.fact_id, fe.entity_id, en.canonical_name, en.type FROM FactEntity fe JOIN Entity en ON en.id = fe.entity_id WHERE fe.fact_id IN (:factIds)")
+    suspend fun entitiesForFacts(factIds: List<Long>): List<FactEntityName>
+
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+        WHERE f.state = 'accepted' AND n.trashed_at IS NULL
+          AND COALESCE(f.fact_date, n.note_date) BETWEEN :start AND :end
+        GROUP BY f.id ORDER BY COALESCE(f.fact_date, n.note_date)
+        """
+    )
+    suspend fun factsInRange(start: String, end: String): List<FactSource>
+
+    @Query("SELECT COUNT(*) FROM Embedding WHERE model_id = :modelId") suspend fun embeddingCount(modelId: String): Int
+    @Query("SELECT COUNT(*) FROM Embedding WHERE model_id != :modelId") suspend fun staleEmbeddingCount(modelId: String): Int
+    @Query("SELECT * FROM Note WHERE trashed_at IS NULL AND text != ''") suspend fun liveNotes(): List<Note>
+    @Query("SELECT * FROM Note WHERE trashed_at IS NULL AND text != '' AND id NOT IN (SELECT note_id FROM Chunk)")
+    suspend fun notesWithoutChunks(): List<Note>
+
+    @Query("SELECT canonical_name FROM Entity WHERE type = 'person' ORDER BY last_seen DESC LIMIT :n")
+    suspend fun recentPeople(n: Int): List<String>
+}
+
+@Dao
+interface LedgerDao {
+    @Insert suspend fun insert(item: LedgerItem): Long
+    @Query("UPDATE LedgerItem SET status = :status, payload_text = :payload, response_bytes = :responseBytes, model = :model WHERE id = :id")
+    suspend fun finalize(id: Long, status: String, payload: String, responseBytes: Int, model: String)
+    @Query("SELECT * FROM LedgerItem ORDER BY at DESC") fun observe(): Flow<List<LedgerItem>>
+    @Query("SELECT COUNT(*) FROM LedgerItem WHERE status = 'sent'") fun observeSentCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM Job WHERE kind = 'extract' AND state = 'done'") fun observeOnDeviceExtractions(): Flow<Int>
 }
