@@ -24,6 +24,8 @@ object RouterRules {
         val raw = text.lowercase().replace('’', '\'').trim()
         if (GREETING.containsMatchIn(raw) && raw.split(Regex("\\s+")).size <= 6) return Intent.GENERAL
         if (DeviceRules.parse(text) != null) return Intent.DEVICE
+        // Retrieving something Kept stored (a receipt, a letter, a photo) is a memory request, never a phone command.
+        if (DeviceRules.isRetrieval(text)) return Intent.MEMORY
         if (Agent.looksLikeAction(text)) return Intent.KEPT_ACTION
         if (DeviceRules.looksLikeDevice(text)) return Intent.DEVICE
         val n = DeviceRules.norm(text)

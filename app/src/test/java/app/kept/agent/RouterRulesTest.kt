@@ -20,6 +20,15 @@ class RouterRulesTest {
             .forEach { assertEquals(it, Intent.KEPT_ACTION, r(it)) }
     }
 
+    @Test fun retrievalIsMemoryNeverDevice() {
+        listOf("Find the photo of my blood test letter", "Show me the receipt for the kettle", "Where's my Argos receipt",
+            "pull up the scan of my prescription", "show me my voice notes from Friday", "open the letter from the clinic")
+            .forEach { assertEquals(it, Intent.MEMORY, r(it)) }
+        assertEquals(Intent.DEVICE, r("Take a photo"))
+        assertEquals(Intent.DEVICE, r("Show Brighton Pier on the map"))
+        assertEquals(Intent.DEVICE, r("show me my alarms"))
+    }
+
     @Test fun memoryQuestions() {
         listOf("Why did I turn down the Leeds job?", "Who is Priya?", "When did I call Daniel?", "How is Tom connected to Rosa?",
             "What did I spend money on recently?", "What is Keppra for?")

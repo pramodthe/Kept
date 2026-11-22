@@ -190,10 +190,19 @@ object DeviceRules {
     private val DEVICE_START = Regex("^(?:turn|switch|flip|set|start|make|create|add|put|schedule|book|call|ring|phone|dial|text|message|sms|whatsapp|email|e-mail|mail|send|navigate|take me|drive me|directions|show|find|open|launch|play|pause|resume|skip|stop|mute|unmute|volume|wake me|save|snap|take|give|draft|write|compose)\\b")
     private val DEVICE_NOUN = Regex("\\b(?:flash ?light|torch|lights?|alarm|timer|calendar|diary|schedule|agenda|meeting|appointment|event|wi-?fi|bluetooth|nfc|volume|sound|music|song|track|playlist|podcast|maps?|directions|route|contact|number|photo|picture|camera|app|settings|text|message|sms|email|e-mail|call|ring)\\b")
 
+    /** "Find / show me / where's … my receipt, the photo of the letter, the scan…": retrieving something Kept stored. */
+    private val RETRIEVE = Regex("^(?:find|show|where's|where is|where are|open|look up|pull up|get|bring up|dig out|search for|search)(?: me)?\\b.*\\b(?:receipts?|photos?|pictures?|pics?|letters?|documents?|docs?|scans?|pdfs?|results?|prescriptions?|invoices?|bills?|statements?|tickets?|warrant(?:y|ies)|notes?|screenshots?|reports?|forms?|contracts?|certificates?|passport|insurance|recordings?|voice notes?)\\b")
+
+    fun isRetrieval(text: String): Boolean {
+        val n = norm(text)
+        return RETRIEVE.containsMatchIn(n) && !Regex("\\bon (?:the |a )?maps?$|\\bin (?:google )?maps$").containsMatchIn(n)
+    }
+
     /** Reads like a phone command (imperative device verb + device noun), even if the rules can't fill it in. */
     fun looksLikeDevice(text: String): Boolean {
         val n = norm(text)
         if (parse(text) != null) return true
+        if (isRetrieval(text)) return false
         if (Regex("^(?:call|ring|phone|dial|text|message|email|e-mail|navigate)\\b").containsMatchIn(n)) return true
         if (MESSAGE_VIA.containsMatchIn(n) && !Regex("^(?:tell|ask) (?:me|us)\\b").containsMatchIn(n)) return true
         return DEVICE_START.containsMatchIn(n) && DEVICE_NOUN.containsMatchIn(n)
