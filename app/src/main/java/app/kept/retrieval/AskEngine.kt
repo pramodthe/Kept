@@ -20,7 +20,7 @@ sealed interface AskOutcome {
     val citations: List<Citation>
     val timings: Map<String, Long>
     data class Answer(val text: String, val source: Source, override val citations: List<Citation>, val cited: Set<Int>,
-                      override val timings: Map<String, Long>, val redactedTokens: Int) : AskOutcome
+                      override val timings: Map<String, Long>, val redactedTokens: Int, val unverified: List<String> = emptyList()) : AskOutcome
     data class NotFound(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     data class Blocked(val reasons: List<String>, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     data class Failed(val message: String, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
@@ -104,7 +104,8 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         // An answer without a single valid citation is not grounded in the notes (R7.3): show the refusal instead.
         if (cited.isEmpty()) return AskOutcome.NotFound(citations, t)
         val clean = CITE.replace(text) { m -> if (m.groupValues[1].toInt() in valid) m.value else "" }.replace(Regex("\\s{2,}"), " ").trim()
-        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size)
+        val evidence = citations.associate { c -> c.n to (c.result.fact?.let { "${it.factDate ?: it.noteDate} ${it.summary} ${it.quote}" } ?: c.line) }
+        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence))
     }
 
     /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */

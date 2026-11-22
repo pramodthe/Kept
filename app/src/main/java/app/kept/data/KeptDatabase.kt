@@ -26,6 +26,7 @@ abstract class KeptDatabase : RoomDatabase() {
     abstract fun actions(): ActionDao
     abstract fun audit(): AuditDao
     abstract fun noteEdits(): NoteEditDao
+    abstract fun memory(): MemoryDao
 
     companion object {
         fun create(context: Context): KeptDatabase =

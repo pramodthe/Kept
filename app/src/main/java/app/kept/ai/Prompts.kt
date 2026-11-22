@@ -2,7 +2,7 @@ package app.kept.ai
 
 /** Versioned prompts (design.md §6.5). Active version will come from Remote Config later. */
 object Prompts {
-    const val EXTRACT_VERSION = "extract.v2"
+    const val EXTRACT_VERSION = "extract.v3"
 
     /**
      * v2 changes (after Day-1 spike): examples use placeholders instead of persona names (the model
@@ -19,11 +19,12 @@ object Prompts {
         - Commitment: a promise or to-do, with when if stated. "Call <person> on Friday", "Return <person>'s book"
         - Instruction: advice or an instruction someone gave the writer. "<doctor>: take the dose by 9pm"
         - Feeling: the writer's emotional state and its cause. "Stressed about <project>"
-        - Observation: a fact about the writer's habits, body or situation. "Slept only four hours", "Took medication late"
+        - Observation: a fact about the writer's habits, body or situation, or who someone is. "Slept only four hours", "Took medication late", "<person> is my contact at <company>"
         - Purchase: something bought, with price. "<item>, £12"
 
         Rules:
         - Only extract what is written in THIS note. Never invent. Never use names that are not in the note.
+        - "summary": start with a verb and leave out the subject. Never write "the writer", "the user" or "I". "Called <person> about the flat", not "The writer called <person>". Include amounts and names.
         - "quote": copy a short phrase exactly as written in the note, keeping its capitalization and punctuation.
         - "entities": only names or things that literally appear in the note text. The writer is not an entity.
         - Separate facts: if one sentence has a payment AND a to-do, output two facts.
@@ -55,7 +56,7 @@ object Prompts {
         Rules:
         - Use only facts stated in the sources. Never guess or add outside knowledge.
         - Cite every claim with its source number in square brackets, like [1] or [2][3].
-        - Tokens such as [PERSON_1], [PLACE_2] or [PHONE_1] stand for real names and details hidden for privacy.
+        - Tokens such as [PERSON_n], [PLACE_n] or [PHONE_n] (n is a number) stand for real names and details hidden for privacy.
           Treat them as the real value, use them in your answer, and copy them exactly as written.
         - Answer in 1 to 4 short sentences, addressed to the user as "you".
         - If the sources do not answer the question, reply exactly: $NOT_FOUND
@@ -72,7 +73,7 @@ object Prompts {
     fun reflect(question: String, window: String, outline: String): String = fill("""
         You help someone notice patterns in their own life. Below is a redacted outline of facts from their
         private diary for $window, grouped by week. People, places and organisations appear only as tokens
-        like [PERSON_1]; keep the tokens exactly as written and never guess who they are.
+        like [PERSON_n] (n is a number); keep the tokens exactly as written and never guess who they are.
         Reason about patterns across weeks: what repeats, what changed, what seems connected.
         Every claim must cite the fact ids (like f12) that support it. Do not invent facts.
         Be warm and specific, not clinical. Do not give medical advice.
@@ -87,7 +88,7 @@ object Prompts {
 
     fun deepLook(question: String, item: String): String = fill("""
         Below is one redacted item from someone's private diary. People and places appear as tokens like
-        [PERSON_1]; keep the tokens exactly as written. Answer their question thoughtfully in 3 to 6 sentences,
+        [PERSON_n] (n is a number); keep the tokens exactly as written. Answer their question thoughtfully in 3 to 6 sentences,
         using only what the item says plus general knowledge. Do not give medical, legal or financial advice;
         suggest who to ask instead when relevant.
 

@@ -1,0 +1,249 @@
+package app.kept.ui
+
+import android.content.Context
+import android.speech.SpeechRecognizer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.room.withTransaction
+import androidx.work.WorkManager
+import app.kept.AppGraph
+import app.kept.data.Fact
+import app.kept.demo.DemoMemoryLoader
+import app.kept.retrieval.ModelDownloader
+import com.google.firebase.ai.DownloadStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// ====================================================================== Onboarding (R11, R24)
+
+object Onboarding {
+    private fun prefs(c: Context) = c.getSharedPreferences("kept", Context.MODE_PRIVATE)
+    fun done(c: Context) = prefs(c).getBoolean("onboarded", false)
+    fun markDone(c: Context) = prefs(c).edit().putBoolean("onboarded", true).apply()
+}
+
+@Composable
+fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var nano by remember { mutableStateOf("checking…") }
+    var nanoProgress by remember { mutableFloatStateOf(-1f) }
+    var embedder by remember { mutableStateOf(if (graph.embedder.isAvailable()) "ready" else "not downloaded") }
+    var embedProgress by remember { mutableFloatStateOf(-1f) }
+    var demo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { nano = graph.ai.modelStatus() }
+
+    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Spacer(Modifier.height(8.dp))
+        Text("Kept", style = MaterialTheme.typography.headlineMedium)
+        Text("Remembers for you. Tells no one.", style = MaterialTheme.typography.titleLarge)
+        Text("Say or write anything — Kept turns it into memories you can ask about. Your notes are understood by Gemini Nano on this phone. " +
+            "Only if you explicitly ask for a deeper reflection does a redacted outline (no names, no quotes) go to the cloud — and you see it first.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        StepCard("1 · On-device AI (Gemini Nano)", nano.contains("AVAILABLE") && !nano.contains("UN"), when {
+            nanoProgress in 0f..0.999f -> "Downloading… ${(nanoProgress * 100).toInt()}%"
+            else -> "Status: $nano"
+        }, nanoProgress) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    graph.ai.downloadModel()?.collect { s ->
+                        when (s) {
+                            is DownloadStatus.DownloadStarted -> nanoProgress = 0f
+                            is DownloadStatus.DownloadInProgress -> nanoProgress = 0.5f
+                            is DownloadStatus.DownloadCompleted -> nanoProgress = 1f
+                            is DownloadStatus.DownloadFailed -> nano = "download failed"
+                            else -> {}
+                        }
+                    }
+                    val ms = runCatching { graph.ai.warmUp() }.getOrNull()
+                    nano = graph.ai.modelStatus() + (ms?.let { " · warmed up in $it ms" } ?: "")
+                }
+            }) { Text("Download & warm up") }
+        }
+        StepCard("2 · On-device search model (EmbeddingGemma, 184 MB)", embedder == "ready" || embedder.startsWith("verified") || embedder.startsWith("downloaded"),
+            if (embedProgress in 0f..0.999f) "Downloading… ${(embedProgress * 100).toInt()}%" else embedder, embedProgress) {
+            OutlinedButton(enabled = embedProgress !in 0f..0.999f, onClick = {
+                scope.launch {
+                    embedProgress = 0f
+                    embedder = try { ModelDownloader.download(ctx, onProgress = { embedProgress = it }) } catch (e: Exception) { embedProgress = -1f; "failed: ${e.message}" }
+                    app.kept.pipeline.EmbedWorker.kick(ctx)
+                }
+            }) { Text("Download") }
+        }
+        StepCard("3 · Try it with a demo memory (optional)", demo != null, demo ?: "40 synthetic diary notes from “Maya” — clearly marked as demo data", -1f) {
+            OutlinedButton(onClick = { scope.launch { val n = DemoMemoryLoader.load(ctx, graph); demo = "Queued $n notes — they'll be organised while Kept is open" } }) { Text("Load demo memory") }
+        }
+        Button(onClick = { Onboarding.markDone(ctx); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Start") }
+    }
+}
+
+@Composable
+private fun StepCard(title: String, done: Boolean, status: String, progress: Float, action: @Composable () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
+                    tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp)); Text(title, style = MaterialTheme.typography.titleSmall)
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (progress in 0f..0.999f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            if (!done) action()
+        }
+    }
+}
+
+// ====================================================================== Settings (R11.5, R20, task 26)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var nano by remember { mutableStateOf("checking…") }
+    val drainer by graph.drainer.status.collectAsState()
+    val policy by graph.policy.policy.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { nano = graph.ai.modelStatus() + " · " + graph.ai.onDeviceModelName() }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Settings & status") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
+    }) { pad ->
+        Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Models on this phone", style = MaterialTheme.typography.titleMedium)
+            StatusRow("Gemini Nano (notes, questions, actions)", nano)
+            StatusRow("Search model", if (graph.embedder.isAvailable()) "EmbeddingGemma 300M · ${graph.embedder.modelId}" else "not downloaded — keyword + graph search only")
+            StatusRow("Speech-to-text", if (SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) "on-device recognizer available" else "unavailable — type instead")
+            StatusRow("Text in photos", "ML Kit Text Recognition (bundled)")
+            StatusRow("Cloud (Reflect, Deep look)", if (graph.cloudConfigured) "configured · ${policy.cloudModelName}" else "not configured — nothing can be sent")
+            StatusRow("Policy", policy.source)
+            StatusRow("Last pipeline problem", drainer.lastError ?: "none")
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text("Your data", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
+                Text("Everything is stored only in this app's private storage. Backups are disabled.", style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(onClick = onReview) { Text("Review uncertain memories") }
+            Button(onClick = { confirm = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Delete everything") }
+        }
+    }
+    if (confirm) {
+        var typed by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete everything?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("All notes, recordings, photos, memories, to-dos and the ledger will be permanently deleted from this phone. This cannot be undone. Downloaded models are kept.")
+                    OutlinedTextField(typed, { typed = it }, label = { Text("Type DELETE to confirm") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = typed == "DELETE", onClick = {
+                    confirm = false
+                    scope.launch { deleteEverything(ctx, graph); onDeleted() }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun StatusRow(label: String, value: String) {
+    Column { Text(label, style = MaterialTheme.typography.labelLarge); Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** R20.1: wipes the database, media and scheduled work. Models stay (they contain no user data). */
+suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispatchers.IO) {
+    WorkManager.getInstance(ctx).cancelAllWork()
+    graph.db.clearAllTables()
+    listOf("audio", "photos").forEach { File(ctx.filesDir, it).deleteRecursively() }
+    ctx.cacheDir.deleteRecursively()
+}
+
+// ====================================================================== Review (R5.4, R14.3, task 24.1)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val items by graph.db.graph().observeReview().collectAsState(initial = emptyList())
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Review") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text("Kept wasn't sure about these, so they're not used in answers until you decide. " +
+                    "Usually a low-confidence fact or a name that might be someone you already know.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (items.isEmpty()) item { Text("Nothing to review.", style = MaterialTheme.typography.bodyLarge) }
+            items(items, key = { it.id }) { f ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(14.dp)) {
+                        FactLine(f) { onOpenNote(f.noteId) }
+                        Row {
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.REJECTED) } }) { Text("Forget") }
+                            OutlinedButton(onClick = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.ACCEPTED) } }) { Text("Keep") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -58,6 +58,12 @@ class EntityResolverTest {
         assertEquals(Resolution.Existing(9, "tom"), r.resolve("Tom", "person"))
     }
 
+    @Test fun threeLetterNicknameLinksToTheOnlyMatchingPerson() {
+        assertEquals(2L, (EntityResolver(known).resolve("Pri", "person") as Resolution.Fuzzy).entityId)
+        val two = known + Alias(7, "person", "prisha")
+        assertTrue(EntityResolver(two).resolve("Pri", "person") is Resolution.New)
+    }
+
     @Test fun shortNamesAreNeverFuzzy() {
         val r = EntityResolver(listOf(Alias(5, "person", "tom")))
         assertTrue(r.resolve("Tim", "person") is Resolution.New)

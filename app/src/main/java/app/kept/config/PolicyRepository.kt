@@ -16,6 +16,8 @@ import org.json.JSONObject
 /** Runtime policy (design.md §11, R18). Every value has a bundled default; Remote Config overrides when available. */
 data class Policy(
     val cloudModelName: String = "gemini-3.8-flash",
+    /** Used when the primary cloud model reports overload (free tier "high demand", measured Day 6). */
+    val cloudFallbackModel: String = "gemini-3.5-flash-lite",
     /** Design default was PREVIEW_FAST; on the reference device STABLE already is Nano 4 Fast and PREVIEW_* return 606. */
     val onDeviceModelOption: String = "STABLE",
     val reflectEnabled: Boolean = true,
@@ -32,7 +34,7 @@ data class Policy(
     }
 
     fun asMap(): Map<String, String> = linkedMapOf(
-        "cloud_model_name" to cloudModelName, "ondevice_model_option" to onDeviceModelOption,
+        "cloud_model_name" to cloudModelName, "cloud_fallback_model" to cloudFallbackModel, "ondevice_model_option" to onDeviceModelOption,
         "reflect_enabled" to "$reflectEnabled", "deeplook_enabled" to "$deeplookEnabled",
         "reflect_include_relationship_labels" to "$reflectIncludeRelationshipLabels",
         "ask_context_chars" to "$askContextChars",
@@ -66,6 +68,7 @@ class PolicyRepository(private val cloudConfigured: Boolean) {
         val w = runCatching { JSONObject(rc.getString("ranker_weights")) }.getOrNull()
         _policy.value = Policy(
             cloudModelName = str("cloud_model_name", defaults.cloudModelName),
+            cloudFallbackModel = str("cloud_fallback_model", defaults.cloudFallbackModel),
             onDeviceModelOption = str("ondevice_model_option", defaults.onDeviceModelOption),
             reflectEnabled = rc.getBoolean("reflect_enabled"),
             deeplookEnabled = rc.getBoolean("deeplook_enabled"),

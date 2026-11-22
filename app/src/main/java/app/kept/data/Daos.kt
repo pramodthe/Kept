@@ -82,6 +82,16 @@ interface GraphDao {
     // ---- entities ----
     @Insert suspend fun insertEntity(e: GraphEntity): Long
     @Update suspend fun updateEntity(e: GraphEntity)
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+        WHERE f.state = 'review' AND n.trashed_at IS NULL GROUP BY f.id ORDER BY n.note_date DESC
+        """
+    )
+    fun observeReview(): Flow<List<FactSource>>
+
     @Query("SELECT * FROM Entity WHERE id = :id") suspend fun entity(id: Long): GraphEntity?
     @Query("SELECT * FROM Entity ORDER BY last_seen DESC") fun observeEntities(): Flow<List<GraphEntity>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAlias(a: EntityAlias): Long
@@ -338,6 +348,15 @@ interface RetrievalDao {
     @Query("SELECT COUNT(*) FROM Embedding WHERE model_id = :modelId") suspend fun embeddingCount(modelId: String): Int
     @Query("SELECT COUNT(*) FROM Embedding WHERE model_id != :modelId") suspend fun staleEmbeddingCount(modelId: String): Int
     @Query("SELECT * FROM Note WHERE trashed_at IS NULL AND text != ''") suspend fun liveNotes(): List<Note>
+    /** Notes whose model facts came from an older extraction prompt (R4.6) — re-extracted on start-up. */
+    @Query(
+        """
+        SELECT DISTINCT n.* FROM Note n JOIN Evidence e ON e.note_id = n.id JOIN Fact f ON f.id = e.fact_id
+        WHERE n.trashed_at IS NULL AND f.source = 'model' AND f.prompt_version != :version
+        """
+    )
+    suspend fun notesWithOldPrompt(version: String): List<Note>
+
     @Query("SELECT * FROM Note WHERE trashed_at IS NULL AND text != '' AND id NOT IN (SELECT note_id FROM Chunk)")
     suspend fun notesWithoutChunks(): List<Note>
 
@@ -381,4 +400,70 @@ interface AuditDao {
 interface NoteEditDao {
     @Query("UPDATE Note SET title = :title WHERE id = :id") suspend fun setTitle(id: Long, title: String?)
     @Query("UPDATE Note SET trashed_at = NULL WHERE id = :id") suspend fun restore(id: Long)
+}
+
+data class EntityStat(
+    val id: Long,
+    @ColumnInfo(name = "canonical_name") val name: String,
+    val type: String,
+    @ColumnInfo(name = "attributes_json") val attributesJson: String,
+    @ColumnInfo(name = "first_seen") val firstSeen: String,
+    @ColumnInfo(name = "last_seen") val lastSeen: String,
+    val facts: Int,
+)
+
+data class EntityEdge(val a: Long, val b: Long, val weight: Int)
+
+/** Memory browser + graph view (R15). Only accepted facts from live notes count. */
+@Dao
+interface MemoryDao {
+    @Query(
+        """
+        SELECT en.id, en.canonical_name, en.type, en.attributes_json, en.first_seen, en.last_seen,
+               COUNT(DISTINCT f.id) AS facts
+        FROM Entity en JOIN FactEntity fe ON fe.entity_id = en.id
+             JOIN Fact f ON f.id = fe.fact_id AND f.state = 'accepted'
+             JOIN Evidence ev ON ev.fact_id = f.id JOIN Note n ON n.id = ev.note_id AND n.trashed_at IS NULL
+        GROUP BY en.id ORDER BY facts DESC, en.last_seen DESC
+        """
+    )
+    fun observeEntityStats(): Flow<List<EntityStat>>
+
+    @Query(
+        """
+        SELECT fe1.entity_id AS a, fe2.entity_id AS b, COUNT(DISTINCT f.id) AS weight
+        FROM FactEntity fe1 JOIN FactEntity fe2 ON fe1.fact_id = fe2.fact_id AND fe1.entity_id < fe2.entity_id
+             JOIN Fact f ON f.id = fe1.fact_id AND f.state = 'accepted'
+        GROUP BY fe1.entity_id, fe2.entity_id
+        """
+    )
+    fun observeEdges(): Flow<List<EntityEdge>>
+
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN FactEntity fe ON fe.fact_id = f.id JOIN Evidence e ON e.fact_id = f.id
+             JOIN Note n ON n.id = e.note_id
+        WHERE fe.entity_id = :entityId AND f.state = 'accepted' AND n.trashed_at IS NULL
+        GROUP BY f.id ORDER BY COALESCE(f.fact_date, n.note_date) DESC
+        """
+    )
+    suspend fun factsForEntity(entityId: Long): List<FactSource>
+
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN FactEntity a ON a.fact_id = f.id AND a.entity_id = :a
+             JOIN FactEntity b ON b.fact_id = f.id AND b.entity_id = :b
+             JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+        WHERE f.state = 'accepted' AND n.trashed_at IS NULL
+        GROUP BY f.id ORDER BY COALESCE(f.fact_date, n.note_date) DESC
+        """
+    )
+    suspend fun factsForPair(a: Long, b: Long): List<FactSource>
+
+    @Query("SELECT * FROM Entity WHERE id = :id") suspend fun entity(id: Long): GraphEntity?
+    @Query("SELECT alias FROM EntityAlias WHERE entity_id = :id") suspend fun aliases(id: Long): List<String>
 }

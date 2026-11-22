@@ -40,6 +40,13 @@ class EntityResolver(
     }
 
     private fun fuzzy(n: String, type: String): Alias? {
+        // Short nickname ("Pri" → "Priya"): linked only when exactly one known person name starts with it.
+        if (n.length == 3 && ' ' !in n && (type == "person" || type == "thing")) {
+            val candidates = all.filter { it.type == "person" && it.normalized.length > 3 && it.normalized.startsWith(n) }
+                .filter { (n to it.normalized) !in differentPairs && (it.normalized to n) !in differentPairs }
+                .distinctBy { it.entityId }
+            return candidates.singleOrNull()
+        }
         if (n.length < 4) return null
         val tokens = n.split(' ')
         return all.asSequence()

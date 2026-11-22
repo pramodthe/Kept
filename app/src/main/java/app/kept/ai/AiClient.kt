@@ -35,9 +35,25 @@ class AiClient(
     private val policy: () -> app.kept.config.Policy = { app.kept.config.Policy() },
 ) {
     private val models = java.util.concurrent.ConcurrentHashMap<String, GenerativeModel>()
-    private fun cached(mode: InferenceMode): GenerativeModel {
+    private fun cached(mode: InferenceMode, cloudModel: String? = null): GenerativeModel {
         val p = policy()
-        return models.getOrPut("$mode|${p.onDeviceModelOption}|${p.cloudModelName}") { model(mode, p.modelOption(), p.cloudModelName) }
+        val cm = cloudModel ?: p.cloudModelName
+        return models.getOrPut("$mode|${p.onDeviceModelOption}|$cm") { model(mode, p.modelOption(), cm) }
+    }
+
+    /** Cloud calls try the primary model, then the fallback when the service reports overload. */
+    /** The cloud model that actually produced the last cloud response (for the ledger). */
+    @Volatile var lastCloudModel: String = ""
+        private set
+
+    private suspend fun <T> cloudCall(block: suspend (GenerativeModel) -> T): T = try {
+        block(cloud).also { lastCloudModel = policy().cloudModelName }
+    } catch (e: Exception) {
+        val m = e.message.orEmpty().lowercase()
+        if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m) {
+            val fb = policy().cloudFallbackModel
+            block(cached(InferenceMode.ONLY_IN_CLOUD, fb)).also { lastCloudModel = fb }
+        } else throw e
     }
     private val onDevice get() = cached(InferenceMode.ONLY_ON_DEVICE)
     private val preferOnDevice get() = cached(InferenceMode.PREFER_ON_DEVICE)
@@ -129,6 +145,12 @@ class AiClient(
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
 
+    // ---- on-device model lifecycle (R11) ----
+    suspend fun modelStatus(): String = runCatching { onDevice.onDeviceExtension?.checkStatus()?.toString() ?: "UNAVAILABLE" }
+        .getOrElse { "ERROR: ${it.message?.take(80)}" }
+    fun downloadModel(): kotlinx.coroutines.flow.Flow<com.google.firebase.ai.DownloadStatus>? = onDevice.onDeviceExtension?.download()
+    suspend fun warmUp(): Long { val t0 = SystemClock.elapsedRealtime(); onDevice.onDeviceExtension?.warmUp(); return SystemClock.elapsedRealtime() - t0 }
+
     val cloudModel get() = cloudModelName
     val isCloudConfigured get() = cloudConfigured
 
@@ -137,7 +159,7 @@ class AiClient(
         requireCloud()
         val t0 = SystemClock.elapsedRealtime()
         try {
-            val r = cloud.generateObject(Reflection.firebaseAISchema(), payload.text)
+            val r = cloudCall { it.generateObject(Reflection.firebaseAISchema(), payload.text) }
             return AiResult(r.getObject() ?: Reflection(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
@@ -147,7 +169,7 @@ class AiClient(
         requireCloud()
         val t0 = SystemClock.elapsedRealtime()
         try {
-            val r = cloud.generateContent(payload.text)
+            val r = cloudCall { it.generateContent(payload.text) }
             return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }

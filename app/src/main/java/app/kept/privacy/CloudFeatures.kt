@@ -50,7 +50,7 @@ class CloudFeatures(private val db: KeptDatabase, private val ai: AiClient) {
         val outline = kept.groupBy { isoWeek(f = it) }.toSortedMap().entries.joinToString("\n") { (week, fs) ->
             "Week $week\n" + fs.joinToString("\n") { f ->
                 val ref = "f${f.id}"; refs[ref] = f.id
-                "- $ref ${f.type}: ${f.summary}"
+                "- $ref ${f.type}: ${safeSummary(f, ents[f.id].orEmpty().map { it.name })}"
             }
         }
         val window = "${start} to ${end}"
@@ -70,7 +70,7 @@ class CloudFeatures(private val db: KeptDatabase, private val ai: AiClient) {
         val ledgerId = ledgerPending("reflect", "structure", payload)
         return try {
             val r = ai.reflect(payload)
-            db.ledger().finalize(ledgerId, "sent", payload.text, r.value.claims.sumOf { it.text.length }, ai.cloudModel)
+            db.ledger().finalize(ledgerId, "sent", payload.text, r.value.claims.sumOf { it.text.length }, ai.lastCloudModel)
             val claims = r.value.claims.map { c ->
                 val ids = c.factRefs.mapNotNull { preview.factIds[it.trim()] }
                 ReflectClaim(Rehydrator.apply(c.text, payload.map), db.retrieval().facts(ids))
@@ -101,7 +101,7 @@ class CloudFeatures(private val db: KeptDatabase, private val ai: AiClient) {
         val ledgerId = ledgerPending("deep_look", "one_item", payload)
         return try {
             val r = ai.deepLook(payload)
-            db.ledger().finalize(ledgerId, "sent", payload.text, r.value.length, ai.cloudModel)
+            db.ledger().finalize(ledgerId, "sent", payload.text, r.value.length, ai.lastCloudModel)
             CloudResult.Text(Rehydrator.apply(r.value, payload.map))
         } catch (e: AiException) {
             db.ledger().finalize(ledgerId, "failed", "", 0, ai.cloudModel)
@@ -127,6 +127,20 @@ class CloudFeatures(private val db: KeptDatabase, private val ai: AiClient) {
         db.ledger().insert(LedgerItem(at = System.currentTimeMillis(), feature = feature, consentLevel = "-", model = ai.cloudModel,
             payloadText = "", payloadBytes = b.redactedPreview.length, responseBytes = 0, assertionReportJson = b.report.toJson(), status = "blocked"))
         return CloudResult.Failed("blocked: ${b.report.failures.joinToString()}", offline = false)
+    }
+
+    /**
+     * Reflect sends structure, not words (R8, assertion A2): a summary that repeats 8+ consecutive words of the
+     * note is replaced by a structure-only line. Found on-device when A2 blocked a real Reflect payload (Day 6).
+     */
+    internal fun safeSummary(f: FactSource, entityNames: List<String>): String {
+        fun words(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), " ").split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val q = words(f.quote)
+        val grams = if (q.size >= 8) (0..q.size - 8).map { q.subList(it, it + 8).joinToString(" ") }.toSet() else emptySet()
+        val sw = words(f.summary)
+        val overlaps = sw.size >= 8 && (0..sw.size - 8).any { sw.subList(it, it + 8).joinToString(" ") in grams }
+        return if (!overlaps) f.summary
+        else "details withheld" + (entityNames.takeIf { it.isNotEmpty() }?.joinToString(", ", " (involves ", ")") ?: "")
     }
 
     private fun isoWeek(f: FactSource): String {

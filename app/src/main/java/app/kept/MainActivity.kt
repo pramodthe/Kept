@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
     private val labLines = mutableStateListOf<String>()
     private val askRequest = mutableStateOf<String?>(null)
+    private val graphHighlight = mutableStateOf<Set<Long>>(emptySet())
     private val log: (String) -> Unit = { msg -> Log.i(KeptApplication.TAG, msg); runOnUiThread { labLines += msg } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,10 +61,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             KeptTheme {
                 Surface {
-                    var screen by rememberSaveable { mutableStateOf(if (autoSpike != null) "lab" else intent.getStringExtra("screen") ?: "timeline") }
+                    var screen by rememberSaveable {
+                        mutableStateOf(when {
+                            autoSpike != null -> "lab"
+                            intent.getStringExtra("screen") != null -> intent.getStringExtra("screen")!!
+                            !app.kept.ui.Onboarding.done(this@MainActivity) -> "onboarding"
+                            else -> "timeline"
+                        })
+                    }
                     val pendingAsk by askRequest
                     androidx.compose.runtime.LaunchedEffect(pendingAsk) { if (pendingAsk != null) screen = "ask" }
                     var noteId by rememberSaveable { mutableLongStateOf(0L) }
+                    var entityId by rememberSaveable { mutableLongStateOf(0L) }
                     val scope = rememberCoroutineScope()
                     BackHandler(enabled = screen != "timeline") { screen = "timeline" }
                     when (screen) {
@@ -72,10 +81,19 @@ class MainActivity : ComponentActivity() {
                         "detail" -> NoteDetailScreen(graph, noteId) { screen = "timeline" }
                         "ledger" -> LedgerScreen(graph) { screen = "timeline" }
                         "actions" -> ActionsScreen(graph) { screen = "timeline" }
+                        "onboarding" -> app.kept.ui.OnboardingScreen(graph) { screen = "timeline" }
+                        "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" },
+                            onDeleted = { screen = "timeline" })
+                        "review" -> app.kept.ui.ReviewScreen(graph, onBack = { screen = "settings" }, onOpenNote = { noteId = it; screen = "detail" })
+                        "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); screen = "timeline" },
+                            onOpenEntity = { entityId = it; screen = "entity" }, highlight = graphHighlight.value)
+                        "entity" -> app.kept.ui.EntityScreen(graph, entityId, onBack = { screen = "memory" },
+                            onOpenNote = { noteId = it; screen = "detail" }, onOpenEntity = { entityId = it })
                         "reflect" -> ReflectScreen(graph, onBack = { screen = "timeline" }, onOpenNote = { noteId = it; screen = "detail" })
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; screen = "timeline" },
-                                onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" })
+                                onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
+                                onShowGraph = { graphHighlight.value = it; screen = "memory" })
                         }
                         "lab" -> SpikeLab(remember { SpikeRunner(applicationContext, log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
                         else -> {
@@ -90,6 +108,8 @@ class MainActivity : ComponentActivity() {
                                 onSeedDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } },
                                 onAsk = { askRequest.value = null; screen = "ask" },
                                 onReflect = { screen = "reflect" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
+                                onMemory = { graphHighlight.value = emptySet(); screen = "memory" },
+                                onSettings = { screen = "settings" },
                                 photoButton = { app.kept.ui.PhotoButton(graph) { id -> noteId = id; screen = "detail" } },
                                 reflectEnabled = graph.policy.policy.collectAsState().value.reflectEnabled,
                             )

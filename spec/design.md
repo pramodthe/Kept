@@ -632,7 +632,7 @@ The same data powers the in-app demo memory (labelled synthetic).
 | Speech-to-text | **Verified Day 1:** platform on-device `SpeechRecognizer` (API 33 `EXTRA_AUDIO_SOURCE` for files, mic for live) — 605 ms per 14 s, WER 15%; ML Kit GenAI Speech Recognition used only if `checkStatus()==AVAILABLE` and a probe succeeds (Advanced is gated off on the reference device: `AICORE_NOT_ENABLED_RUNTIME_LIMITS`); entity-alias snapping post-pass for names | Firebase audio (cloud only — media never leave); Whisper via whisper.cpp/sherpa-onnx (75 MB+, NDK; last resort) |
 | OCR | ML Kit Text Recognition v2 (bundled) → Nano structuring | ML Kit GenAI Image Description (caption only, not OCR) |
 | TTS (P2) | Android `TextToSpeech` | Gemini TTS (cloud, preview); ML Kit GenAI TTS (realme not supported) |
-| Graph view | WebView + Cytoscape.js (bundled) | Native Compose (no mature lib); `@falkordb/canvas` (viable alternative, force-graph based) |
+| Graph view | **Changed Day 6:** native Compose `Canvas` with a per-component Fruchterman–Reingold layout (`ui/GraphLayout.kt`) — smoother touch, no WebView/JS bundle; originally WebView + Cytoscape.js | Native Compose (no mature lib); `@falkordb/canvas` (viable alternative, force-graph based) |
 | Background | WorkManager + Room job table + ForegroundDrainer | Running Nano in WorkManager/foreground service (blocked by platform) |
 
 ### 15.2 Versions (verified Day 1 — builds and installs)

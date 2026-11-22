@@ -30,9 +30,9 @@ class SpikeRunner(private val context: Context, private val log: (String) -> Uni
 
     private val json = Json { prettyPrint = true; encodeDefaults = true }
 
-    fun model(mode: InferenceMode, option: OnDeviceModelOption): GenerativeModel =
+    fun model(mode: InferenceMode, option: OnDeviceModelOption, cloudModel: String = CLOUD_MODEL): GenerativeModel =
         Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = CLOUD_MODEL,
+            modelName = cloudModel,
             onDeviceConfig = OnDeviceConfig(mode = mode, modelOption = option),
         )
 
@@ -70,13 +70,14 @@ class SpikeRunner(private val context: Context, private val log: (String) -> Uni
         log("[$option] warm-up done in ${SystemClock.elapsedRealtime() - t0} ms")
     }
 
-    suspend fun hello(mode: InferenceMode, option: OnDeviceModelOption) {
+    suspend fun hello(mode: InferenceMode, option: OnDeviceModelOption, cloudModel: String = CLOUD_MODEL) {
         val t0 = SystemClock.elapsedRealtime()
         try {
-            val r = model(mode, option).generateContent("Reply with exactly one word: ready")
-            log("[${modeName(mode)}/$option] ${src(r.inferenceSource)} in ${SystemClock.elapsedRealtime() - t0} ms: ${r.text?.trim()}")
+            val r = model(mode, option, cloudModel).generateContent("Reply with exactly one word: ready")
+            log("[${modeName(mode)}/$option/$cloudModel] ${src(r.inferenceSource)} in ${SystemClock.elapsedRealtime() - t0} ms: ${r.text?.trim()}")
         } catch (e: Exception) {
-            log("[${modeName(mode)}/$option] FAILED after ${SystemClock.elapsedRealtime() - t0} ms: ${e.javaClass.simpleName}: ${e.message}")
+            val chain = generateSequence(e as Throwable) { it.cause }.joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message?.take(160)}" }
+            log("[${modeName(mode)}/$option/$cloudModel] FAILED after ${SystemClock.elapsedRealtime() - t0} ms: $chain")
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
@@ -71,6 +72,8 @@ fun TimelineScreen(
     onReflect: () -> Unit,
     onLedger: () -> Unit,
     onActions: () -> Unit,
+    onMemory: () -> Unit = {},
+    onSettings: () -> Unit = {},
     photoButton: @Composable () -> Unit = {},
     reflectEnabled: Boolean = true,
 ) {
@@ -86,12 +89,14 @@ fun TimelineScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onMemory) { Icon(Icons.Outlined.Hub, "Memory graph") }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("To-dos & activity") }, onClick = { menu = false; onActions() })
                         if (reflectEnabled) DropdownMenuItem(text = { Text("Reflect (cloud, redacted)") }, onClick = { menu = false; onReflect() })
                         DropdownMenuItem(text = { Text("Privacy ledger") }, onClick = { menu = false; onLedger() })
                         DropdownMenuItem(text = { Text("Load demo memory (Maya)") }, onClick = { menu = false; onSeedDemo() })
+                        DropdownMenuItem(text = { Text("Settings & status") }, onClick = { menu = false; onSettings() })
                         DropdownMenuItem(text = { Text("Model lab") }, onClick = { menu = false; onLab() })
                     }
                 },

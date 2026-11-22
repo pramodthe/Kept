@@ -84,7 +84,7 @@ data class Reflection(
 @Serializable
 @Generable(description = "One observation about the user's life")
 data class Claim(
-    @Guide(description = "One or two sentences addressed to the user as 'you'. Keep tokens like [PERSON_1] unchanged.")
+    @Guide(description = "One or two sentences addressed to the user as 'you'. Keep tokens like [PERSON_n] unchanged.")
     val text: String,
     @Guide(description = "Ids of the facts that support this observation, exactly as written in the outline, e.g. f12")
     val factRefs: List<String> = emptyList(),

@@ -19,16 +19,16 @@
 
 - [ ] 2. Prepare accounts and tooling
   - [x] 2.1 CLI toolchain (no Android Studio): JDK 21 (Homebrew), Android SDK platform + build-tools via `sdkmanager` (target SDK 37, minSdk 31); `adb`, `gradle`, `sdkmanager` already present
-  - [ ] 2.2 Create Firebase project; register Android app (package `app.kept`); download `google-services.json` (keep out of git, document in README)
-  - [ ] 2.3 Enable Firebase AI Logic with the Gemini Developer API (free tier)
-  - [ ] 2.4 Enable App Check; plan to register the debug token printed by the app
+  - [x] 2.2 Create Firebase project; register Android app (package `app.kept`); download `google-services.json` (keep out of git, document in README) — kept-hybrid-ai, Day 6
+  - [x] 2.3 Enable Firebase AI Logic with the Gemini Developer API (free tier)
+  - [x] 2.4 Enable App Check; plan to register the debug token printed by the app — Play Integrity + debug token registered
   - _Requirements: 24.1, 24.2_
 
 - [ ] 3. Create the project skeleton
   - [x] 3.1 `git init`; add Apache-2.0 `LICENSE`, `.gitignore` (incl. `google-services.json`, `local.properties`) — README stub still to do
   - [x] 3.2 Compose + Material 3 + Hilt + Room + KSP + kotlinx-serialization; package layout per design.md §3.1 — done without Hilt (manual `AppGraph`, saves build time)
   - [x] 3.3 Add and pin `firebase-ai`, `firebase-ai-ondevice` (not in BoM), `firebase-ai-ksp-processor`, `firebase-appcheck-debug`; record resolved versions in design.md §15.2
-  - [ ] 3.4 App Check debug provider; register the debug token from Logcat in the console
+  - [x] 3.4 App Check debug provider; register the debug token from Logcat in the console
   - [x] 3.5 (spike version in `spike/SpikeRunner.kt`) `AiClient` minimal: one `generateText` call per route; log `inferenceSource` and latency
   - [x] 3.6 (spike version) `ModelManager`: `checkStatus()`, `download()` with progress, `warmUp()`
   - _Requirements: 11.1, 11.2, 24.1, 24.2, 24.3_
@@ -187,43 +187,43 @@
   - [x] 21.3 Developer panel showing active policy values — in Model lab
   - _Requirements: 18.1–18.3, 24.1_
 
-- [ ] **Checkpoint 4** — "Remind me to call Daniel Thursday at 6" → preview → reminder → undo works; "Find the desk-lamp receipt" returns the photo; changing `ondevice_model_option` in the console takes effect without reinstall.
+- [x] **Checkpoint 4** — (all three verified on device, Day 6) — "Remind me to call Daniel Thursday at 6" → preview → reminder → undo works; "Find the desk-lamp receipt" returns the photo; changing `ondevice_model_option` in the console takes effect without reinstall.
 
 ---
 
 ## Phase 5 — Memory experience and hardening (Day 6 · Nov 27)
 
 - [ ] 22. Implement the memory browser
-  - [ ] 22.1 Tabs: People, Projects, Health, Places, Resources; Timeline
-  - [ ] 22.2 Entity page: first/last mention, facts timeline, related entities, source notes
+  - [x] 22.1 Tabs: People, Projects, Health, Places, Resources; Timeline — People/Places/Orgs/Projects/Health/Things
+  - [x] 22.2 Entity page: first/last mention, facts timeline, related entities, source notes
   - _Requirements: 15.1, 15.2_
 
 - [ ] 23. Implement the graph view
-  - [ ] 23.1 Bundle Cytoscape.js and a local `graph.html` in assets (no network)
-  - [ ] 23.2 `GraphWebView` with JS bridge: tap node/edge → Compose sheet with evidence and source note
-  - [ ] 23.3 "Why this answer" highlights the retrieval path
+  - [x] 23.1 Bundle Cytoscape.js and a local `graph.html` in assets (no network) — **changed:** native Compose canvas, per-component force layout (no WebView, no JS bundle)
+  - [x] 23.2 `GraphWebView` with JS bridge: tap node/edge → Compose sheet with evidence and source note — tap node → entity page; tap edge → shared facts sheet
+  - [x] 23.3 "Why this answer" highlights the retrieval path — "Show on graph" from the trace sheet
   - _Requirements: 15.3–15.5_
 
 - [ ] 24. Implement review and corrections
-  - [ ] 24.1 Review screen: "Same person?" and low-confidence cards
+  - [x] 24.1 Review screen: "Same person?" and low-confidence cards — review list (Keep/Forget); no pair cards yet
   - [ ] 24.2 Edit / retype / re-link / delete facts; user-sourced immutability
   - [ ] 24.3 Feedback rules on rejection; list and disable rules
   - _Requirements: 5.4, 14.3, 16.1–16.4_
 
 - [ ] 25. Implement the answer verifier
-  - [ ] 25.1 Citations map to real sources; dates/numbers present in cited evidence; no unknown tokens; inline "Couldn't verify" note
+  - [x] 25.1 Citations map to real sources; dates/numbers present in cited evidence; no unknown tokens; inline "Couldn't verify" note — `Verifier` + 5 tests
   - _Requirements: 7.3, 9.7 · Bench: B3_
 
 - [ ] 26. Implement fallbacks and settings
-  - [ ] 26.1 No-Nano mode: pending notes, honest copy, per-note redacted cloud extraction with preview
-  - [ ] 26.2 Delete everything (typed confirmation)
-  - [ ] 26.3 Settings: model/embedder/STT status, last error
+  - [ ] 26.1 No-Nano mode: pending notes, honest copy, per-note redacted cloud extraction with preview — pending_model status + banner done; cloud extraction needs Firebase
+  - [x] 26.2 Delete everything (typed confirmation)
+  - [x] 26.3 Settings: model/embedder/STT status, last error
   - [ ] 26.4 All error states in design.md §13
   - _Requirements: 11.5, 19.1–19.3, 20.1_
 
 - [ ] 27. Implement onboarding and demo memory
-  - [ ] 27.1 Onboarding: promise → Nano download/warm-up → embedder download → "Load demo memory (synthetic)"
-  - [ ] 27.2 `DemoMemoryLoader` from `testdata/maya/`
+  - [x] 27.1 Onboarding: promise → Nano download/warm-up → embedder download → "Load demo memory (synthetic)" — in-app EmbeddingGemma download with SHA-256 check
+  - [x] 27.2 `DemoMemoryLoader` from `testdata/maya/`
   - [ ] 27.3 Visual polish: green/blue/amber semantics, dark mode, empty states
   - _Requirements: 11.1–11.4, 24.4_
 
@@ -241,7 +241,7 @@
 
 - [ ] 29. Produce the video
   - [ ] 29.1 Pre-download models; enable quota bypass; load demo memory; rehearse twice in airplane mode
-  - [ ] 29.2 Record screen captures per scene (design.md §17); voice-over of the Maya hook
+  - [ ] 29.2 Record screen captures per scene (design.md §17); voice-over of the Maya hook — script + shot list in docs/video-script.md; recording is yours
   - [ ] 29.3 Architecture slide and benchmark card
   - [ ] 29.4 Edit to ≤ 3:00, English, captions; upload to YouTube as public
   - _Requirements: 24.5_
@@ -253,14 +253,14 @@
 ## Phase 7 — Submission (Day 8 · Nov 29)
 
 - [ ] 30. Prepare the repository
-  - [ ] 30.1 README: problem and story, how Firebase AI Logic hybrid is used (routing table), architecture diagram, privacy model and honest limits, benchmark results, setup (Firebase project, `google-services.json`, App Check debug token, AICore Developer Preview, model downloads), demo memory, no-Nano mode, disclosure of AI coding tools and any templates
+  - [x] 30.1 README: problem and story, how Firebase AI Logic hybrid is used (routing table), architecture diagram, privacy model and honest limits, benchmark results, setup (Firebase project, `google-services.json`, App Check debug token, AICore Developer Preview, model downloads), demo memory, no-Nano mode, disclosure of AI coding tools and any templates — draft done; update benchmark numbers + Firebase status before submitting
   - [ ] 30.2 Verify Apache-2.0 license appears in the GitHub About section; repo public
   - [ ] 30.3 Secret and PII scan of the repo (no keys, no real personal data)
   - [ ] 30.4 Build a release (or debug-signed) APK and attach it to a GitHub release
   - _Requirements: 24.3, 24.4, 24.6, 24.7_
 
 - [ ] 31. Submit on Devpost
-  - [ ] 31.1 Platform: Android; title, tagline, short and long description (requirements.md Introduction)
+  - [x] 31.1 Platform: Android; title, tagline, short and long description (requirements.md Introduction) — draft in docs/devpost.md
   - [ ] 31.2 Video link, repo link, APK/testing instructions
   - [ ] 31.3 Submit; verify the submission page; screenshot confirmation
   - _Requirements: 24.5, 24.6, 24.8_

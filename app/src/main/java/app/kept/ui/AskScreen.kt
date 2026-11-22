@@ -76,7 +76,8 @@ import kotlinx.coroutines.launch
 /** Ask Kept (R7): cited answers over your own memory, with an inspectable retrieval trace (R6.4). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit = {}) {
+fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit = {},
+              onShowGraph: (Set<Long>) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var question by remember { mutableStateOf(initial.orEmpty()) }
     var asked by remember { mutableStateOf<String?>(null) }
@@ -172,7 +173,14 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     }
 
     trace?.let { c ->
-        ModalBottomSheet(onDismissRequest = { trace = null }) { TraceSheet(c) { trace = null; onOpenNote(c.result.noteId) } }
+        ModalBottomSheet(onDismissRequest = { trace = null }) {
+            TraceSheet(c, onShowGraph = {
+                // "Why this answer" (R15.5): highlight every entity on the cited facts' paths.
+                val o = outcome
+                val factIds = (o?.citations ?: listOf(c)).filter { o !is AskOutcome.Answer || it.n in o.cited }.mapNotNull { it.result.fact?.id }
+                scope.launch { trace = null; onShowGraph(graph.db.retrieval().entitiesForFacts(factIds).map { it.entityId }.toSet()) }
+            }) { trace = null; onOpenNote(c.result.noteId) }
+        }
     }
 }
 
@@ -195,6 +203,8 @@ private fun OutcomeCard(o: AskOutcome, onCite: (Int) -> Unit) {
                         append(o.text.substring(last))
                     }
                     Text(text, style = MaterialTheme.typography.bodyLarge)
+                    if (o.unverified.isNotEmpty()) Text("Couldn't verify ${o.unverified.joinToString()} against the cited notes — check the sources.",
+                        style = MaterialTheme.typography.bodySmall, color = c.error)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SourceBadge(if (o.source == Source.IN_CLOUD) "IN_CLOUD" else "ON_DEVICE")
                         Spacer(Modifier.width(8.dp))
@@ -243,7 +253,7 @@ private fun SourceRow(c: Citation, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TraceSheet(c: Citation, onOpenNote: () -> Unit) {
+private fun TraceSheet(c: Citation, onShowGraph: () -> Unit, onOpenNote: () -> Unit) {
     val r = c.result
     val f = r.fact
     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,6 +283,7 @@ private fun TraceSheet(c: Citation, onOpenNote: () -> Unit) {
             Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp))
             Text("Searched on this phone", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
+            TextButton(onClick = onShowGraph) { Text("Show on graph") }
             TextButton(onClick = onOpenNote) { Text("Open note") }
         }
     }

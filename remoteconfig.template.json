@@ -1,0 +1,46 @@
+{
+  "parameters": {
+    "cloud_model_name": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
+      "description": "Cloud model for Reflect/Deep look/answer fallback (3.8-flash is overloaded on the free tier)"
+    },
+    "cloud_fallback_model": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      }
+    },
+    "ondevice_model_option": {
+      "defaultValue": {
+        "value": "STABLE"
+      },
+      "description": "STABLE = Gemini Nano 4 Fast on the reference device"
+    },
+    "reflect_enabled": {
+      "defaultValue": {
+        "value": "true"
+      }
+    },
+    "deeplook_enabled": {
+      "defaultValue": {
+        "value": "true"
+      }
+    },
+    "reflect_include_relationship_labels": {
+      "defaultValue": {
+        "value": "true"
+      }
+    },
+    "ask_context_chars": {
+      "defaultValue": {
+        "value": "5000"
+      }
+    },
+    "ranker_weights": {
+      "defaultValue": {
+        "value": "{\"vector\":1.0,\"lexical\":1.0,\"graph\":1.2,\"tau_days\":365.0,\"recency_floor\":0.5}"
+      }
+    }
+  }
+}

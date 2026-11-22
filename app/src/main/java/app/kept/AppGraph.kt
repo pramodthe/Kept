@@ -64,6 +64,8 @@ class AppGraph private constructor(val context: Context) {
     private suspend fun reembedIfModelChanged() {
         if (db.retrieval().staleEmbeddingCount(embedder.modelId) > 0)
             db.retrieval().liveNotes().forEach { queue.enqueueEmbed(it.id, it.text, embedder.modelId) }
+        // Prompt upgrade: notes extracted with an older prompt version are queued again (dedupe key includes the version).
+        db.retrieval().notesWithOldPrompt(app.kept.ai.Prompts.EXTRACT_VERSION).forEach { queue.enqueueExtract(it) }
         // Self-heal: any live note without chunks (e.g. queued while Nano was unavailable) gets embedded now.
         db.retrieval().notesWithoutChunks().forEach { queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture") }
     }
