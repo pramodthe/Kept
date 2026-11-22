@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import app.kept.demo.DemoMemoryLoader
 import app.kept.spike.Day1Spikes
 import app.kept.spike.SpikeRunner
+import app.kept.ui.ActionsScreen
 import app.kept.ui.AskScreen
 import app.kept.ui.LedgerScreen
 import app.kept.ui.ReflectScreen
@@ -38,6 +39,7 @@ import java.time.LocalDate
  *   --es note "<text>" [--es date 2026-10-12] add a typed note
  *   --ez seed true                            load Maya's demo memory
  *   --es ask "<question>"                     open Ask and run the question
+ *   --es photo <path in app external files>   import an image as a photo note (testing)
  */
 class MainActivity : ComponentActivity() {
 
@@ -58,7 +60,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             KeptTheme {
                 Surface {
-                    var screen by rememberSaveable { mutableStateOf(if (autoSpike != null) "lab" else "timeline") }
+                    var screen by rememberSaveable { mutableStateOf(if (autoSpike != null) "lab" else intent.getStringExtra("screen") ?: "timeline") }
                     val pendingAsk by askRequest
                     androidx.compose.runtime.LaunchedEffect(pendingAsk) { if (pendingAsk != null) screen = "ask" }
                     var noteId by rememberSaveable { mutableLongStateOf(0L) }
@@ -69,10 +71,11 @@ class MainActivity : ComponentActivity() {
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "detail" -> NoteDetailScreen(graph, noteId) { screen = "timeline" }
                         "ledger" -> LedgerScreen(graph) { screen = "timeline" }
+                        "actions" -> ActionsScreen(graph) { screen = "timeline" }
                         "reflect" -> ReflectScreen(graph, onBack = { screen = "timeline" }, onOpenNote = { noteId = it; screen = "detail" })
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; screen = "timeline" },
-                                onOpenNote = { noteId = it; screen = "detail" })
+                                onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" })
                         }
                         "lab" -> SpikeLab(remember { SpikeRunner(applicationContext, log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
                         else -> {
@@ -86,7 +89,9 @@ class MainActivity : ComponentActivity() {
                                 onWrite = { screen = "write" }, onVoice = { screen = "voice" }, onLab = { screen = "lab" },
                                 onSeedDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } },
                                 onAsk = { askRequest.value = null; screen = "ask" },
-                                onReflect = { screen = "reflect" }, onLedger = { screen = "ledger" },
+                                onReflect = { screen = "reflect" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
+                                photoButton = { app.kept.ui.PhotoButton(graph) { id -> noteId = id; screen = "detail" } },
+                                reflectEnabled = graph.policy.policy.collectAsState().value.reflectEnabled,
                             )
                         }
                     }
@@ -106,6 +111,13 @@ class MainActivity : ComponentActivity() {
         val date = intent.getStringExtra("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
         val seed = intent.getBooleanExtra("seed", false)
         intent.getStringExtra("ask")?.let { askRequest.value = it }
+        intent.getStringExtra("photo")?.let { path ->
+            val src = java.io.File(getExternalFilesDir(null), path)
+            if (src.exists()) graph.scope.launch {
+                val dst = java.io.File(java.io.File(filesDir, "photos").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.png")
+                src.copyTo(dst); graph.notes.addPhotoFile(dst, LocalDate.of(2026, 10, 30))
+            }
+        }
         if (note == null && !seed) return
         graph.scope.launch {
             if (seed) DemoMemoryLoader.load(applicationContext, graph)

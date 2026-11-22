@@ -24,13 +24,15 @@ sealed interface AskOutcome {
     data class NotFound(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     data class Blocked(val reasons: List<String>, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     data class Failed(val message: String, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
+    /** "Find / show me …": no generation, just the best matching notes (R6). */
+    data class Found(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
 }
 
 /**
  * Ask pipeline (design.md §10.2): parse on-device → hybrid rank → numbered context → redact + leak-check →
  * answer PREFER_ON_DEVICE → rehydrate on-device → verify citations.
  */
-class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker) {
+class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker, private val contextChars: () -> Int = { 5_000 }) {
 
     suspend fun parse(question: String, today: LocalDate): Query {
         val p = try { ai.parse(today.toString(), question).value } catch (e: AiException) {
@@ -48,7 +50,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         askInternal(question, today).also { o ->
             val head = when (o) {
                 is AskOutcome.Answer -> "ANSWER[${o.source}] cited=${o.cited} ${o.text}"
-                is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
+                is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Found -> "FOUND"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
             }
             Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:${it.result.ref}/n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
         }
@@ -59,8 +61,12 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val q = parse(question, today); t["parse"] = System.currentTimeMillis() - t0
         t0 = System.currentTimeMillis()
         val results = ranker.rank(q, k = 12, today = today); t["retrieve"] = System.currentTimeMillis() - t0
-        val citations = assemble(results, peopleFirst = q.isPeople)
+        val citations = assemble(results, budgetChars = contextChars(), peopleFirst = q.isPeople)
         if (citations.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
+        if (FIND.containsMatchIn(question)) {
+            // One result per note, best first: the user wants the note itself (e.g. the receipt photo).
+            return AskOutcome.Found(citations.distinctBy { it.result.noteId }.take(5), t)
+        }
 
         val sources = citations.joinToString("\n") { it.line }
         val scope = Redactor.scopeFrom(db.retrieval().aliases())
@@ -132,6 +138,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
     companion object {
         const val TAG = "KeptAsk"
         private val CITE = Regex("\\[(\\d{1,2})]")
+        private val FIND = Regex("^\\s*(find|show me|show|where'?s|where is|open|look up|pull up)\\b", RegexOption.IGNORE_CASE)
         /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */
         private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")
         private val TIME_WORDS = Regex("\\b(today|yesterday|week|month|year|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|last|since|before|after|ago|recently|spring|summer|autumn|winter|\\d{4})\\b")

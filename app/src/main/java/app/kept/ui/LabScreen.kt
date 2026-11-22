@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,9 @@ fun SpikeLab(
 
     Column(Modifier.systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Kept · model lab", style = MaterialTheme.typography.headlineSmall)
+        val policy = app.kept.AppGraph.get(day1.context).policy.policy.collectAsState().value
+        Text("Policy (${policy.source}): " + policy.asMap().entries.joinToString(" · ") { "${it.key}=${it.value}" },
+            style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         Text(if (cloud) "Firebase project: configured" else "Firebase project: NOT configured (on-device only)",
             style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -86,6 +90,8 @@ fun SpikeLab(
             OutlinedButton(enabled = !busy, onClick = { run { day1.log(RetrievalBench(day1.context, day1.log).status()) } }) { Text("Bench status") }
             Button(enabled = !busy, onClick = { run { RetrievalBench(day1.context, day1.log).b2() } }) { Text("B2 retrieval") }
             Button(enabled = !busy, onClick = { run { RetrievalBench(day1.context, day1.log).b3() } }) { Text("B3 answers") }
+            Button(enabled = !busy, onClick = { run { app.kept.spike.Day5Bench(day1.context, day1.log).b4() } }) { Text("B4 agent") }
+            Button(enabled = !busy, onClick = { run { app.kept.spike.Day5Bench(day1.context, day1.log).b6() } }) { Text("B6 receipts") }
         }
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(lines) { Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
@@ -116,6 +122,8 @@ private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, 
                 "b2" -> RetrievalBench(day1.context, day1.log).b2()
                 "b3" -> RetrievalBench(day1.context, day1.log).b3()
                 "bench" -> RetrievalBench(day1.context, day1.log).run { b2(); b3() }
+                "b4" -> app.kept.spike.Day5Bench(day1.context, day1.log).b4()
+                "b6" -> app.kept.spike.Day5Bench(day1.context, day1.log).b6()
             }
         } catch (e: Exception) {
             Log.e("Kept", "auto spike failed", e)

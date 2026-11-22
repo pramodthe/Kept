@@ -97,6 +97,7 @@ class RetrievalBench(private val context: Context, private val log: (String) -> 
                 is AskOutcome.NotFound -> B3Item(q.id, q.answerable, "not_found", null, "", 0, q.key_points.size, emptyList(), true, ms)
                 is AskOutcome.Blocked -> B3Item(q.id, q.answerable, "blocked", null, o.reasons.joinToString(), 0, q.key_points.size, emptyList(), false, ms)
                 is AskOutcome.Failed -> B3Item(q.id, q.answerable, "failed", null, o.message, 0, q.key_points.size, emptyList(), false, ms)
+                is AskOutcome.Found -> B3Item(q.id, q.answerable, "found", null, "", 0, q.key_points.size, o.citations.mapNotNull { back[it.result.noteId] }, false, ms)
             }
             log("${q.id} ${item.outcome} kp=${item.keyPointHits}/${item.keyPoints} cites=${item.citedNotes} ${ms}ms — ${item.text.take(90)}")
             item

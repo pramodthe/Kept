@@ -67,6 +67,11 @@ dependencies {
     // On-device STT (ML Kit GenAI, used when available) and embeddings (EmbeddingGemma via MediaPipe)
     implementation("com.google.mlkit:genai-speech-recognition:1.0.0-alpha2")
     implementation("com.google.mediapipe:tasks-text:1.2.3")
+    // Photos: bundled on-device OCR (no model download, no AICore)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Policy + install identity (active only when google-services.json is present)
+    implementation("com.google.firebase:firebase-config:24.0.1")
+    implementation("com.google.firebase:firebase-auth:25.0.0")
 
     // Persistence and background work
     implementation("androidx.room:room-runtime:2.8.5")

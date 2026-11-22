@@ -35,6 +35,8 @@ data class DrainerStatus(
  * One job at a time; exponential backoff on BUSY; 15-minute pause on battery quota.
  */
 class ForegroundDrainer(
+    private val ai: app.kept.ai.AiClient,
+    private val photoNoteChanged: suspend (Long, String) -> Unit,
     private val db: KeptDatabase,
     private val queue: JobQueue,
     private val extractor: Extractor,
@@ -82,6 +84,7 @@ class ForegroundDrainer(
         _status.value = DrainerStatus(running = true, currentNoteId = note.id)
         db.notes().setStatus(note.id, Note.Status.PROCESSING)
         try {
+            structurePhoto(note, job)?.let { return }   // photo text changed → a new extract job was queued for it
             val out = extractor.run(note.noteDate, note.text)
             val s = writer.write(note.id, note.noteDate, out, note.text) {
                 queue.done(job)
@@ -106,6 +109,28 @@ class ForegroundDrainer(
             handleFailure(job, note, AiFailure.OTHER, "${e.javaClass.simpleName}: ${e.message}")
         }
     }
+
+    /**
+     * Photos (R13.3): Nano sees the OCR text *and* the image, returns merchant/date/total/caption; a caption line
+     * is appended to the note so the photo is findable by meaning and by keywords. Returns non-null if requeued.
+     */
+    private suspend fun structurePhoto(note: Note, job: Job): Unit? {
+        if (note.kind != Note.Kind.PHOTO || note.mediaPath == null || note.text.contains(PHOTO_MARK)) return null
+        val bmp = OcrWorker.loadBitmap(java.io.File(note.mediaPath), maxSide = 1024)
+        val r = ai.receipt(note.text, bmp).value
+        val line = buildString {
+            append(PHOTO_MARK).append(r.caption.ifBlank { "Photo" }.trim().trimEnd('.'))
+            listOfNotNull(r.merchant, r.total, r.date).filter { it.isNotBlank() && it != "null" }.takeIf { it.isNotEmpty() }
+                ?.let { append(" — ").append(it.joinToString(", ")) }
+            append('.')
+        }
+        receiptLog(note.id, r)
+        queue.done(job)
+        photoNoteChanged(note.id, note.text.trimEnd() + "\n\n" + line)
+        return Unit
+    }
+
+    private fun receiptLog(id: Long, r: app.kept.ai.ReceiptFields) = Log.i(TAG, "note $id receipt: $r")
 
     private suspend fun handleFailure(job: Job, note: Note, failure: AiFailure, msg: String) {
         val now = JobQueue.now()
@@ -149,6 +174,7 @@ class ForegroundDrainer(
 
     companion object {
         const val TAG = "KeptPipeline"
+        const val PHOTO_MARK = "📷 "
         const val MAX_ATTEMPTS = 3
         const val QUOTA_PAUSE_MS = 15 * 60_000L
         const val BUSY_AS_QUOTA = 3

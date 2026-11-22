@@ -165,26 +165,26 @@
 ## Phase 4 — Agent, photos and Firebase policy (Day 5 · Nov 26)
 
 - [ ] 19. Implement the on-device agent
-  - [ ] 19.1 `ToolRegistry` with the allowlist and schemas (design.md §9.1)
-  - [ ] 19.2 `ToolCallParser` (`ToolCall` schema, `ONLY_ON_DEVICE`) routed from `ParsedQuery.intent = action`
-  - [ ] 19.3 `ToolValidator`: allowlist, schema, local date resolution (device tz, future), target existence, ambiguity → clarification
-  - [ ] 19.4 `PreviewRenderer` + action preview screen; `Executor` in a transaction; `AuditLog` with undo payload; Undo snackbar and Audit screen
-  - [ ] 19.5 `CommitmentParser` → "Create reminder?" chips; local notifications for reminders; Actions list
-  - [ ] 19.6 `actions.jsonl` (10 requests) and B4
+  - [x] 19.1 `ToolRegistry` with the allowlist and schemas (design.md §9.1) — `Tool` enum (read_note folded into search)
+  - [x] 19.2 `ToolCallParser` (`ToolCall` schema, `ONLY_ON_DEVICE`) routed from `ParsedQuery.intent = action` — `AgentCall` with flat fields (Nano handles these better than nested argsJson); routed by an instruction-pattern check
+  - [x] 19.3 `ToolValidator`: allowlist, schema, local date resolution (device tz, future), target existence, ambiguity → clarification — `DateResolver` 13 unit tests; ambiguous to-do matches ask instead of guessing
+  - [x] 19.4 `PreviewRenderer` + action preview screen; `Executor` in a transaction; `AuditLog` with undo payload; Undo snackbar and Audit screen — preview card in Ask; To-dos & activity screen with Undo
+  - [x] 19.5 `CommitmentParser` → "Create reminder?" chips; local notifications for reminders; Actions list — due phrase resolved against the note date; WorkManager → notification
+  - [x] 19.6 `actions.jsonl` (10 requests) and B4 — 10/10 after fixes (70% first run)
   - _Requirements: 12.1–12.9 · Bench: B4_
 
 - [ ] 20. Implement photo capture and receipts
-  - [ ] 20.1 Camera/gallery capture (optional ML Kit Document Scanner); store image privately
-  - [ ] 20.2 `OcrWorker` with ML Kit Text Recognition v2 (bundled)
-  - [ ] 20.3 Receipt/document structuring with OCR text + bitmap, `ONLY_ON_DEVICE`; caption; line items in a second call if needed
-  - [ ] 20.4 Embed OCR text + caption; receipts appear as `Purchase` facts / `Resource` entities
-  - [ ] 20.5 5 synthetic receipt/document images + expected fields; B6
+  - [x] 20.1 Camera/gallery capture (optional ML Kit Document Scanner); store image privately — TakePicture via FileProvider + system photo picker
+  - [x] 20.2 `OcrWorker` with ML Kit Text Recognition v2 (bundled)
+  - [x] 20.3 Receipt/document structuring with OCR text + bitmap, `ONLY_ON_DEVICE`; caption; line items in a second call if needed — caption + merchant/total/date appended as a 📷 line; no line items
+  - [x] 20.4 Embed OCR text + caption; receipts appear as `Purchase` facts / `Resource` entities — via the normal extract/embed path
+  - [x] 20.5 5 synthetic receipt/document images + expected fields; B6 — 15/15 after date normalisation (73% first run)
   - _Requirements: 13.1–13.5 · Bench: B6_
 
 - [ ] 21. Wire Firebase policy and identity
-  - [ ] 21.1 `PolicyRepository` with Remote Config keys and bundled defaults (design.md §11); fetch-and-activate on start
-  - [ ] 21.2 Anonymous Auth on first launch
-  - [ ] 21.3 Developer panel showing active policy values
+  - [x] 21.1 `PolicyRepository` with Remote Config keys and bundled defaults (design.md §11); fetch-and-activate on start — plus real-time updates; AI client reads policy per call
+  - [x] 21.2 Anonymous Auth on first launch — only when google-services.json exists
+  - [x] 21.3 Developer panel showing active policy values — in Model lab
   - _Requirements: 18.1–18.3, 24.1_
 
 - [ ] **Checkpoint 4** — "Remind me to call Daniel Thursday at 6" → preview → reminder → undo works; "Find the desk-lamp receipt" returns the photo; changing `ondevice_model_option` in the console takes effect without reinstall.

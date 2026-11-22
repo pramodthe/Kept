@@ -17,6 +17,7 @@ data class NoteRow(
     val mood: String?,
     val status: String,
     @ColumnInfo(name = "source_app") val sourceApp: String?,
+    @ColumnInfo(name = "media_path") val mediaPath: String? = null,
     @ColumnInfo(name = "fact_count") val factCount: Int,
 )
 
@@ -49,7 +50,7 @@ interface NoteDao {
 
     @Query(
         """
-        SELECT n.id, n.note_date, n.created_at, n.kind, n.text, n.mood, n.status, n.source_app,
+        SELECT n.id, n.note_date, n.created_at, n.kind, n.text, n.mood, n.status, n.source_app, n.media_path,
                (SELECT COUNT(DISTINCT e.fact_id) FROM Evidence e JOIN Fact f ON f.id = e.fact_id
                  WHERE e.note_id = n.id AND f.state != 'rejected') AS fact_count
         FROM Note n WHERE n.trashed_at IS NULL
@@ -66,6 +67,9 @@ interface NoteDao {
         """
     )
     suspend fun search(query: String): List<Note>
+
+    @Query("SELECT Note.* FROM Note JOIN NoteFts ON Note.rowid = NoteFts.rowid WHERE NoteFts MATCH :match")
+    suspend fun searchIncludingTrash(match: String): List<Note>
 
     @Query("UPDATE Note SET trashed_at = :at WHERE id = :id") suspend fun trash(id: Long, at: Long)
     @Query("DELETE FROM Note WHERE id = :id") suspend fun deleteHard(id: Long)
@@ -349,4 +353,32 @@ interface LedgerDao {
     @Query("SELECT * FROM LedgerItem ORDER BY at DESC") fun observe(): Flow<List<LedgerItem>>
     @Query("SELECT COUNT(*) FROM LedgerItem WHERE status = 'sent'") fun observeSentCount(): Flow<Int>
     @Query("SELECT COUNT(*) FROM Job WHERE kind = 'extract' AND state = 'done'") fun observeOnDeviceExtractions(): Flow<Int>
+}
+
+@Dao
+interface ActionDao {
+    @Insert suspend fun insert(a: ActionItem): Long
+    @Update suspend fun update(a: ActionItem)
+    @Query("SELECT * FROM `Action` WHERE id = :id") suspend fun get(id: Long): ActionItem?
+    @Query("DELETE FROM `Action` WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM `Action` WHERE status = 'open' ORDER BY due_at IS NULL, due_at, created_at DESC") suspend fun open(): List<ActionItem>
+    @Query("SELECT * FROM `Action` ORDER BY status = 'done', due_at IS NULL, due_at, created_at DESC") fun observeAll(): Flow<List<ActionItem>>
+    @Query("SELECT * FROM `Action` WHERE source_fact_id = :factId LIMIT 1") suspend fun forFact(factId: Long): ActionItem?
+    @Query("SELECT source_fact_id FROM `Action` WHERE source_fact_id IS NOT NULL") fun observeFactIdsWithActions(): Flow<List<Long>>
+    @Insert suspend fun insertReminder(r: Reminder): Long
+    @Query("DELETE FROM Reminder WHERE action_id = :actionId") suspend fun deleteReminders(actionId: Long)
+}
+
+@Dao
+interface AuditDao {
+    @Insert suspend fun insert(a: AuditLog): Long
+    @Query("SELECT * FROM AuditLog WHERE id = :id") suspend fun get(id: Long): AuditLog?
+    @Query("UPDATE AuditLog SET state = :state WHERE id = :id") suspend fun setState(id: Long, state: String)
+    @Query("SELECT * FROM AuditLog ORDER BY at DESC") fun observe(): Flow<List<AuditLog>>
+}
+
+@Dao
+interface NoteEditDao {
+    @Query("UPDATE Note SET title = :title WHERE id = :id") suspend fun setTitle(id: Long, title: String?)
+    @Query("UPDATE Note SET trashed_at = NULL WHERE id = :id") suspend fun restore(id: Long)
 }

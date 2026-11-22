@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -71,6 +72,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Long?>(null) }
     var deepLook by remember { mutableStateOf(false) }
+    val withActions by graph.db.actions().observeFactIdsWithActions().collectAsState(initial = emptyList())
     val n = note ?: return
 
     Scaffold(topBar = {
@@ -78,7 +80,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
             title = { Text(dayLabel(n.noteDate)) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             actions = {
-                IconButton(onClick = { deepLook = true }) { Icon(Icons.Outlined.Cloud, "Deep look (redacted)") }
+                if (graph.policy.current.deeplookEnabled) IconButton(onClick = { deepLook = true }) { Icon(Icons.Outlined.Cloud, "Deep look (redacted)") }
                 IconButton(onClick = { editing = true }) { Icon(Icons.Outlined.Edit, "Edit text") }
                 IconButton(onClick = { scope.launch { graph.notes.trash(noteId); onBack() } }) { Icon(Icons.Outlined.Delete, "Move to trash") }
             },
@@ -92,9 +94,10 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     Text(listOfNotNull(kindLabel(n.kind), n.sourceApp, n.mood).joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (n.mediaPath != null) { Spacer(Modifier.weight(1f)); AudioButton(n.mediaPath) }
+                    if (n.mediaPath != null && n.kind == Note.Kind.VOICE) { Spacer(Modifier.weight(1f)); AudioButton(n.mediaPath) }
                 }
             }
+            if (n.kind == Note.Kind.PHOTO && n.mediaPath != null) item { PhotoView(n.mediaPath) }
             item { HighlightedText(n, facts, spans, selected) }
             item {
                 StatusLine(n.status, facts.size)
@@ -104,7 +107,9 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                 Text("What Kept remembered", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             }
             items(facts, key = { it.id }) { f ->
-                FactCard(f, ents.filter { it.factId == f.id }, selected == f.id,
+                val suggestion = if (f.id in withActions) null else graph.agent.suggestionFor(f, n.noteDate)
+                FactCard(f, ents.filter { it.factId == f.id }, selected == f.id, suggestion,
+                    onSuggest = { p -> scope.launch { graph.agent.execute(p) } },
                     onClick = { selected = if (selected == f.id) null else f.id },
                     onAccept = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.ACCEPTED) } },
                     onReject = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.REJECTED) } })
@@ -144,7 +149,8 @@ private fun HighlightedText(n: Note, facts: List<Fact>, spans: List<EvidenceSpan
 }
 
 @Composable
-private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, onClick: () -> Unit, onAccept: () -> Unit, onReject: () -> Unit) {
+private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, suggestion: app.kept.agent.AgentOutcome.Preview?,
+                     onSuggest: (app.kept.agent.AgentOutcome.Preview) -> Unit, onClick: () -> Unit, onAccept: () -> Unit, onReject: () -> Unit) {
     val accent = factColor(f.type, isSystemInDarkTheme())
     Card(
         onClick = onClick,
@@ -163,6 +169,11 @@ private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, onC
             f.due?.let { Text("Due ${dayLabel(it)}", style = MaterialTheme.typography.bodySmall, color = accent) }
             if (ents.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ents.distinctBy { it.entityId }.forEach { SuggestionChip(onClick = {}, label = { Text(it.name) }) }
+            }
+            suggestion?.let { s ->
+                androidx.compose.material3.AssistChip(onClick = { onSuggest(s) },
+                    label = { Text(s.detail?.let { "Remind me · ${it.removePrefix("Reminder ")}" } ?: "Add to my to-dos") },
+                    leadingIcon = { Icon(Icons.Outlined.Alarm, null, Modifier.size(16.dp)) })
             }
             if (f.state == Fact.State.REVIEW) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Not sure about this one", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

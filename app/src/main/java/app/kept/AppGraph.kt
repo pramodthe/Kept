@@ -27,24 +27,35 @@ import java.time.LocalDate
 class AppGraph private constructor(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = KeptDatabase.create(context)
-    val ai = AiClient(cloudConfigured = (context.applicationContext as? KeptApplication)?.cloudConfigured == true)
+    val cloudConfigured = (context.applicationContext as? KeptApplication)?.cloudConfigured == true
+    val policy = app.kept.config.PolicyRepository(cloudConfigured)
+    val ai = AiClient(cloudConfigured) { policy.current }
     val queue = JobQueue(db)
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
-    val drainer = ForegroundDrainer(db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope)
+    val drainer: ForegroundDrainer by lazy {
+        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope)
+    }
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
     val ranker = HybridRanker(db, embedder, vectorIndex)
-    val ask = AskEngine(db, ai, ranker)
+    val ask = AskEngine(db, ai, ranker) { policy.current.askContextChars }
     val cloud = app.kept.privacy.CloudFeatures(db, ai)
+    val reminders = app.kept.agent.ReminderScheduler(context)
+    val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->
+        db.notes().get(id)?.let { queue.enqueueExtract(it); queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture"); queue.notifyEmbed() }
+    }
 
     private fun start() {
         scope.launch {
             queue.recover()
+            launch(Dispatchers.Main) { policy.start() }
+            launch { policy.policy.collect { ranker.weights = it.ranker } }
             reembedIfModelChanged()
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }
             EmbedWorker.kick(context)
+            app.kept.pipeline.OcrWorker.kick(context)
             queue.wake.filter { it == "embed" }.collect { EmbedWorker.kick(context) }
         }
     }
@@ -102,6 +113,25 @@ class NoteRepository(private val g: AppGraph) {
     private suspend fun embedNow(id: Long, text: String) {
         g.queue.enqueueEmbed(id, text, g.embedder.modelId + ":capture")
         g.queue.notifyEmbed()
+    }
+
+    /** Photo note (R13.1): the image is copied into private storage, then OCR → extraction run in the background. */
+    suspend fun addPhoto(source: android.net.Uri, noteDate: LocalDate): Long {
+        val dir = java.io.File(g.context.filesDir, "photos").apply { mkdirs() }
+        val file = java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            g.context.contentResolver.openInputStream(source)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+        }
+        return addPhotoFile(file, noteDate)
+    }
+
+    suspend fun addPhotoFile(file: java.io.File, noteDate: LocalDate): Long {
+        val id = g.db.notes().insert(Note(createdAt = System.currentTimeMillis(), noteDate = noteDate.toString(),
+            kind = Note.Kind.PHOTO, text = "", mediaPath = file.absolutePath, status = Note.Status.PROCESSING))
+        g.db.jobs().insert(app.kept.data.Job(noteId = id, kind = app.kept.data.Job.Kind.OCR,
+            dedupeKey = "ocr:$id:${file.name}", updatedAt = System.currentTimeMillis()))
+        app.kept.pipeline.OcrWorker.kick(g.context)
+        return id
     }
 
     suspend fun retry(id: Long) {

@@ -58,7 +58,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import app.kept.AppGraph
+import app.kept.agent.Agent
+import app.kept.agent.AgentOutcome
+import app.kept.agent.Tool
 import app.kept.ai.Source
 import app.kept.retrieval.AskOutcome
 import app.kept.retrieval.Citation
@@ -68,7 +76,7 @@ import kotlinx.coroutines.launch
 /** Ask Kept (R7): cited answers over your own memory, with an inspectable retrieval trace (R6.4). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var question by remember { mutableStateOf(initial.orEmpty()) }
     var asked by remember { mutableStateOf<String?>(null) }
@@ -76,15 +84,30 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     var outcome by remember { mutableStateOf<AskOutcome?>(null) }
     var trace by remember { mutableStateOf<Citation?>(null) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var agentOutcome by remember { mutableStateOf<AgentOutcome?>(null) }
+    var doneAuditId by remember { mutableStateOf<Long?>(null) }
+    var undone by remember { mutableStateOf(false) }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val ctx = LocalContext.current
 
     LaunchedEffect(Unit) {
         val people = graph.db.retrieval().recentPeople(3)
-        suggestions = people.map { "Who is $it?" } + listOf("What do I need to do this week?", "What did I spend money on recently?", "Why did I make my last big decision?")
+        suggestions = people.map { "Who is $it?" } + listOf("What do I need to do this week?", "What did I spend money on recently?",
+            people.firstOrNull()?.let { "Remind me to call $it tomorrow at 6" } ?: "Remind me to water the plants tomorrow")
     }
     fun submit(q: String) {
         if (q.isBlank() || busy) return
-        asked = q; busy = true; outcome = null
-        scope.launch { outcome = try { graph.ask.ask(q) } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }; busy = false }
+        asked = q; busy = true; outcome = null; agentOutcome = null; doneAuditId = null; undone = false
+        scope.launch {
+            if (Agent.looksLikeAction(q)) {
+                // Actions: on-device tool call → on-device validation → preview; nothing runs until you confirm (R12).
+                val a = try { graph.agent.plan(q) } catch (e: Exception) { AgentOutcome.Failed(e.message ?: "error") }
+                if (a is AgentOutcome.Navigate && a.tool == Tool.LIST_ACTIONS) { busy = false; onOpenActions(); return@launch }
+                if (a !is AgentOutcome.Navigate) { agentOutcome = a; busy = false; return@launch }
+            }
+            outcome = try { graph.ask.ask(q) } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }
+            busy = false
+        }
     }
     LaunchedEffect(initial) { if (!initial.isNullOrBlank()) submit(initial) }
 
@@ -108,12 +131,30 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                             Text("Searching your memory on this phone…", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    agentOutcome?.let { a ->
+                        item {
+                            ActionCard(a, doneAuditId, undone,
+                                onConfirm = { p ->
+                                    scope.launch {
+                                        if (p.args.dueAt != null && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                                            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        doneAuditId = graph.agent.execute(p)
+                                    }
+                                },
+                                onCancel = { agentOutcome = null; asked = null },
+                                onUndo = { id -> scope.launch { undone = graph.agent.undo(id) } },
+                                onOpenActions = onOpenActions)
+                        }
+                    }
                     outcome?.let { o ->
                         item { OutcomeCard(o) { n -> trace = o.citations.firstOrNull { it.n == n } } }
                         if (o.citations.isNotEmpty() && o !is AskOutcome.NotFound) {
                             item { Text("Sources", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
                             val shown = if (o is AskOutcome.Answer && o.cited.isNotEmpty()) o.citations.filter { it.n in o.cited } else o.citations.take(5)
-                            itemsIndexed(shown, key = { _, c -> c.n }) { _, c -> SourceRow(c) { trace = c } }
+                            itemsIndexed(shown, key = { _, c -> c.n }) { _, c ->
+                                SourceRow(c) { if (o is AskOutcome.Found) onOpenNote(c.result.noteId) else trace = c }
+                                NotePhoto(graph, c.result.noteId)
+                            }
                         }
                     }
                 }
@@ -176,6 +217,7 @@ private fun OutcomeCard(o: AskOutcome, onCite: (Int) -> Unit) {
                     Text("Blocked to protect your privacy: ${o.reasons.joinToString("; ")}", style = MaterialTheme.typography.bodyMedium)
                 }
                 is AskOutcome.Failed -> Text("Couldn't answer right now (${o.message}). Your sources are below.", style = MaterialTheme.typography.bodyMedium)
+                is AskOutcome.Found -> Text("Here's what I found on this phone — best match first.", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -233,5 +275,54 @@ private fun TraceSheet(c: Citation, onOpenNote: () -> Unit) {
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onOpenNote) { Text("Open note") }
         }
+    }
+}
+
+/** Action preview (R12.4): exactly what will change, where it was decided, and Confirm / Undo. */
+@Composable
+private fun ActionCard(a: AgentOutcome, doneAuditId: Long?, undone: Boolean, onConfirm: (AgentOutcome.Preview) -> Unit,
+                       onCancel: () -> Unit, onUndo: (Long) -> Unit, onOpenActions: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Card(colors = CardDefaults.cardColors(containerColor = c.secondaryContainer), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (a) {
+                is AgentOutcome.Preview -> {
+                    Text(if (doneAuditId == null) "Kept will do this — check it first" else if (undone) "Undone" else "Done",
+                        style = MaterialTheme.typography.labelLarge, color = c.onSecondaryContainer)
+                    Text(a.summary, style = MaterialTheme.typography.titleMedium)
+                    a.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    a.args.personName?.let { Text("Person: $it", style = MaterialTheme.typography.bodySmall) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SourceBadge(a.source); Spacer(Modifier.width(8.dp))
+                        Text("Understood on this phone · checked against your notes", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when {
+                            doneAuditId == null -> {
+                                androidx.compose.material3.OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                                androidx.compose.material3.Button(onClick = { onConfirm(a) }) { Text("Confirm") }
+                            }
+                            !undone -> {
+                                androidx.compose.material3.OutlinedButton(onClick = { onUndo(doneAuditId) }) { Text("Undo") }
+                                TextButton(onClick = onOpenActions) { Text("See to-dos") }
+                            }
+                        }
+                    }
+                }
+                is AgentOutcome.Clarify -> Text(a.question, style = MaterialTheme.typography.bodyLarge)
+                is AgentOutcome.Failed -> Text("Couldn't do that: ${a.reason}", style = MaterialTheme.typography.bodyMedium)
+                is AgentOutcome.Navigate -> {}
+            }
+        }
+    }
+}
+
+/** Thumbnail for photo notes in search results (R13.5: "find the desk-lamp receipt" returns the photo). */
+@Composable
+private fun NotePhoto(graph: AppGraph, noteId: Long) {
+    val note by androidx.compose.runtime.produceState<app.kept.data.Note?>(null, noteId) { value = graph.db.notes().get(noteId) }
+    val n = note ?: return
+    if (n.kind == app.kept.data.Note.Kind.PHOTO && n.mediaPath != null) {
+        Column(Modifier.padding(start = 36.dp, bottom = 8.dp)) { PhotoView(n.mediaPath, maxHeight = 180.dp, maxSide = 640) }
     }
 }

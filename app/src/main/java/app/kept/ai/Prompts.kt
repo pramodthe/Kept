@@ -97,6 +97,37 @@ object Prompts {
         Question: {{question}}
     """, "item" to item, "question" to question)
 
+    const val ACTION_VERSION = "action.v2"
+
+    /** Action (design.md §9): the model only picks a tool and copies phrases; validation and dates happen on-device. */
+    fun action(request: String): String = fill("""
+        You turn the user's request into ONE action in their private notes app. Choose the tool:
+        - add_action: a to-do or reminder. "Remind me to call Daniel Thursday at 6" -> text "Call Daniel", time "Thursday at 6", person "Daniel"
+        - complete_action: mark a to-do done. "I've paid Priya back" -> target "pay Priya back"
+        - set_due_date: change when a to-do is due. "Move the deck to Friday" -> target "deck", time "Friday"
+        - create_note: write a new note. "Note that the boiler was serviced" -> text "The boiler was serviced"
+        - append_to_note: add to an existing note. target = which note, text = what to add
+        - rename_note: target = which note, title = new title
+        - trash_note / restore_note: target = which note
+        - list_actions: show to-dos.  - search: the user is asking a question, not requesting an action
+        - none: nothing to do
+        Copy phrases from the request; never invent details. Copy time phrases exactly as said into "time".
+        Keep every name from the request in "text" (e.g. "Send Carol the money", not "Send the money").
+
+        Request: {{request}}
+    """, "request" to request)
+
+    const val RECEIPT_VERSION = "receipt.v1"
+
+    fun receipt(ocrText: String): String = fill("""
+        This is a photo the user saved in their private notes app, usually a receipt or a document.
+        Use the image and the text read from it to fill the fields. Copy names and amounts exactly as printed.
+        If a field is not visible, use null. Never invent values.
+
+        Text read from the photo:
+        {{ocr}}
+    """, "ocr" to ocrText.take(3_000))
+
     /** Trims the template's indentation first, then inserts user content verbatim (multi-line safe). */
     private fun fill(template: String, vararg values: Pair<String, String>): String =
         values.fold(template.trimIndent()) { acc, (k, v) -> acc.replace("{{$k}}", v) }

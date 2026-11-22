@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Card
@@ -69,6 +70,9 @@ fun TimelineScreen(
     onAsk: () -> Unit,
     onReflect: () -> Unit,
     onLedger: () -> Unit,
+    onActions: () -> Unit,
+    photoButton: @Composable () -> Unit = {},
+    reflectEnabled: Boolean = true,
 ) {
     var menu by remember { mutableStateOf(false) }
     Scaffold(
@@ -84,7 +88,8 @@ fun TimelineScreen(
                 actions = {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Reflect (cloud, redacted)") }, onClick = { menu = false; onReflect() })
+                        DropdownMenuItem(text = { Text("To-dos & activity") }, onClick = { menu = false; onActions() })
+                        if (reflectEnabled) DropdownMenuItem(text = { Text("Reflect (cloud, redacted)") }, onClick = { menu = false; onReflect() })
                         DropdownMenuItem(text = { Text("Privacy ledger") }, onClick = { menu = false; onLedger() })
                         DropdownMenuItem(text = { Text("Load demo memory (Maya)") }, onClick = { menu = false; onSeedDemo() })
                         DropdownMenuItem(text = { Text("Model lab") }, onClick = { menu = false; onLab() })
@@ -94,6 +99,7 @@ fun TimelineScreen(
         },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                photoButton()
                 FloatingActionButton(onClick = onWrite, containerColor = MaterialTheme.colorScheme.secondaryContainer) {
                     Icon(Icons.Outlined.Edit, "Write a note")
                 }
@@ -153,6 +159,7 @@ private fun PrivacyStrip(facts: Int, outstanding: Int, drainer: DrainerStatus, o
 
 @Composable
 private fun NoteCard(n: NoteRow, onClick: () -> Unit) {
+    val photo = n.mediaPath?.takeIf { n.kind == Note.Kind.PHOTO }
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -166,7 +173,8 @@ private fun NoteCard(n: NoteRow, onClick: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(6.dp))
-            Text(n.text.ifBlank { "Transcribing…" }, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            photo?.let { PhotoView(it, maxHeight = 140.dp, maxSide = 512); Spacer(Modifier.height(6.dp)) }
+            Text(n.text.ifBlank { if (n.kind == Note.Kind.PHOTO) "Reading the photo…" else "Transcribing…" }, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             StatusLine(n.status, n.factCount)
         }
@@ -212,6 +220,7 @@ private fun EmptyState(onSeedDemo: () -> Unit) {
 fun kindIcon(kind: String) = when (kind) {
     Note.Kind.VOICE -> Icons.Outlined.Mic
     Note.Kind.SHARED -> Icons.Outlined.Share
+    Note.Kind.PHOTO -> Icons.Outlined.PhotoCamera
     else -> Icons.AutoMirrored.Outlined.Notes
 }
 

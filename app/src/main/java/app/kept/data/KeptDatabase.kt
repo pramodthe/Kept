@@ -23,6 +23,9 @@ abstract class KeptDatabase : RoomDatabase() {
     abstract fun jobs(): JobDao
     abstract fun retrieval(): RetrievalDao
     abstract fun ledger(): LedgerDao
+    abstract fun actions(): ActionDao
+    abstract fun audit(): AuditDao
+    abstract fun noteEdits(): NoteEditDao
 
     companion object {
         fun create(context: Context): KeptDatabase =

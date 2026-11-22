@@ -91,3 +91,41 @@ data class Claim(
 ) {
     companion object
 }
+
+@Serializable
+@Generable(description = "One action the user asked Kept to take on their notes or to-dos")
+data class AgentCall(
+    @Guide(description = "One of: create_note, append_to_note, rename_note, trash_note, restore_note, add_action, complete_action, set_due_date, list_actions, search, none")
+    val tool: String,
+    @Guide(description = "Text to write: the note text, the text to append, or the to-do itself (e.g. 'Call Daniel'). Null if not needed.")
+    val text: String? = null,
+    @Guide(description = "Words identifying the EXISTING note or to-do this acts on (e.g. 'the Leeds note', 'call Daniel'). Null if not needed.")
+    val target: String? = null,
+    @Guide(description = "When, copied exactly as the user said it (e.g. 'Thursday at 6', 'tomorrow'). Never compute a date. Null if none.")
+    val time: String? = null,
+    @Guide(description = "A person named in the request, exactly as written, or null")
+    val person: String? = null,
+    @Guide(description = "New title for rename_note, else null")
+    val title: String? = null,
+    @Guide(description = "If the request is unclear, a short question to ask the user; else null")
+    val clarification: String? = null,
+) {
+    companion object
+}
+
+@Serializable
+@Generable(description = "Key fields of a receipt or document photo")
+data class ReceiptFields(
+    @Guide(description = "Shop or organisation name exactly as printed, or null")
+    val merchant: String? = null,
+    @Guide(description = "Date on the receipt as YYYY-MM-DD, or null")
+    val date: String? = null,
+    @Guide(description = "Total amount paid exactly as printed including currency symbol, e.g. '£24.00', or null")
+    val total: String? = null,
+    @Guide(description = "Short category: groceries, household, transport, eating out, health, bills, document, other")
+    val category: String? = null,
+    @Guide(description = "One short sentence describing what this is, e.g. 'Receipt for a desk lamp from Lighthouse Home Store'")
+    val caption: String = "",
+) {
+    companion object
+}

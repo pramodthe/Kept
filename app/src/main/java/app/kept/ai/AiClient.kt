@@ -31,23 +31,30 @@ class AiException(val failure: AiFailure, cause: Throwable) : Exception("${failu
 class AiClient(
     /** False until google-services.json exists; cloud routes then fail fast instead of timing out. */
     private val cloudConfigured: Boolean = false,
-    private val cloudModelName: String = "gemini-3.8-flash",
-    private val modelOption: OnDeviceModelOption = OnDeviceModelOption.STABLE,
+    /** Read on every call, so a Remote Config change (model option, cloud model) applies without a restart. */
+    private val policy: () -> app.kept.config.Policy = { app.kept.config.Policy() },
 ) {
-    private val onDevice: GenerativeModel by lazy { model(InferenceMode.ONLY_ON_DEVICE) }
-    private val preferOnDevice: GenerativeModel by lazy { model(InferenceMode.PREFER_ON_DEVICE) }
-    private val cloud: GenerativeModel by lazy { model(InferenceMode.ONLY_IN_CLOUD) }
+    private val models = java.util.concurrent.ConcurrentHashMap<String, GenerativeModel>()
+    private fun cached(mode: InferenceMode): GenerativeModel {
+        val p = policy()
+        return models.getOrPut("$mode|${p.onDeviceModelOption}|${p.cloudModelName}") { model(mode, p.modelOption(), p.cloudModelName) }
+    }
+    private val onDevice get() = cached(InferenceMode.ONLY_ON_DEVICE)
+    private val preferOnDevice get() = cached(InferenceMode.PREFER_ON_DEVICE)
+    private val cloud get() = cached(InferenceMode.ONLY_IN_CLOUD)
+    private val cloudModelName get() = policy().cloudModelName
 
     /** The on-device model is a shared, quota-limited resource: one call at a time from this app. */
     private val nano = Mutex()
     @Volatile private var cachedModelName: String? = null
 
-    private fun model(mode: InferenceMode) = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-        modelName = cloudModelName,
-        onDeviceConfig = OnDeviceConfig(mode = mode, modelOption = modelOption),
-    )
+    private fun model(mode: InferenceMode, option: OnDeviceModelOption, cloudModel: String) =
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = cloudModel,
+            onDeviceConfig = OnDeviceConfig(mode = mode, modelOption = option),
+        )
 
-    suspend fun onDeviceModelName(): String = cachedModelName
+    suspend fun onDeviceModelName(): String = cachedModelName?.takeIf { it.isNotEmpty() }
         ?: runCatching { onDevice.onDeviceExtension?.getModelName() }.getOrNull()?.also { cachedModelName = it }
         ?: "gemini-nano"
 
@@ -90,6 +97,36 @@ class AiClient(
             }
         }
         error("unreachable")
+    }
+
+    /** Action request → AgentCall. Raw request text, so ONLY_ON_DEVICE (design.md §9.2). */
+    suspend fun agentCall(request: String): AiResult<AgentCall> = nano.withLock {
+        val t0 = SystemClock.elapsedRealtime()
+        var wait = 2_000L
+        repeat(3) { attempt ->
+            try {
+                val r = onDevice.generateObject(AgentCall.firebaseAISchema(), Prompts.action(request))
+                return@withLock AiResult(r.getObject() ?: AgentCall("none"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+            } catch (e: Exception) {
+                val f = classify(e)
+                if ((f != AiFailure.BUSY && f != AiFailure.POLICY) || attempt == 2) throw AiException(f, e)
+                kotlinx.coroutines.delay(wait); wait *= 2
+            }
+        }
+        error("unreachable")
+    }
+
+    /** Receipt/document structuring with OCR text + the bitmap (on-device multimodal, design.md §6.1). */
+    suspend fun receipt(ocrText: String, image: android.graphics.Bitmap): AiResult<ReceiptFields> = nano.withLock {
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val prompt = com.google.firebase.ai.type.content { image(image); text(Prompts.receipt(ocrText)) }
+            val r = onDevice.generateObject(ReceiptFields.firebaseAISchema(), prompt)
+            val f = r.getObject() ?: ReceiptFields()
+            // Dates are normalised on-device (design.md §9.2 principle): the model copies what is printed.
+            val fixed = f.copy(date = app.kept.agent.DateResolver.normalizeDate(f.date) ?: f.date)
+            AiResult(fixed, sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
     }
 
     val cloudModel get() = cloudModelName
