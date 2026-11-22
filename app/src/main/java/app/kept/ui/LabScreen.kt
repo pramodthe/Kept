@@ -47,6 +47,7 @@ fun SpikeLab(
     autoSpike: String?,
     autoOption: OnDeviceModelOption,
 ) {
+    if (autoSpike?.startsWith("a2ui") == true) { A2uiDemo(day1.context, autoSpike.substringAfter(":", "Daniel")); return }
     val scope = rememberCoroutineScope()
     var option by remember { mutableStateOf(autoOption) }
     var busy by remember { mutableStateOf(false) }
@@ -139,4 +140,27 @@ private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, 
 private suspend fun benchLoad(day1: Day1Spikes) {
     val n = DemoMemoryLoader.load(day1.context, app.kept.AppGraph.get(day1.context))
     day1.log("queued $n golden notes for on-device extraction (keep the app open)")
+}
+
+
+/** Task 49.1: an A2UI surface compiled from the context graph and rendered with Kept's catalog. `--es spike a2ui[:Name]` */
+@Composable
+private fun A2uiDemo(context: android.content.Context, name: String) {
+    var messages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var event by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(name) {
+        val g = app.kept.AppGraph.get(context)
+        val id = g.db.retrieval().aliases().firstOrNull { it.canonicalName.equals(name, true) || it.alias.equals(name, true) }?.entityId
+        val t0 = System.nanoTime()
+        messages = if (id == null) emptyList() else app.kept.ui.a2ui.SurfaceCompiler(g).person(id)
+        Log.i("Kept", "a2ui: compiled ${messages.size} messages for $name in ${"%.1f".format((System.nanoTime() - t0) / 1e6)} ms")
+        messages.forEach { Log.i("KeptA2ui", it.take(900)) }
+    }
+    Column(Modifier.systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("A2UI · generated from the context graph", style = MaterialTheme.typography.labelMedium)
+        app.kept.ui.a2ui.KeptSurfaceHost(messages, onEvent = { e ->
+            event = "${e.type} ${e.context}"; Log.i("Kept", "a2ui event: ${e.type} from ${e.componentId} context=${e.context}")
+        })
+        event?.let { Text("Event received: $it", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+    }
 }

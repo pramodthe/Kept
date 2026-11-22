@@ -305,7 +305,7 @@
   - Note: tasks 45 (daily brief) and 46 (prep briefs) are implemented as agent outputs on top of 48.
 
 - [ ] 49. Generative UI via A2UI (R30)
-  - [ ] 49.1 Add `androidx.a2ui.compose` (pinned alpha); spike: render a static surface on device
+  - [x] 49.1 Add `androidx.a2ui.compose` 1.0.0-alpha02; Kept catalog (Column, Text, Card, Button, PersonCard, PathView) in `ui/a2ui/KeptA2ui.kt`; `SurfaceCompiler.person()` binds a PersonCard from the graph (v0.9 createSurface/updateComponents/updateDataModel, ~86 ms); rendered on device and the button event round-trips (`--es spike a2ui[:Name]`)
   - [ ] 49.2 Kept component catalog (PersonCard, PromiseList, FactList, PathView, MoneySummary, LifeAreaCard, ActionPreview, Timeline, AnswerText)
   - [ ] 49.3 `ui.v1` surface-plan schema (on-device) + `SurfaceCompiler` (catalog check, named Cypher queries, data binding, citations, fallback)
   - [ ] 49.4 Ask renders surfaces; home life-area cards; daily brief + prep brief as surfaces; surface events → agent validator

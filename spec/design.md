@@ -772,6 +772,8 @@ The same data powers the in-app demo memory (labelled synthetic).
 
 ### 14.1 Generative UI with A2UI (R30)
 
+**Implementation notes (alpha02, verified on device).** `androidx.a2ui.compose:compose-ui` provides the message processor, data binding and a basic-catalog *schema*, but no Material widgets: every component is an `A2uiComponent` the app implements. Kept therefore ships its own catalog (`https://kept.app/a2ui/catalogs/kept/v1`, `ui/a2ui/KeptA2ui.kt`). Wire format is A2UI v0.9: `createSurface {surfaceId, catalogId}`, `updateComponents {surfaceId, components:[{id, component, …props}]}` (children by id, values literal or `{"path": "/x"}`), `updateDataModel {surfaceId, value}`; button actions are `{"event": {"name", "context"}}` and arrive as `A2uiClientEventMessage` on `outboundEvents`.
+
 ```
 question / trigger
    └─> agent (Nano, ONLY_ON_DEVICE, ui.v1): SurfacePlan { intent, components:[{type, query, params}] }   ← ≤ ~120 tokens out

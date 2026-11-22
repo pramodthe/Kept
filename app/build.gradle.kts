@@ -81,6 +81,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.compose.material:material-icons-extended")
+    // A2UI generative UI (R30): native Compose renderer for A2UI v0.9 surfaces
+    implementation("androidx.a2ui.compose:compose-ui:1.0.0-alpha02")
+    implementation("androidx.a2ui.compose:compose-runtime:1.0.0-alpha02")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
