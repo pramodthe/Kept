@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Hub
@@ -79,6 +80,9 @@ fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, on
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) scope.launch { onPhoto(graph.notes.addPhoto(uri, LocalDate.now())) }
     }
+    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch { onPhoto(graph.notes.addFile(uri, ctx.contentResolver.getType(uri), LocalDate.now())) }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalTokens.current.card) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
             Text("Keep something", style = MaterialTheme.typography.headlineSmall)
@@ -92,6 +96,9 @@ fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, on
             }
             CaptureRow(Icons.Outlined.PhotoLibrary, "Choose a photo", "From your gallery") {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            CaptureRow(Icons.Outlined.Description, "Add a document", "A PDF or a scan: a letter, a bill, a ticket") {
+                docPicker.launch(arrayOf("application/pdf", "image/*"))
             }
         }
     }

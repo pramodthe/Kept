@@ -191,7 +191,7 @@ object DeviceRules {
     private val DEVICE_NOUN = Regex("\\b(?:flash ?light|torch|lights?|alarm|timer|calendar|diary|schedule|agenda|meeting|appointment|event|wi-?fi|bluetooth|nfc|volume|sound|music|song|track|playlist|podcast|maps?|directions|route|contact|number|photo|picture|camera|app|settings|text|message|sms|email|e-mail|call|ring)\\b")
 
     /** "Find / show me / where's … my receipt, the photo of the letter, the scan…": retrieving something Kept stored. */
-    private val RETRIEVE = Regex("^(?:find|show|where's|where is|where are|open|look up|pull up|get|bring up|dig out|search for|search)(?: me)?\\b.*\\b(?:receipts?|photos?|pictures?|pics?|letters?|documents?|docs?|scans?|pdfs?|results?|prescriptions?|invoices?|bills?|statements?|tickets?|warrant(?:y|ies)|notes?|screenshots?|reports?|forms?|contracts?|certificates?|passport|insurance|recordings?|voice notes?)\\b")
+    private val RETRIEVE = Regex("^(?:find|show|where's|where is|where are|open|look up|pull up|get|bring up|dig out|search for|search|i need|i'm looking for|looking for|do i (?:still )?have|have i got)(?: me)?\\b.*\\b(?:receipts?|photos?|pictures?|pics?|letters?|documents?|docs?|scans?|pdfs?|results?|prescriptions?|invoices?|bills?|statements?|tickets?|warrant(?:y|ies)|notes?|screenshots?|reports?|forms?|contracts?|certificates?|passport|insurance|recordings?|voice notes?)\\b")
 
     fun isRetrieval(text: String): Boolean {
         val n = norm(text)

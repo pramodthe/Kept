@@ -158,6 +158,17 @@ class AiClient(
         error("unreachable")
     }
 
+    /** Document or photo structuring (raw text + one bitmap, ONLY_ON_DEVICE). */
+    suspend fun docFields(ocrText: String, image: android.graphics.Bitmap): AiResult<DocFields> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry {
+            val prompt = com.google.firebase.ai.type.content { image(image); text(Prompts.doc(ocrText)) }
+            val r = onDevice.generateObject(DocFields.firebaseAISchema(), prompt)
+            val f = r.getObject() ?: DocFields()
+            AiResult(f.copy(date = app.kept.agent.DateResolver.normalizeDate(f.date) ?: f.date), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
     /** Router (raw message, so ONLY_ON_DEVICE): device | memory | general. */
     suspend fun route(message: String): AiResult<RouteDecision> {
         val t0 = SystemClock.elapsedRealtime()

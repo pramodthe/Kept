@@ -1,5 +1,7 @@
 package app.kept.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Event
@@ -95,6 +97,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     val facts by graph.db.graph().observeFactsForNote(noteId).collectAsState(initial = emptyList())
     val spans by graph.db.graph().observeEvidenceForNote(noteId).collectAsState(initial = emptyList())
     val ents by graph.db.graph().observeEntitiesForNote(noteId).collectAsState(initial = emptyList())
+    val doc by graph.db.docs().observe(noteId).collectAsState(initial = null)
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Long?>(null) }
     var deepLook by remember { mutableStateOf(false) }
@@ -102,7 +105,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val withActions by graph.db.actions().observeFactIdsWithActions().collectAsState(initial = emptyList())
     val n = note ?: return
-    val (title, _) = noteTitle(n.text.ifBlank { kindLabel(n.kind) + " note" })
+    val title = doc?.title ?: noteTitle(n.text.ifBlank { kindLabel(n.kind) + " note" }).first
 
     Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +141,15 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                 item {
                     Column(Modifier.fillMaxWidth().softCard(t).padding(horizontal = 18.dp, vertical = 6.dp)) {
                         Property(Icons.Outlined.CalendarMonth, "Date", java.time.LocalDate.parse(n.noteDate).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.UK)))
-                        Property(kindIcon(n.kind), "Captured as", listOfNotNull(kindLabel(n.kind), n.sourceApp).joinToString(", "))
+                        Property(kindIcon(n.kind), "Captured as", listOfNotNull(kindLabel(n.kind), n.sourceApp,
+                            doc?.pages?.takeIf { it > 1 }?.let { "$it pages" }).joinToString(", "))
+                        doc?.let { d ->
+                            Property(Icons.Outlined.Description, "What it is", app.kept.data.NoteDoc.Type.label(d.type))
+                            listOfNotNull(d.merchant, d.total).takeIf { it.isNotEmpty() }?.let { Property(Icons.Outlined.Payments, "From", it.joinToString(" · ")) }
+                            d.docDate?.let { Property(Icons.Outlined.CalendarMonth, "Dated", java.time.LocalDate.parse(it).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK))) }
+                            d.appointmentAt?.let { a -> Property(Icons.Outlined.Event, d.appointmentWhat ?: "Appointment",
+                                java.time.LocalDateTime.parse(a).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy, h:mm a", java.util.Locale.UK))) }
+                        }
                         val people = ents.filter { it.type == "person" }.distinctBy { it.entityId }
                         val other = ents.filter { it.type != "person" }.distinctBy { it.entityId }
                         if (people.isNotEmpty()) PropertyChips(Icons.Outlined.Person, "People", people.map { it.name }, t.violet)
@@ -152,6 +163,10 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                     if (n.status == Note.Status.FAILED) TextButton(onClick = { scope.launch { graph.notes.retry(noteId) } }) { Text("Retry") }
                 }
                 if (n.kind == Note.Kind.PHOTO && n.mediaPath != null) item { PhotoView(n.mediaPath) }
+                if (n.kind == Note.Kind.DOCUMENT && n.mediaPath != null) {
+                    val pages = (doc?.pages ?: 1).coerceIn(1, 12)
+                    items(pages) { i -> PdfPageView(n.mediaPath, i) }
+                }
                 item { HighlightedText(n, facts, spans, selected) }
             } else {
                 if (facts.isEmpty()) item { Text("Nothing to remember in this note.", style = MaterialTheme.typography.bodyLarge, color = t.muted) }
@@ -178,6 +193,18 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { editing = false; scope.launch { graph.notes.updateText(noteId, text) } }) { Text("Save & re-organise") } },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** One PDF page, rendered on the phone. */
+@Composable
+private fun PdfPageView(path: String, index: Int) {
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, path, index) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.kept.capture.PdfPages.render(java.io.File(path), index, 1280) }.getOrNull() }
+    }
+    bmp?.let {
+        androidx.compose.foundation.Image(it.asImageBitmap(), "Page ${index + 1}", contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Color.White))
     }
 }
 

@@ -10,11 +10,14 @@ import androidx.room.RoomDatabase
         Note::class, NoteFts::class, Chunk::class, Embedding::class,
         GraphEntity::class, EntityAlias::class, MergeDecision::class,
         Fact::class, FactEntity::class, FactLink::class, Evidence::class, FeedbackRule::class,
-        ActionItem::class, Reminder::class, AuditLog::class, Job::class, LedgerItem::class, Relation::class,
+        ActionItem::class, Reminder::class, AuditLog::class, Job::class, LedgerItem::class, Relation::class, NoteDoc::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],  // v2: Relation table (context graph) — keeps user data
+    autoMigrations = [
+        androidx.room.AutoMigration(from = 1, to = 2),  // v2: Relation table (context graph) — keeps user data
+        androidx.room.AutoMigration(from = 2, to = 3),  // v3: NoteDoc (document types and details) — keeps user data
+    ],
 )
 abstract class KeptDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
@@ -28,6 +31,7 @@ abstract class KeptDatabase : RoomDatabase() {
     abstract fun audit(): AuditDao
     abstract fun noteEdits(): NoteEditDao
     abstract fun memory(): MemoryDao
+    abstract fun docs(): DocDao
 
     companion object {
         fun create(context: Context): KeptDatabase =

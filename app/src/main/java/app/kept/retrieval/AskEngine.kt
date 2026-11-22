@@ -26,6 +26,9 @@ sealed interface AskOutcome {
     data class Failed(val message: String, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     /** "Find / show me …": no generation, just the best matching notes (R6). */
     data class Found(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
+    /** "Find the receipt for the kettle": typed retrieval of stored items (photos, documents, recordings). */
+    data class Documents(val query: DocQuery, val docs: List<FoundDoc>, override val citations: List<Citation>,
+                         override val timings: Map<String, Long>) : AskOutcome
 }
 
 /**
@@ -53,7 +56,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         askInternal(question, today, onParsed).also { o ->
             val head = when (o) {
                 is AskOutcome.Answer -> "ANSWER[${o.source}] cited=${o.cited} ${o.text}"
-                is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Found -> "FOUND"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
+                is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Found -> "FOUND"; is AskOutcome.Documents -> "DOCS ${o.query.types}${o.query.kinds} about=${o.query.about} ${o.query.from}..${o.query.to} → ${o.docs.map { it.noteId }}"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
             }
             Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:${it.result.ref}/n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
         }
@@ -61,6 +64,14 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
     private suspend fun askInternal(question: String, today: LocalDate, onParsed: (Query) -> Unit = {}): AskOutcome {
         val t = LinkedHashMap<String, Long>()
         var t0 = System.currentTimeMillis()
+        // Typed retrieval: a request to find a stored item of a known type ("the receipt for the kettle", "my blood
+        // test letter") filters on type and date, then ranks within — no model call, nothing leaves the phone.
+        DocQuery.parse(question, today)?.takeIf { FIND.containsMatchIn(question) || FIND_MORE.containsMatchIn(question) }?.let { dq ->
+            val ranked = runCatching { ranker.rank(Query(question, keywords = dq.about), k = 20, today = today) }.getOrDefault(emptyList()).map { it.noteId }.distinct()
+            val docs = DocFinder(db).find(dq, ranked)
+            t["docs"] = System.currentTimeMillis() - t0
+            return AskOutcome.Documents(dq, docs, emptyList(), t)
+        }
         val q = parse(question, today); t["parse"] = System.currentTimeMillis() - t0
         lastQuery = q
         onParsed(q)
@@ -250,6 +261,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         const val TAG = "KeptAsk"
         private val CITE = Regex("\\[(\\d{1,2})]")
         private val TODO = Regex("(?i)\\b(need to|needs to|have to|has to|should|must|still (owe|need|have)|you owe|is due|to do)\\b")
+        private val FIND_MORE = Regex("^\\s*(?:i need|i'm looking for|looking for|do i (?:still )?have|have i got|can you find|get me|bring up|dig out|search for)\\b", RegexOption.IGNORE_CASE)
         private val FIND = Regex("^\\s*(find|show me|show|where'?s|where is|open|look up|pull up)\\b", RegexOption.IGNORE_CASE)
         /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */
         private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")

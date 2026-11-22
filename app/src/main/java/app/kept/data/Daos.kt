@@ -541,3 +541,36 @@ interface MemoryDao {
     @Query("SELECT * FROM Entity WHERE id = :id") suspend fun entity(id: Long): GraphEntity?
     @Query("SELECT alias FROM EntityAlias WHERE entity_id = :id") suspend fun aliases(id: Long): List<String>
 }
+
+/** A stored photo, document or voice note with what Kept knows about it (for typed retrieval). */
+data class DocRow(
+    @ColumnInfo(name = "note_id") val noteId: Long,
+    val kind: String,
+    val text: String,
+    @ColumnInfo(name = "note_date") val noteDate: String,
+    @ColumnInfo(name = "media_path") val mediaPath: String?,
+    val type: String?,
+    val title: String?,
+    @ColumnInfo(name = "doc_date") val docDate: String?,
+    val merchant: String?,
+    val total: String?,
+    @ColumnInfo(name = "appointment_at") val appointmentAt: String?,
+    @ColumnInfo(name = "appointment_what") val appointmentWhat: String?,
+)
+
+@Dao
+interface DocDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(d: NoteDoc)
+    @Query("SELECT * FROM NoteDoc WHERE note_id = :noteId") suspend fun get(noteId: Long): NoteDoc?
+    @Query("SELECT * FROM NoteDoc WHERE note_id = :noteId") fun observe(noteId: Long): Flow<NoteDoc?>
+
+    /** Every stored item that has a file (photo, document, recording) or a document type. Small: filtered in code. */
+    @Query("""
+        SELECT n.id AS note_id, n.kind, n.text, n.note_date, n.media_path, d.type, d.title, d.doc_date, d.merchant, d.total,
+               d.appointment_at, d.appointment_what
+        FROM Note n LEFT JOIN NoteDoc d ON d.note_id = n.id
+        WHERE n.trashed_at IS NULL AND (n.media_path IS NOT NULL OR d.note_id IS NOT NULL)
+        ORDER BY n.note_date DESC, n.id DESC
+    """)
+    suspend fun stored(): List<DocRow>
+}

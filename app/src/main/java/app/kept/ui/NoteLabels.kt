@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
@@ -79,11 +80,12 @@ fun kindIcon(kind: String) = when (kind) {
     Note.Kind.VOICE -> Icons.Outlined.Mic
     Note.Kind.SHARED -> Icons.Outlined.Share
     Note.Kind.PHOTO -> Icons.Outlined.PhotoCamera
+    Note.Kind.DOCUMENT -> Icons.Outlined.Description
     else -> Icons.AutoMirrored.Outlined.Notes
 }
 
 fun kindLabel(kind: String) = when (kind) {
-    Note.Kind.VOICE -> "Voice"; Note.Kind.SHARED -> "Shared"; Note.Kind.PHOTO -> "Photo"; else -> "Note"
+    Note.Kind.VOICE -> "Voice"; Note.Kind.SHARED -> "Shared"; Note.Kind.PHOTO -> "Photo"; Note.Kind.DOCUMENT -> "Document"; else -> "Note"
 }
 
 fun dayLabel(iso: String): String {

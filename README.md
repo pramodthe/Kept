@@ -51,7 +51,7 @@ Second-brain templates make you the librarian: you file, tag and link every page
 
 | Second brain | What Kept does | How |
 |---|---|---|
-| **Capture** | Anything, in seconds, with no organising | Text, voice (on-device speech-to-text), share sheet, photos/receipts (on-device OCR + Nano with the image) |
+| **Capture** | Anything, in seconds, with no organising | Text, voice (on-device speech-to-text), share sheet (text, images, PDFs), photos and documents (on-device OCR + Nano with the image) |
 | **Organise** | Turns notes into a context graph automatically | Nano proposes facts, people and typed relationships; code checks every one against the exact quote and the **Kept Life Ontology**; LadybugDB (Cypher) stores it |
 | **Distil** | Knows what's true now, what changed, why, and what was kept | Supersession (`valid_to` + `supersedes` links), decision traces (`because`, `led_to`, `fulfils`), daily brief |
 | **Express** | Answers and acts | Cited answers; generated screens (A2UI) with cards, charts, tables and **forms**; reminders and calendar events you confirm; everything audited and undoable |
@@ -149,6 +149,48 @@ Every message first goes to a **router** on the phone. Rules decide most message
   - **Details**: a big title; property rows for date, how it was captured, the people, places and things in it, and status; then your full text with the exact phrases Kept relied on highlighted. Voice notes have a play button.
   - **What Kept learned**: each extracted fact as a card with its type (Event, Decision, Commitment, Purchase…), the date, the people in it, an *On-device* or *Cloud · redacted* badge, and a quick action such as *Remind me*. Uncertain facts ask **Keep** or **Forget**. Tap a fact to highlight its words in the note.
 - Edit a note and Kept re-organises it. Notes can be moved to the trash.
+
+### Documents and photos: keeping them, and finding them again
+
+Receipts, clinic letters, prescriptions, tickets, bills and warranties are the things you need again at the worst moment. Kept keeps them, works out what each one is, and finds the right one when you ask.
+
+<p>
+  <img src="docs/screenshots/docs-kettle.png" width="200" alt="Show me the receipt for the kettle: the Argos receipt, with kettle highlighted">
+  <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with an Add to calendar button">
+  <img src="docs/screenshots/docs-calendar.png" width="200" alt="The blood test handed to the device agent: one tap to add it to the calendar">
+  <img src="docs/screenshots/docs-pdf.png" width="200" alt="The clinic letter's PDF pages on the note page">
+</p>
+
+**Keeping them**
+- **Ways in:** take a photo, pick one from the gallery, **Add a document** (a PDF or a scan), or **share** images and PDFs from any app, one or several at a time.
+- **Storage:** everything is copied into Kept's private storage on the phone. Nothing is uploaded, and *Delete everything* removes it.
+- **Reading:** every page is read on the phone. PDF pages are rendered with Android's PdfRenderer, then read with ML Kit text recognition, which is bundled and on-device.
+
+**Working out what it is** (on the phone, at capture)
+- **Rules first.** Weighted cue words decide the **type**: receipt, medical, prescription, ticket, invoice or bill, warranty, letter, ID, photo, or other.
+- **Then Gemini Nano**, which sees the recognised text *and* the image (the first page of a PDF), fills in the shop or clinic, the total, the printed date and a one-line title. It decides the type only when the rules are unsure.
+- **Appointments** a document mentions ("Blood test: Thursday 4 December 2026 at 9:15") are found by rules and resolved on the phone.
+- **The details are stored in their own table,** and a caption line is added to the note, so the item is findable by meaning and by keywords. People, places and organisations in it join the memory graph as with any note.
+
+**How the agent knows what to retrieve**
+
+A request like "show me the receipt for the kettle" or "find my medical checkup letter" is split into three parts. Rules do the splitting, so there's no model call:
+
+| Part | Example | Used for |
+|---|---|---|
+| **What** | *receipt* → receipts; *medical checkup letter* → medical letters and prescriptions; *photos*, *voice notes*, *documents* → those kinds | A filter: only items of that type are considered |
+| **About** | *kettle*, *Argos*, *Okafor* | Ranking: words found in the item's text, title or shop |
+| **When** | *last week*, *in October*, *yesterday*, *last 3 days* | A filter on the printed date (or the day it was kept) |
+
+Within the filter, items are ranked by the content words, by Kept's hybrid search (meaning, keywords and the memory graph) and by recency. If nothing of that type mentions the words, the type filter is relaxed, so a letter read as "other" is still found.
+
+**What you get back**
+- Result cards with a thumbnail, *why this one* ("Receipt · 22 Nov 2026 · mentions “kettle”"), the matching words highlighted, and **Open**.
+- If the document mentions a future appointment, a button such as **Add blood test to calendar · 4 Dec, 9:15 am**. It hands the details to the device agent, which shows its usual one-tap card.
+- **Answering questions:** "How much was the kettle?" is answered from the receipt by the memory agent.
+- **Routing:** find / show me / where's / I need / do I have plus a receipt, letter, scan, photo and similar always go to memory, never to a phone action.
+
+Video isn't supported yet. Gemini Nano on the phone takes a single image, so there's no on-device video understanding; a later version could keep a video with its audio transcript and the text from a few frames.
 
 ### Memory: the context graph
 
@@ -342,6 +384,7 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 | **Supersession**: gold chains found / false links (102 facts) | **3/3** / 0 | — |
 | **Decision traces**: kept promises found / wrong (4 on device) | **4/4** / 0 | — |
 | **B13 generated screens**: valid / relevant / data values in the writer's input | **100%** / **95%** / **0** | — |
+| **B16 documents**: types / appointments / top-1 retrieval / held-out top-1 (run 1) | **8/8** / **2/2** / **12/12** / 5/6 | — |
 | **B14 phone actions**: exact tool + args, full pipeline / held-out / Gemini Nano alone; non-device messages routed to the device agent | **54/54** / **18/18** / 49/54 (0 wrong tools); **0/28** | ≥ 90%, 0 wrong executions |
 | Latency p50: extraction / Ask / screen writer / graph path query | 7.7 s / 5.4 s / 2.0 s / ~30 ms | ≤ 10 s / ≤ 6 s |
 | Privacy: names found in the real Reflect payload / unredacted characters sent | 0 / 0 | 0 / 0 |
@@ -397,7 +440,8 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 110 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 123 JVM tests:
+   - document reading and typed retrieval;
    - device rules, the device validator and router rules;
    - validator (including the script check), ontology, relation rules, supersession, traces, brief;
    - GenUI gate, redaction, verifier, dates.
@@ -407,7 +451,7 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    |---|---|
    | `adb shell am start -n app.kept/.MainActivity --es ask "'Who is Priya?'"` | Opens the assistant and asks |
    | `adb shell am start -n app.kept/.MainActivity --es screen ledger` | Opens a screen (`ask`, `notes`, `memory`, `settings`, `ledger`, `actions`…) |
-   | `adb shell am start -n app.kept/.MainActivity --es spike b10` | Relationship benchmark (also `b13` for generated screens, `b14` for phone actions and routing, `graph-real` for graph checks) |
+   | `adb shell am start -n app.kept/.MainActivity --es spike b10` | Relationship benchmark (also `b13` for generated screens, `b14` for phone actions and routing, `b16` for documents, `graph-real` for graph checks) |
 
    Or use Home → ⋯ → *Model lab*.
 
@@ -421,9 +465,9 @@ app/src/main/java/app/kept/
   MainActivity.kt        navigation, bottom bar, launch shortcuts
   ai/                    Firebase AI Logic client, prompts, @Generable schemas, FunctionGemma (LiteRT-LM)
   pipeline/              durable job queue, foreground drainer, OCR and embedding workers
-  extract/               Validator (quotes, script check), RelationRules, Supersession, Traces, SummaryRepair
+  extract/               Validator (quotes, script check), RelationRules, Supersession, Traces, SummaryRepair, DocReader (document types)
   graph/                 Kept Life Ontology, LadybugDB schema and sync, path queries
-  retrieval/             hybrid ranker, context packet, AskEngine, answer verifier
+  retrieval/             hybrid ranker, context packet, AskEngine, answer verifier, DocFinder (typed document retrieval)
   genui/                 Gatherer (dataset), GenUiEngine (writer + gate + compile), daily Brief
   agent/                 Router, GeneralAgent; Kept-action agent (allowlist, dates, audit, undo)
   agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor, DeviceAgent

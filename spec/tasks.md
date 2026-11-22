@@ -332,6 +332,15 @@
   - [x] 51.7 Validator script check: a summary or reason in a writing system the note never uses falls back to the user's quote (`SummaryRepair` fixes stored facts at start-up)
   - [x] 51.8 Ledger metric counts identifying names only (people, places, organisations, health items) plus PII patterns
 
+- [x] 53. Documents and photos: keep, type, retrieve
+  - [x] 53.1 Capture: share images and PDFs (one or several), "Add a document" (PDF or scan), PDF pages rendered (PdfRenderer) and read with on-device OCR; private storage
+  - [x] 53.2 `NoteDoc` table (DB v3, auto-migration keeps data): type (receipt, medical, prescription, ticket, invoice, warranty, letter, ID, photo, other), title, printed date, merchant, total, appointment
+  - [x] 53.3 `DocReader`: weighted cue words decide the type when confident; Gemini Nano (`doc.v1`, text + image) fills the details and breaks ties; appointments found by rules and resolved on the phone
+  - [x] 53.4 `DocQuery` + `DocFinder`: what (type/kind) · about (content words) · when (date range) → filter, then rank (content words, hybrid ranker, recency), relaxing the type filter if nothing matches
+  - [x] 53.5 Result cards (thumbnail, why this one, highlighted words, Open, "Add … to calendar" → device agent T1); note page shows PDF pages and document details
+  - [x] 53.6 B16: 8 synthetic documents through the real pipeline, 18 requests (6 held out)
+  - [ ] 53.7 Video (keep + audio transcript + text from key frames)
+
 - [x] 52. Agents behind one assistant (`spec/agent-architecture.md`)
   - [x] 52.1 Router: rules first, Gemini Nano (`route.v1`) for the rest → device / Kept action / memory / general
   - [x] 52.2 Device agent: rules → FunctionGemma 270M on LiteRT-LM (optional, its 7 tools) → Nano structured output (`device.v1`) → cloud Gemini function calling on tap (redacted, ledger); validator resolves dates on the phone and asks instead of guessing; follow-up replies finish a request

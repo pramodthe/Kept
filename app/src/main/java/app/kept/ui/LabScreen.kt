@@ -49,6 +49,9 @@ fun SpikeLab(
     autoSpike: String?,
     autoOption: OnDeviceModelOption,
 ) {
+    // Benchmarks call Gemini Nano, which refuses work once the screen is off: keep this screen on while the lab is open.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     if (autoSpike?.startsWith("a2ui") == true) { A2uiDemo(day1.context, autoSpike.substringAfter(":", "Daniel")); return }
     val scope = rememberCoroutineScope()
     var option by remember { mutableStateOf(autoOption) }
@@ -136,6 +139,8 @@ private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, 
                 "b10" -> app.kept.spike.GraphBench(day1.context, day1.log).b10relations()
                 "b13" -> app.kept.spike.GenUiBench(day1.context, day1.log).b13()
                 "b14" -> app.kept.spike.DeviceBench(day1.context, day1.log).b14()
+                "b16" -> app.kept.spike.DocBench(day1.context, day1.log).b16()
+                "b16-fresh" -> app.kept.spike.DocBench(day1.context, day1.log).b16(fresh = true)
                 "graph-real" -> app.kept.spike.GraphSpike(day1.context, day1.log).real(app.kept.AppGraph.get(day1.context))
                 "graph" -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.kept.spike.GraphSpike(day1.context, day1.log).run() }
                 "b4" -> app.kept.spike.Day5Bench(day1.context, day1.log).b4()

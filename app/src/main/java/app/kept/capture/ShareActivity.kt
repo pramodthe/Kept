@@ -9,10 +9,24 @@ import app.kept.data.Note
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Receives ACTION_SEND text/plain from any app and keeps it as a "shared" note with its source app (R1.4). */
+/** Receives shared text (a "shared" note with its source app, R1.4), images (photo notes) and PDFs (document notes). */
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Images and PDFs (one or several): kept as photo / document notes, read and organised on the phone.
+        val streams: List<android.net.Uri> = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java).orEmpty()
+            else -> emptyList()
+        }
+        if (streams.isNotEmpty()) {
+            val g = AppGraph.get(this)
+            val items = streams.map { it to contentResolver.getType(it) }
+            g.scope.launch { items.forEach { (uri, mime) -> runCatching { g.notes.addFile(uri, mime, LocalDate.now()) } } }
+            val n = streams.size
+            Toast.makeText(this, if (n == 1) "Kept. Reading it on this phone." else "Kept $n items. Reading them on this phone.", Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
         val text = intent?.takeIf { it.action == Intent.ACTION_SEND }?.let {
             listOfNotNull(it.getStringExtra(Intent.EXTRA_SUBJECT), it.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
                 .joinToString("\n\n").trim()

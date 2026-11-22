@@ -178,6 +178,29 @@ class NoteRepository(private val g: AppGraph) {
         return id
     }
 
+    /** Document (PDF) note: copied into private storage, then every page is read on the phone and organised like a photo. */
+    suspend fun addDocument(source: android.net.Uri, noteDate: LocalDate): Long {
+        val dir = java.io.File(g.context.filesDir, "docs").apply { mkdirs() }
+        val file = java.io.File(dir, "doc-${System.currentTimeMillis()}.pdf")
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            g.context.contentResolver.openInputStream(source)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+        }
+        return addDocumentFile(file, noteDate)
+    }
+
+    suspend fun addDocumentFile(file: java.io.File, noteDate: LocalDate): Long {
+        val id = g.db.notes().insert(Note(createdAt = System.currentTimeMillis(), noteDate = noteDate.toString(),
+            kind = Note.Kind.DOCUMENT, text = "", mediaPath = file.absolutePath, status = Note.Status.PROCESSING))
+        g.db.jobs().insert(app.kept.data.Job(noteId = id, kind = app.kept.data.Job.Kind.OCR,
+            dedupeKey = "ocr:$id:${file.name}", updatedAt = System.currentTimeMillis()))
+        app.kept.pipeline.OcrWorker.kick(g.context)
+        return id
+    }
+
+    /** Anything shared or picked: a PDF becomes a document note, an image a photo note. */
+    suspend fun addFile(source: android.net.Uri, mime: String?, noteDate: LocalDate): Long =
+        if (mime == "application/pdf" || source.toString().lowercase().endsWith(".pdf")) addDocument(source, noteDate) else addPhoto(source, noteDate)
+
     suspend fun retry(id: Long) {
         g.db.jobs().retryFailed(id)
         g.db.notes().get(id)?.let { g.queue.enqueueExtract(it) }

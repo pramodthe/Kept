@@ -167,6 +167,15 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         // T0 (harmless, reversible, read-only) runs at once; T1 waits for a tap; T2 opens the app on a tap.
         if (u is app.kept.agent.device.Understanding.Ready && u.plan.tier == app.kept.agent.device.Tier.T0 && !u.plan.asReminder) runDevice(d, u.plan, false)
     }
+    /** "Add to calendar" on a found document: the device agent's calendar event, filled in from the document (one tap). */
+    fun addToCalendar(d: app.kept.retrieval.FoundDoc) {
+        val at = d.appointmentAt ?: return
+        val title = listOfNotNull(d.appointmentWhat, d.merchant?.let { "at $it" }).joinToString(" ").ifBlank { d.title }
+        val turn = Turn("Add “$title” to my calendar"); turn.busy = false; turns += turn
+        val dt = DeviceTurn(turn.question); turn.device = dt
+        showDevice(dt, app.kept.agent.device.DeviceValidator.validate(app.kept.agent.device.DeviceCall(app.kept.agent.device.DeviceTool.CREATE_EVENT,
+            mapOf("title" to title, "datetime" to at.toString()), app.kept.agent.device.Engine.RULES)))
+    }
     fun history(before: Turn) = turns.takeWhile { it !== before }.takeLast(2).mapNotNull { tr ->
         ((tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text)?.let { tr.question to it }
     }
@@ -227,7 +236,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     sendVoice = { text -> ask(text) }
     LaunchedEffect(voiceError) { voiceError?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show(); voiceError = null } }
     LaunchedEffect(initial) { if (!initial.isNullOrBlank() && turns.lastOrNull()?.question != initial) ask(initial) }
-    LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size) }
+    // Each turn is several list items (day header, question, answer): scroll to the last item, not to the turn's number.
+    LaunchedEffect(turns.size) { if (turns.isNotEmpty()) { kotlinx.coroutines.delay(50); list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) } }
 
     Box(Modifier.fillMaxSize().background(t.canvas)) {
     // A soft pastel glow behind the conversation (Gemini / Nova).
@@ -279,7 +289,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                         }
                     }
                     KeptSide(graph, turn, onCite = { c -> trace = turn to c }, onOpenNote = onOpenNote, onOpenActions = onOpenActions,
-                        onAsk = { ask(it) }, notif = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) })
+                        onAsk = { ask(it) }, notif = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        onCalendar = { d -> addToCalendar(d) })
                 }
             }
         }
@@ -373,7 +384,7 @@ private fun Mine(turn: Turn) {
 /** Kept's side of a turn: what it's doing, the screen it designed, its cited reply, and what it looked at. */
 @Composable
 private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit,
-                     onAsk: (String) -> Unit, notif: () -> Unit) {
+                     onAsk: (String) -> Unit, notif: () -> Unit, onCalendar: (app.kept.retrieval.FoundDoc) -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -402,6 +413,9 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
         }
 
         turn.outcome?.takeUnless { it is AskOutcome.NotFound && turn.screen != null }?.let { o -> Reply(o, onCite) }
+        (turn.outcome as? AskOutcome.Documents)?.docs?.forEach { d ->
+            DocResultCard(d, onOpen = { onOpenNote(d.noteId) }, onAddToCalendar = { onCalendar(d) })
+        }
         if (turn.busy) Dots()
         turn.done?.let { d ->
             Text(d, style = MaterialTheme.typography.bodyLarge, color = t.ok,
@@ -443,6 +457,11 @@ private fun Reply(o: AskOutcome, onCite: (Citation) -> Unit) {
         is AskOutcome.Blocked -> "I stopped this to protect your privacy: ${o.reasons.joinToString("; ")}." to true
         is AskOutcome.Failed -> "I couldn't answer just now (${o.message}). The notes I found are below." to true
         is AskOutcome.Found -> "Here's what I found on this phone, best match first." to false
+        is AskOutcome.Documents -> {
+            val about = o.query.about.takeIf { it.isNotEmpty() }?.joinToString(" ") { "“$it”" }?.let { " that mentions $it" } ?: ""
+            if (o.docs.isEmpty()) "I couldn't find a ${o.query.label}$about on this phone." to false
+            else (if (o.docs.size == 1) "Here's the ${o.query.label}$about." else "Here's what I found, best match first.") to false
+        }
     }
     val link = TextLinkStyles(SpanStyle(color = t.link, fontWeight = FontWeight.SemiBold))
     val annotated = buildAnnotatedString {

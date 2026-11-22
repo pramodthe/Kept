@@ -28,10 +28,45 @@ data class Note(
     val status: String = Status.CAPTURED,
     @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
 ) {
-    object Kind { const val TEXT = "text"; const val VOICE = "voice"; const val PHOTO = "photo"; const val SHARED = "shared" }
+    object Kind { const val TEXT = "text"; const val VOICE = "voice"; const val PHOTO = "photo"; const val SHARED = "shared"; const val DOCUMENT = "document" }
     object Status {
         const val CAPTURED = "captured"; const val QUEUED = "queued"; const val PROCESSING = "processing"
         const val PROCESSED = "processed"; const val FAILED = "failed"; const val PENDING_MODEL = "pending_model"
+    }
+}
+
+/**
+ * What a photo or document *is* (receipt, medical letter, ticket…) and its key details, read on the phone at capture.
+ * Retrieval filters on [type] and dates before ranking, so "the receipt for the kettle" only looks at receipts.
+ */
+@Entity(
+    tableName = "NoteDoc",
+    foreignKeys = [ForeignKey(entity = Note::class, parentColumns = ["id"], childColumns = ["note_id"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("type"), Index("doc_date")],
+)
+data class NoteDoc(
+    @PrimaryKey @ColumnInfo(name = "note_id") val noteId: Long,
+    /** One of [Type]. */
+    val type: String,
+    val title: String,
+    /** The date printed on it (YYYY-MM-DD), if any. */
+    @ColumnInfo(name = "doc_date") val docDate: String? = null,
+    val merchant: String? = null,
+    val total: String? = null,
+    /** An appointment it mentions (ISO date-time), resolved on the phone — offered as "Add to calendar". */
+    @ColumnInfo(name = "appointment_at") val appointmentAt: String? = null,
+    @ColumnInfo(name = "appointment_what") val appointmentWhat: String? = null,
+    val pages: Int = 1,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+) {
+    object Type {
+        const val RECEIPT = "receipt"; const val MEDICAL = "medical"; const val PRESCRIPTION = "prescription"; const val TICKET = "ticket"
+        const val INVOICE = "invoice"; const val WARRANTY = "warranty"; const val LETTER = "letter"; const val ID = "id"; const val PHOTO = "photo"; const val OTHER = "other"
+        val ALL = listOf(RECEIPT, MEDICAL, PRESCRIPTION, TICKET, INVOICE, WARRANTY, LETTER, ID, PHOTO, OTHER)
+        fun label(t: String) = when (t) {
+            RECEIPT -> "Receipt"; MEDICAL -> "Medical"; PRESCRIPTION -> "Prescription"; TICKET -> "Ticket"; INVOICE -> "Invoice / bill"
+            WARRANTY -> "Warranty"; LETTER -> "Letter"; ID -> "ID document"; PHOTO -> "Photo"; else -> "Document"
+        }
     }
 }
 

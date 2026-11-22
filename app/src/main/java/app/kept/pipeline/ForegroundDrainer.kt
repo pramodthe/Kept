@@ -114,20 +114,40 @@ class ForegroundDrainer(
     }
 
     /**
-     * Photos (R13.3): Nano sees the OCR text *and* the image, returns merchant/date/total/caption; a caption line
-     * is appended to the note so the photo is findable by meaning and by keywords. Returns non-null if requeued.
+     * Photos and documents (R13.3): what it *is* and its key details, read on the phone. Rules on the recognised text
+     * guess the type (receipt, medical, ticket…); Gemini Nano sees the text *and* the image (first page of a PDF) and
+     * fills in the merchant, total, date, any appointment and a caption. The result is stored as a NoteDoc (typed
+     * retrieval filters on it) and a caption line is appended so the item is findable by meaning and by keywords.
+     * Returns non-null when the note text changed (a new extract job was queued).
      */
     private suspend fun structurePhoto(note: Note, job: Job): Unit? {
-        if (note.kind != Note.Kind.PHOTO || note.mediaPath == null || note.text.contains(PHOTO_MARK)) return null
-        val bmp = OcrWorker.loadBitmap(java.io.File(note.mediaPath), maxSide = 1024)
-        val r = ai.receipt(note.text, bmp).value
+        val isDoc = note.kind == Note.Kind.DOCUMENT
+        if ((note.kind != Note.Kind.PHOTO && !isDoc) || note.mediaPath == null) return null
+        if (note.text.contains(PHOTO_MARK) || note.text.contains(DOC_MARK)) return null
+        val file = java.io.File(note.mediaPath)
+        val pages = if (isDoc) runCatching { app.kept.capture.PdfPages.count(file) }.getOrDefault(1) else 1
+        val bmp = if (isDoc) app.kept.capture.PdfPages.render(file, 0, 1024) else OcrWorker.loadBitmap(file, maxSide = 1024)
+        val guess = app.kept.extract.DocReader.guess(note.text)
+        // Nano can refuse a harmless document (ErrorCode 11): the rules still give a type, a date and any appointment.
+        val r = try { ai.docFields(note.text, bmp).value } catch (e: app.kept.ai.AiException) {
+            if (e.failure == AiFailure.POLICY || e.failure == AiFailure.OTHER) null else throw e
+        }
+        fun ok(v: String?) = v?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
+        val type = app.kept.extract.DocReader.decide(guess, r?.type, ok(r?.caption))
+        val docDate = ok(r?.date)?.takeIf { runCatching { java.time.LocalDate.parse(it) }.isSuccess } ?: app.kept.extract.DocReader.printedDate(note.text)
+        val base = docDate?.let { java.time.LocalDate.parse(it) } ?: java.time.LocalDate.parse(note.noteDate)
+        val appt = app.kept.extract.DocReader.appointment(note.text, base) ?: ok(r?.appointment)?.let { app.kept.extract.DocReader.appointment(it, base) }
+        val title = app.kept.extract.DocReader.title(type, ok(r?.caption), ok(r?.merchant), note.text)
+        db.docs().upsert(app.kept.data.NoteDoc(note.id, type, title, docDate, ok(r?.merchant), ok(r?.total),
+            appt?.at?.toString(), appt?.what, pages, System.currentTimeMillis()))
         val line = buildString {
-            append(PHOTO_MARK).append(r.caption.ifBlank { "Photo" }.trim().trimEnd('.'))
-            listOfNotNull(r.merchant, r.total, r.date).filter { it.isNotBlank() && it != "null" }.takeIf { it.isNotEmpty() }
+            append(if (isDoc) DOC_MARK else PHOTO_MARK).append(title.trimEnd('.'))
+            listOfNotNull(ok(r?.merchant)?.takeIf { !title.contains(it, true) }, ok(r?.total), docDate).takeIf { it.isNotEmpty() }
                 ?.let { append(" — ").append(it.joinToString(", ")) }
             append('.')
         }
-        receiptLog(note.id, r)
+        Log.i(TAG, "note ${note.id} ${note.kind}: type=$type (rules ${guess.type}/${guess.score}${if (guess.confident) "!" else ""}, nano ${r?.type}) " +
+            "date=$docDate appt=${appt?.at} title=\"$title\"")
         queue.done(job)
         photoNoteChanged(note.id, note.text.trimEnd() + "\n\n" + line)
         return Unit
@@ -150,7 +170,17 @@ class ForegroundDrainer(
                     return
                 }
                 val backoff = (2_000L shl (job.attempts - 1).coerceIn(0, 5)).coerceAtMost(60_000)
-                if (failure == AiFailure.POLICY && job.attempts >= MAX_ATTEMPTS) return fail(job, note, msg)
+                if (failure == AiFailure.POLICY && job.attempts >= MAX_ATTEMPTS) {
+                    // A photo or document Nano won't extract facts from (it can refuse medical wording) is still kept, typed and
+                    // findable: mark it organised, not failed — retrying a policy refusal doesn't change it.
+                    if (note.kind in setOf(Note.Kind.PHOTO, Note.Kind.DOCUMENT) && db.docs().get(note.id) != null) {
+                        queue.fail(job, msg); db.notes().setStatus(note.id, Note.Status.PROCESSED)
+                        queue.enqueueEmbed(note.id, note.text, embedModelId())
+                        Log.w(TAG, "note ${note.id}: Nano declined fact extraction; the document stays typed and findable")
+                        return
+                    }
+                    return fail(job, note, msg)
+                }
                 queue.retryAt(job, now + backoff, msg); db.notes().setStatus(note.id, Note.Status.QUEUED)
             }
             AiFailure.QUOTA -> {
@@ -178,6 +208,7 @@ class ForegroundDrainer(
     companion object {
         const val TAG = "KeptPipeline"
         const val PHOTO_MARK = "📷 "
+        const val DOC_MARK = "📄 "
         const val MAX_ATTEMPTS = 3
         const val QUOTA_PAUSE_MS = 15 * 60_000L
         const val BUSY_AS_QUOTA = 3

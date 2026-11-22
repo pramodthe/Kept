@@ -147,6 +147,18 @@ object Prompts {
         {{ocr}}
     """, "ocr" to ocrText.take(3_000))
 
+    const val DOC_VERSION = "doc.v1"
+
+    /** Documents and photos (receipts, clinic letters, tickets…): Nano sees the text and the image (first page for PDFs). */
+    fun doc(ocrText: String): String = fill("""
+        This is a photo or document the user saved in their private notes app: for example a receipt, a letter from a clinic,
+        a prescription, a ticket, a bill or a warranty. Use the image and the text read from it to fill the fields.
+        Copy names, amounts, dates and times exactly as printed. If a field is not there, use null. Never invent values.
+
+        Text read from it:
+        {{ocr}}
+    """, "ocr" to ocrText.take(3_000))
+
     /** Trims the template's indentation first, then inserts user content verbatim (multi-line safe). */
     const val ROUTE_VERSION = "route.v1"
 

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -67,6 +69,62 @@ import app.kept.agent.device.Tier
 import app.kept.agent.device.Understanding
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** A stored item found for a request: thumbnail, what it is and why it was chosen, the matching words, and actions. */
+@Composable
+fun DocResultCard(d: app.kept.retrieval.FoundDoc, onOpen: () -> Unit, onAddToCalendar: () -> Unit) {
+    val t = LocalTokens.current
+    Row(verticalAlignment = Alignment.Top) {
+        Spacer(Modifier.width(38.dp))
+        Column(Modifier.widthIn(max = 330.dp).softCard(t).clickable(onClick = onOpen).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                DocThumb(d)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(d.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                    Text(d.why, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 2)
+                    listOfNotNull(d.merchant, d.total).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+            if (d.snippet.isNotBlank()) Text(highlightWords(d.snippet, d.matched, t.highlight), style = MaterialTheme.typography.bodySmall, color = t.text, maxLines = 3,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.fill).padding(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Open", primary = true, onClick = onOpen)
+                d.appointmentAt?.takeIf { it.isAfter(java.time.LocalDateTime.now()) }?.let { at ->
+                    Pill("Add ${d.appointmentWhat?.lowercase() ?: "it"} to calendar · ${at.format(DateTimeFormatter.ofPattern("d MMM", Locale.UK))}, ${at.format(TIME).lowercase()}", onClick = onAddToCalendar)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocThumb(d: app.kept.retrieval.FoundDoc) {
+    val t = LocalTokens.current
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, d.mediaPath) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            d.mediaPath?.let { p -> runCatching {
+                if (d.kind == app.kept.data.Note.Kind.DOCUMENT) app.kept.capture.PdfPages.render(java.io.File(p), 0, 320)
+                else app.kept.pipeline.OcrWorker.loadBitmap(java.io.File(p), 320)
+            }.getOrNull() }
+        }
+    }
+    Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(t.fill), contentAlignment = Alignment.Center) {
+        val b = bmp
+        if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(64.dp))
+        else Icon(if (d.kind == app.kept.data.Note.Kind.VOICE) Icons.Outlined.MusicNote else Icons.Outlined.Description, null, tint = t.muted)
+    }
+}
+
+private fun highlightWords(text: String, words: List<String>, mark: Color) = androidx.compose.ui.text.buildAnnotatedString {
+    append(text)
+    words.forEach { w ->
+        val s = w.removeSuffix("'s").let { if (it.length > 4 && it.endsWith("s")) it.dropLast(1) else it }
+        Regex("(?i)\\b${Regex.escape(s)}\\w*").findAll(text).forEach { m ->
+            addStyle(androidx.compose.ui.text.SpanStyle(background = mark, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), m.range.first, m.range.last + 1)
+        }
+    }
+}
 
 /** A device turn in the conversation: what was understood, and what happened. */
 class DeviceTurn(val request: String) {

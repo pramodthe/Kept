@@ -160,7 +160,8 @@ fun IconDisc(icon: ImageVector, tint: Color, size: Dp = 44.dp) {
 }
 
 fun noteTitle(text: String): Pair<String, String> {
-    val t = text.trim()
+    // A multi-page document's text starts with "Page 1": that is not a title.
+    val t = text.trim().replace(Regex("^Page \\d+\\s*\\n"), "")
     val end = Regex("[.!?\\n]").find(t)?.range?.first?.takeIf { it in 12..90 } ?: minOf(t.length, 60)
     val title = t.take(end).trim().trimEnd(',', ';', ':')
     return title to t.drop(end).trimStart('.', '!', '?', ' ', '\n')

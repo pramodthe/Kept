@@ -34,7 +34,8 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             val note = g.db.notes().get(job.noteId)
             if (note?.mediaPath == null) { g.queue.done(job); continue }
             try {
-                val text = recognize(applicationContext, File(note.mediaPath)).trim()
+                val file = File(note.mediaPath)
+                val text = (if (note.kind == Note.Kind.DOCUMENT) recognizePdf(applicationContext, file) else recognize(applicationContext, file)).trim()
                 g.notes.updateText(note.id, text.ifBlank { "(photo with no readable text)" })
                 g.queue.done(job)
                 Log.i(TAG, "note ${note.id}: OCR ${text.length} chars")
@@ -63,10 +64,23 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 ?: error("cannot decode ${file.name}")
         }
 
-        suspend fun recognize(context: Context, file: File): String {
+        /** A PDF, page by page (at most [maxPages]): rendered on the phone, then read with the same on-device OCR. */
+        suspend fun recognizePdf(context: Context, file: File, maxPages: Int = 12): String {
+            val n = app.kept.capture.PdfPages.count(file).coerceAtMost(maxPages)
+            val pages = mutableListOf<String>()
+            for (i in 0 until n) {
+                val t = recognize(context, app.kept.capture.PdfPages.render(file, i)).trim()
+                pages += if (n > 1) "Page ${i + 1}\n$t" else t
+            }
+            return pages.joinToString("\n\n")
+        }
+
+        suspend fun recognize(context: Context, file: File): String = recognize(context, loadBitmap(file))
+
+        suspend fun recognize(context: Context, bitmap: Bitmap): String {
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
-                val image = InputImage.fromBitmap(loadBitmap(file), 0)
+                val image = InputImage.fromBitmap(bitmap, 0)
                 return suspendCancellableCoroutine { cont ->
                     recognizer.process(image)
                         .addOnSuccessListener { cont.resume(it.text) }

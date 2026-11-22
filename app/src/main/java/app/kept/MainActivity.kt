@@ -184,6 +184,19 @@ class MainActivity : ComponentActivity() {
                 src.copyTo(dst); graph.notes.addPhotoFile(dst, LocalDate.of(2026, 10, 30))
             }
         }
+        // Debug/demo: --es document <path under the app's external files dir> (a PDF or an image), kept today.
+        intent.getStringExtra("document")?.let { path ->
+            val src = java.io.File(getExternalFilesDir(null), path)
+            if (src.exists()) graph.scope.launch {
+                if (src.name.endsWith(".pdf", true)) {
+                    val dst = java.io.File(java.io.File(filesDir, "docs").apply { mkdirs() }, "doc-${System.currentTimeMillis()}.pdf")
+                    src.copyTo(dst); graph.notes.addDocumentFile(dst, LocalDate.now())
+                } else {
+                    val dst = java.io.File(java.io.File(filesDir, "photos").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.${src.extension}")
+                    src.copyTo(dst); graph.notes.addPhotoFile(dst, LocalDate.now())
+                }
+            }
+        }
         if (note == null && !seed) return
         graph.scope.launch {
             if (seed) DemoMemoryLoader.load(applicationContext, graph)
