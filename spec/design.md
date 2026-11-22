@@ -444,6 +444,8 @@ SOURCES    [4] "Priya and I are going to take it together — £575 each"       
 
 Budget split (of the policy context budget): entity cards ≤ 20%, current facts + changes + chains ≤ 50%, numbered quotes ≥ 30%. Current facts come before superseded ones; at most 2 raw chunks per note; "Who is X?" puts X's entity card and introduction first. The whole packet is redacted (§8) and leak-checked before the `PREFER_ON_DEVICE` answer call; citations still refer to the numbered quotes, so the verifier (§7.6) is unchanged. The prompt (answer.v3) tells the model to prefer NOW over CHANGED and to explain changes.
 
+**Implemented (task 42):** relationship edges become numbered sources whose text is a plain sentence plus the exact quote that states the edge (`[1] (2026-10-15, relationship) Rosa is Daniel's sister — "His sister is called Rosa."`), so the citation check and verifier need no change. Connection questions are answered deterministically from the cited path, with no model call: on device, "How is Tom connected to Rosa?" → "Tom is connected to Rosa in 4 steps: you and Tom are colleagues [1]; you and Priya are friends [3]; Daniel and Priya are friends [4]; Rosa is Daniel's sister [2]." The user's own node is excluded from redaction (it identifies no one), so the model reads "You" as the user.
+
 ### 7.5 Vector index
 
 All vectors (256-dim, L2-normalized) are loaded into one contiguous `FloatArray` at start-up; search is a dot-product loop (exact, 100% recall). At ≤ 10k items this is estimated at single-digit milliseconds on the reference device (benchmarked in B8). An HNSW store (ObjectBox) can be swapped behind `VectorIndex` if ever needed.

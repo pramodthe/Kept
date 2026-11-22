@@ -55,7 +55,7 @@ object Prompts {
         Question: {{question}}
     """, "question" to question)
 
-    const val ANSWER_VERSION = "answer.v2"
+    const val ANSWER_VERSION = "answer.v3"
     const val NOT_FOUND = "NOT_FOUND"
 
     /**
@@ -69,6 +69,9 @@ object Prompts {
         - Cite every claim with its source number in square brackets, like [1] or [2][3].
         - Tokens such as [PERSON_n], [PLACE_n] or [PHONE_n] (n is a number) stand for real names and details hidden for privacy.
           Treat them as the real value, use them in your answer, and copy them exactly as written.
+        - Sources marked "relationship" come from the user's relationship map and quote the note that states them.
+          "You" in a source means the user. If a CONNECTION line is given, explain that chain step by step,
+          citing the source number written after each step (like [2]).
         - Answer in 1 to 4 short sentences, addressed to the user as "you".
         - If the sources do not answer the question, reply exactly: $NOT_FOUND
 

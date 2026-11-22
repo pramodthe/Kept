@@ -32,7 +32,10 @@ sealed interface AskOutcome {
  * Ask pipeline (design.md §10.2): parse on-device → hybrid rank → numbered context → redact + leak-check →
  * answer PREFER_ON_DEVICE → rehydrate on-device → verify citations.
  */
-class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker, private val contextChars: () -> Int = { 5_000 }) {
+class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker, private val contextChars: () -> Int = { 5_000 },
+                private val graph: app.kept.graph.ContextGraph? = null) {
+    /** The on-device parse of the last question (intent + entities + time range) — reused as the A2UI surface plan. */
+    @Volatile var lastQuery: Query? = null
 
     suspend fun parse(question: String, today: LocalDate): Query {
         val p = try { ai.parse(today.toString(), question).value } catch (e: AiException) {
@@ -59,16 +62,27 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val t = LinkedHashMap<String, Long>()
         var t0 = System.currentTimeMillis()
         val q = parse(question, today); t["parse"] = System.currentTimeMillis() - t0
+        lastQuery = q
         t0 = System.currentTimeMillis()
         val results = ranker.rank(q, k = 12, today = today); t["retrieve"] = System.currentTimeMillis() - t0
-        val citations = assemble(results, budgetChars = contextChars(), peopleFirst = q.isPeople)
-        if (citations.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
+        // Context packet (§7.4): typed relationships (≤ 20% of the budget) as numbered sources, then the notes.
+        t0 = System.currentTimeMillis()
+        val packet = graph?.let { runCatching { ContextPacket(db, it).build(q, contextChars() / 5) }.onFailure { e -> Log.w(TAG, "context packet failed", e) }.getOrNull() }
+        t["graph"] = System.currentTimeMillis() - t0
+        val graphCites = packet?.citations.orEmpty()
+        val noteCites = assemble(results, budgetChars = contextChars() - graphCites.sumOf { it.line.length }, peopleFirst = q.isPeople, startAt = graphCites.size + 1)
+        if (noteCites.isEmpty() && graphCites.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
+        val citations = graphCites + noteCites
         if (FIND.containsMatchIn(question)) {
             // One result per note, best first: the user wants the note itself (e.g. the receipt photo).
-            return AskOutcome.Found(citations.distinctBy { it.result.noteId }.take(5), t)
+            return AskOutcome.Found(noteCites.distinctBy { it.result.noteId }.take(5), t)
         }
 
-        val sources = citations.joinToString("\n") { it.line }
+        // A connection is a graph fact: answer it from the cited path directly — exact, instant, no model call.
+        packet?.pathAnswer?.let { a ->
+            return AskOutcome.Answer(a, Source.ON_DEVICE, citations, packet.pathCites.toSet(), t, 0)
+        }
+        val sources = packet?.header.orEmpty() + citations.joinToString("\n") { it.line }
         val scope = Redactor.scopeFrom(db.retrieval().aliases())
         val prompt = Prompts.answer(today.toString(), question, sources)
         val ledgerAt = System.currentTimeMillis()
@@ -98,6 +112,8 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         if (raw.isEmpty() || raw.contains(Prompts.NOT_FOUND) || SOFT_REFUSAL.containsMatchIn(raw.lowercase())) return AskOutcome.NotFound(citations, t)
         // Normalise "[1, 7]" / "[1,7]" → "[1][7]" so every citation is parsed and tappable.
         val text = Rehydrator.apply(raw, sealed.map)
+            // Small models sometimes cite the CONNECTION line itself; it is built from the step sources, so cite those.
+            .replace(Regex("\\[CONNECTION]", RegexOption.IGNORE_CASE), packet?.pathCites.orEmpty().joinToString("") { "[$it]" })
             .replace(Regex("\\[(\\d{1,2}(?:\\s*,\\s*\\d{1,2})+)]")) { m -> m.groupValues[1].split(',').joinToString("") { "[${it.trim()}]" } }
         val valid = citations.map { it.n }.toSet()
         val cited = CITE.findAll(text).map { it.groupValues[1].toInt() }.filter { it in valid }.toSet()
@@ -109,7 +125,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
     }
 
     /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */
-    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false): List<Citation> {
+    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false, startAt: Int = 1): List<Citation> {
         val chunksPerNote = HashMap<Long, Int>()
         val seenQuotes = HashSet<String>()
         // Facts outrank raw chunks; within each group keep the ranker's order. For "Who is X?" the ranker's
@@ -131,7 +147,8 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             }
             if (used + line.length > budgetChars) break
             used += line.length
-            out += Citation(out.size + 1, r, "[${out.size + 1}] $line")
+            val n = startAt + out.size
+            out += Citation(n, r, "[$n] $line")
         }
         return out
     }

@@ -354,6 +354,17 @@ interface RetrievalDao {
     )
     suspend fun factsInRange(start: String, end: String): List<FactSource>
 
+    @Query(
+        """
+        SELECT f.id, f.type, f.summary, f.fact_date, f.confidence, f.inference_source,
+               e.note_id, e.quote, e.start, e.`end`, n.note_date
+        FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+        WHERE f.state = 'accepted' AND n.trashed_at IS NULL AND f.type = :type
+        GROUP BY f.id ORDER BY COALESCE(f.fact_date, n.note_date) DESC LIMIT :limit
+        """
+    )
+    suspend fun factsOfType(type: String, limit: Int): List<FactSource>
+
     @Query("SELECT note_id FROM Evidence WHERE fact_id = :factId LIMIT 1") suspend fun noteIdForFact(factId: Long): Long?
 
     @Query("SELECT COUNT(*) FROM Embedding WHERE model_id = :modelId") suspend fun embeddingCount(modelId: String): Int

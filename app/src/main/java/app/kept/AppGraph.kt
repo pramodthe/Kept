@@ -51,7 +51,7 @@ class AppGraph private constructor(val context: Context) {
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
     val ranker = HybridRanker(db, embedder, vectorIndex, contextGraph = contextGraph)
-    val ask = AskEngine(db, ai, ranker) { policy.current.askContextChars }
+    val ask = AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, graph = contextGraph)
     val cloud = app.kept.privacy.CloudFeatures(db, ai)
     val reminders = app.kept.agent.ReminderScheduler(context)
     val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->

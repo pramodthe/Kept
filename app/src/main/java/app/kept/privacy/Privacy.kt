@@ -95,7 +95,8 @@ object Redactor {
 
     /** Builds scope entities from the alias table, adding relationship labels from attributes. */
     fun scopeFrom(rows: List<app.kept.data.AliasRow>): List<ScopeEntity> =
-        rows.groupBy { it.entityId }.map { (id, rs) ->
+        // The user's own node ("You" / "me") identifies no one and must stay readable as "the user".
+        rows.filterNot { it.attributesJson.contains("\"self\":true") }.groupBy { it.entityId }.map { (id, rs) ->
             val r = rs.first()
             val rel = Regex("\"relationship\"\\s*:\\s*\"([^\"]+)\"").find(r.attributesJson)?.groupValues?.get(1)
             ScopeEntity(id, r.type, r.canonicalName,

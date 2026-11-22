@@ -1,5 +1,7 @@
 package app.kept.ui
 
+import androidx.compose.foundation.verticalScroll
+
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -156,7 +158,8 @@ private fun A2uiDemo(context: android.content.Context, name: String) {
         Log.i("Kept", "a2ui: compiled ${messages.size} messages for $name in ${"%.1f".format((System.nanoTime() - t0) / 1e6)} ms")
         messages.forEach { Log.i("KeptA2ui", it.take(900)) }
     }
-    Column(Modifier.systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.systemBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("A2UI · generated from the context graph", style = MaterialTheme.typography.labelMedium)
         app.kept.ui.a2ui.KeptSurfaceHost(messages, onEvent = { e ->
             event = "${e.type} ${e.context}"; Log.i("Kept", "a2ui event: ${e.type} from ${e.componentId} context=${e.context}")

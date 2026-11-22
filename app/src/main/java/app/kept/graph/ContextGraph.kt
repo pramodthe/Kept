@@ -10,7 +10,7 @@ import java.time.LocalDate
 data class PathStep(val kind: String, val label: String, val via: String?)
 
 data class Relation(val otherId: Long, val other: String, val predicate: String, val qualifier: String?, val outgoing: Boolean,
-                    val validFrom: LocalDate?, val validTo: LocalDate?, val quote: String?)
+                    val validFrom: LocalDate?, val validTo: LocalDate?, val quote: String?, val noteId: Long? = null)
 
 /**
  * The context graph (requirements R25/R26, design.md §4.4). Callers depend on this interface; the implementation
@@ -132,12 +132,12 @@ class LadybugContextGraph(private val g: GraphDb, private val db: KeptDatabase, 
 
     override suspend fun relations(entityId: Long): List<Relation> =
         g.rows(
-            "MATCH (a:$E)-[r:$R]->(b) WHERE a.id = \$id RETURN b.id, b.name, label(r), r.qualifier, true, r.valid_from, r.valid_to, r.quote " +
-                "UNION ALL MATCH (a:$E)<-[r:$R]-(b) WHERE a.id = \$id RETURN b.id, b.name, label(r), r.qualifier, false, r.valid_from, r.valid_to, r.quote",
+            "MATCH (a:$E)-[r:$R]->(b) WHERE a.id = \$id RETURN b.id, b.name, label(r), r.qualifier, true, r.valid_from, r.valid_to, r.quote, r.note_id " +
+                "UNION ALL MATCH (a:$E)<-[r:$R]-(b) WHERE a.id = \$id RETURN b.id, b.name, label(r), r.qualifier, false, r.valid_from, r.valid_to, r.quote, r.note_id",
             mapOf("id" to entityId),
         ).map { r ->
             Relation((r[0] as Number).toLong(), r[1] as String, (r[2] as String).lowercase(), (r[3] as? String)?.ifBlank { null }, r[4] as Boolean,
-                r[5] as? LocalDate, r[6] as? LocalDate, r[7] as? String)
+                r[5] as? LocalDate, r[6] as? LocalDate, r[7] as? String, (r[8] as? Number)?.toLong())
         }.sortedBy { it.validFrom }   // one edge per supporting note (provenance); show each relationship once, earliest first
             .distinctBy { listOf(it.otherId, it.predicate, it.qualifier, it.outgoing) }
 

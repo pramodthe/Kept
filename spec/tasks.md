@@ -263,8 +263,8 @@
   - _Requirements: 25.5, 25.6 · Bench: B10.3_
 
 - [ ] 42. Graph-grounded context
-  - [ ] 42.1 Context packet builder (WHO / NOW / CHANGED / WHY / SOURCES) with budget split; answer.v3 prompt
-  - [ ] 42.2 "Why" questions follow decision chains; "How is X connected to Y" uses `pathBetween`
+  - [~] 42.1 Context packet (`retrieval/ContextPacket.kt`) + answer.v3 — done: WHO (typed relationships of named entities as numbered sources quoting the note that states them, ≤ 20% of budget) and CONNECTION; the user's own node stays readable as "You" (not redacted). Not yet: NOW / CHANGED / WHY (need tasks 40, 41)
+  - [~] 42.2 Done: "How is X connected to Y" is answered directly from the cited typed path (no model call; each step cites its quote). Not yet: "why" questions over decision chains (task 41)
   - [ ] 42.3 Agent target resolution via the graph; created actions linked to person + source fact
   - [ ] 42.4 Reflect outline from the redacted subgraph (relations, changes, chains by week)
   - _Requirements: 26.1–26.6_
@@ -306,9 +306,9 @@
 
 - [ ] 49. Generative UI via A2UI (R30)
   - [x] 49.1 Add `androidx.a2ui.compose` 1.0.0-alpha02; Kept catalog (Column, Text, Card, Button, PersonCard, PathView) in `ui/a2ui/KeptA2ui.kt`; `SurfaceCompiler.person()` binds a PersonCard from the graph (v0.9 createSurface/updateComponents/updateDataModel, ~86 ms); rendered on device and the button event round-trips (`--es spike a2ui[:Name]`)
-  - [ ] 49.2 Kept component catalog (PersonCard, PromiseList, FactList, PathView, MoneySummary, LifeAreaCard, ActionPreview, Timeline, AnswerText)
-  - [ ] 49.3 `ui.v1` surface-plan schema (on-device) + `SurfaceCompiler` (catalog check, named Cypher queries, data binding, citations, fallback)
-  - [ ] 49.4 Ask renders surfaces; home life-area cards; daily brief + prep brief as surfaces; surface events → agent validator
+  - [~] 49.2 Kept component catalog — done: PersonCard, PathView, PromiseList, Timeline, MoneySummary (+ Column, Text, Card, Button). Not yet: LifeAreaCard, ActionPreview (agent previews still use the native ActionCard), AnswerText (cited answer stays the native OutcomeCard)
+  - [x] 49.3 Surface plan + `SurfaceCompiler`. Deviation from design: no separate `ui.v1` Nano call — `SurfacePlanner` reuses the on-device parse.v1 result (intent + entities + time range) that Ask already makes, because Nano's burst rate limit (~10 calls) makes a third call per question costly. Values are bound from graph/Room queries; money excludes income and dedupes the same purchase recorded twice
+  - [~] 49.4 Done: Ask renders cards above the cited answer (person, path, promises, money, timeline; "Prepare me for X" = person + open promises); events: prepare → prep question, remind → agent preview (T1, confirm first), open_note → note. Not yet: home life-area cards, daily brief; the text answer to a path question is not yet grounded in the path (needs the context packet, task 42)
   - [ ] 49.5 B13.1–B13.2 harness (20 structured questions)
   - _Requirements: 30.1–30.8 · Bench: B13.1, B13.2_
 

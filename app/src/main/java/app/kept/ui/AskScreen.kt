@@ -83,6 +83,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     var asked by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<AskOutcome?>(null) }
+    var cards by remember { mutableStateOf<List<String>>(emptyList()) }   // A2UI v0.9 messages compiled from the context graph
     var trace by remember { mutableStateOf<Citation?>(null) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     var agentOutcome by remember { mutableStateOf<AgentOutcome?>(null) }
@@ -98,7 +99,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     }
     fun submit(q: String) {
         if (q.isBlank() || busy) return
-        asked = q; busy = true; outcome = null; agentOutcome = null; doneAuditId = null; undone = false
+        asked = q; busy = true; outcome = null; cards = emptyList(); agentOutcome = null; doneAuditId = null; undone = false
         scope.launch {
             if (Agent.looksLikeAction(q)) {
                 // Actions: on-device tool call → on-device validation → preview; nothing runs until you confirm (R12).
@@ -107,6 +108,10 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                 if (a !is AgentOutcome.Navigate) { agentOutcome = a; busy = false; return@launch }
             }
             outcome = try { graph.ask.ask(q) } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }
+            // Generative UI (R30): the parse Ask already made is the surface plan; values come from the graph.
+            cards = graph.ask.lastQuery?.takeIf { it.text == q }?.let { pq ->
+                runCatching { app.kept.ui.a2ui.SurfacePlanner(graph).compile(pq) }.onFailure { android.util.Log.w("KeptA2ui", "cards failed", it) }.getOrNull()
+            }.orEmpty()
             busy = false
         }
     }
@@ -145,6 +150,22 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                                 onCancel = { agentOutcome = null; asked = null },
                                 onUndo = { id -> scope.launch { undone = graph.agent.undo(id) } },
                                 onOpenActions = onOpenActions)
+                        }
+                    }
+                    if (cards.isNotEmpty()) item(key = "cards-$asked") {
+                        androidx.compose.runtime.key(asked) {
+                            app.kept.ui.a2ui.KeptSurfaceHost(cards, onEvent = { e ->
+                                val ctx = e.context
+                                when (e.type) {
+                                    "prepare" -> scope.launch {
+                                        (ctx["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { en ->
+                                            question = "Prepare me for ${en.canonicalName}"; submit(question)
+                                        }
+                                    }
+                                    "remind" -> (ctx["text"] as? String)?.let { t -> question = "Remind me to ${t.trimEnd('.')}"; submit(question) }
+                                    "open_note" -> (ctx["noteId"] as? Number)?.toLong()?.let(onOpenNote)
+                                }
+                            })
                         }
                     }
                     outcome?.let { o ->
