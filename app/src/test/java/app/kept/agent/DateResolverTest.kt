@@ -12,6 +12,9 @@ class DateResolverTest {
 
     @Test fun weekdayWithBareHourMeansEvening() = assertEquals(LocalDateTime.of(2026, 11, 26, 18, 0), r("Thursday at 6"))
     @Test fun explicitAmPm() = assertEquals(LocalDateTime.of(2026, 11, 27, 9, 30), r("friday 9:30am"))
+    /** "7am" (no space) is the morning; it used to be read as a bare 7 → 7 pm. */
+    @Test fun amWithoutASpace() = assertEquals(LocalDateTime.of(2026, 11, 27, 7, 0), r("Friday at 7am"))
+    @Test fun pmWithoutASpace() = assertEquals(LocalDateTime.of(2026, 11, 27, 19, 0), r("Friday at 7pm"))
     @Test fun tomorrowDefaultsToNine() = assertEquals(LocalDateTime.of(2026, 11, 23, 9, 0), r("tomorrow"))
     @Test fun tonight() = assertEquals(LocalDateTime.of(2026, 11, 22, 19, 0), r("tonight"))
     @Test fun dayMonth() = assertEquals(LocalDateTime.of(2026, 11, 29, 9, 0), r("on 29 November"))

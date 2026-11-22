@@ -20,6 +20,8 @@ android {
         applicationId = "app.kept"
         minSdk = 31          // platform on-device SpeechRecognizer; firebase-ai-ondevice needs >= 26
         targetSdk = 37
+        // Kept needs a Gemini Nano phone and ships LadybugDB for arm64 only: no other ABIs.
+        ndk { abiFilters += listOf("arm64-v8a") }
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -67,6 +69,8 @@ dependencies {
     // On-device STT (ML Kit GenAI, used when available) and embeddings (EmbeddingGemma via MediaPipe)
     implementation("com.google.mlkit:genai-speech-recognition:1.0.0-alpha2")
     implementation("com.google.mediapipe:tasks-text:1.2.3")
+    // FunctionGemma (on-device function calling for phone actions) runs on LiteRT-LM; the model file is optional.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     // Photos: bundled on-device OCR (no model download, no AICore)
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // Policy + install identity (active only when google-services.json is present)

@@ -75,6 +75,10 @@ class AppGraph private constructor(val context: Context) {
     val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->
         db.notes().get(id)?.let { queue.enqueueExtract(it); queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture"); queue.notifyEmbed() }
     }
+    /** One front door, separate agents (spec/agent-architecture.md): the router picks device, Kept action, memory or general. */
+    val router = app.kept.agent.Router(db, ai)
+    val general = app.kept.agent.GeneralAgent(db, ai)
+    val device = app.kept.agent.device.DeviceAgent(context, db, ai, agent, cloudConfigured).also { d -> agent.deviceUndo = { d.undo(it) } }
 
     private fun start() {
         scope.launch {

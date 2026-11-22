@@ -170,6 +170,11 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
     val policy by graph.policy.policy.collectAsState()
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { nano = graph.ai.modelStatus() + ", " + graph.ai.onDeviceModelName() }
+    var fgInstalled by remember { mutableStateOf(graph.device.functionGemma.isInstalled()) }
+    var fgBusy by remember { mutableStateOf(false) }
+    val fgImport = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { fgBusy = true; runCatching { graph.device.functionGemma.import(uri) }; fgInstalled = graph.device.functionGemma.isInstalled(); fgBusy = false }
+    }
 
     Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -196,7 +201,12 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
             YouStatus("Speech to text", "Voice notes", if (stt) "on-device" else "unavailable, type instead", stt)
             YouStatus("ML Kit text recognition", "Photos and receipts", "bundled", true)
             YouStatus("Cloud Gemini", "Screens, Reflect, Deep look", if (graph.cloudConfigured) "redacted only, ${policy.cloudModelName}" else "not configured", graph.cloudConfigured)
+            YouStatus("FunctionGemma 270M", "Phone actions, on this phone (optional)", if (fgBusy) "copying" else if (fgInstalled) "ready" else "not added", fgInstalled)
             YouStatus("Pipeline", "Policy: ${policy.source}", drainer.lastError ?: "no problems", drainer.lastError == null, last = true)
+        }
+        if (!fgInstalled) YouGroup {
+            YouRow(Icons.Outlined.TaskAlt, t.mint, "Add the FunctionGemma model", "Mobile Actions .litertlm from Hugging Face (Gemma terms). Phone actions work without it.",
+                { fgImport.launch(arrayOf("*/*")) }, last = true)
         }
         Row(Modifier.fillMaxWidth().softCard(t).clickable { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.DeleteOutline, t.danger, 40.dp); Spacer(Modifier.width(12.dp))

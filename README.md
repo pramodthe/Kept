@@ -10,6 +10,8 @@ Every fact is backed by an exact quote from your own note.
 
 Kept then brings things back to you. A daily brief surfaces what's due and what changed. Ask anything and get a cited answer, plus a screen that **cloud Gemini composes for that question** from the *shape* of your data, never from its content. When you want something done (a reminder, a calendar event, a note, an expense), the screen becomes a form you edit and confirm.
 
+Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, or general questions.
+
 Raw text never leaves the phone. The cloud only ever sees redacted text, or no content at all.
 
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
@@ -27,6 +29,7 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
 - [Why](#why)
 - [A tour of the app](#a-tour-of-the-app)
+- [Talking to Kept: four agents, one assistant](#talking-to-kept-four-agents-one-assistant)
 - [Generative UI: the component catalog](#generative-ui-the-component-catalog)
 - [How Firebase AI Logic hybrid inference is used](#how-firebase-ai-logic-hybrid-inference-is-used)
 - [Architecture](#architecture)
@@ -74,7 +77,8 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Memory · You**)
 <img src="docs/screenshots/assistant.png" width="240" align="right" alt="The assistant's start screen">
 
 - Opens on a pastel hero with the animated mascot: "What should we remember today?", plus suggestion chips built from your own memory (people, to-dos, money, plans).
-- **You** type, speak or add a photo in the composer card at the bottom. Your messages appear in black bubbles on the right.
+- **You** type, tap the mic and speak (on-device speech recognition, nothing leaves the phone), or add a photo. Your messages appear in black bubbles on the right.
+- **Each message goes to the right agent** (see [below](#talking-to-kept-four-agents-one-assistant)): phone actions, notes and to-dos, questions about your life, or general questions.
 - **Kept** answers on the left in white cards:
   1. a **screen designed for the question** (see the [catalog](#generative-ui-the-component-catalog)): the on-device screen appears at once, and the cloud-written one replaces it about 2 s later;
   2. a **cited reply**, where every `[n]` opens the exact note;
@@ -90,6 +94,53 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Memory · You**)
   <img src="docs/screenshots/answer-money.png" width="200" alt="What did I spend money on recently? A spending summary">
   <img src="docs/screenshots/answer-promises.png" width="200" alt="What do I need to do this week? A promise list">
 </p>
+
+### Talking to Kept: four agents, one assistant
+
+<p>
+  <img src="docs/screenshots/agent-flashlight.png" width="200" alt="Turn on the flashlight: done, with Undo">
+  <img src="docs/screenshots/agent-alarm.png" width="200" alt="Set an alarm for 6:30 tomorrow: one tap to confirm">
+  <img src="docs/screenshots/agent-text.png" width="200" alt="Text Daniel: Messages opens prefilled, you send">
+  <img src="docs/screenshots/agent-general.png" width="200" alt="A general question answered on the phone">
+</p>
+
+Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. The router sends each message to one agent:
+
+| Agent | Handles | Example | Runs on |
+|---|---|---|---|
+| **Device** | Doing things on the phone | "Turn on the flashlight", "Set an alarm for 6:30", "Text Daniel I'm running late" | Rules, FunctionGemma or Gemini Nano on the phone; cloud Gemini only if you tap for it |
+| **Kept actions** | Notes and to-dos | "Remind me to call Daniel tomorrow at 6", "Note that the boiler was serviced" | Gemini Nano on the phone |
+| **Memory** | Questions about your own life | "Why did I turn down the Leeds job?" | The context graph + Gemini Nano (as above) |
+| **General** | Everything else | "What's the capital of Peru?", "Translate good morning into Spanish" | Gemini Nano on the phone; cloud Gemini only if you tap "Ask Gemini in the cloud". It never sees your notes. |
+
+**What the device agent can do: 20 phone tools.**
+- **Instant:** flashlight on/off, timer, show alarms, read the calendar for a day, find free time.
+- **Maps and settings:** show a place, directions (driving, walking, cycling, transit), Wi-Fi and other settings panels.
+- **Media and apps:** play/pause/skip, volume, open an app by name, take a photo (it becomes a note).
+- **Changes your phone:** an alarm, a calendar event.
+- **Involves other people:** a new contact, a call, a text message, an email.
+
+**How it stays safe:**
+- **Three tiers.**
+  - Harmless or read-only actions run at once, with **Undo** where Android allows it (the flashlight, the volume).
+  - Alarms and calendar events show the exact details first and need **one tap**.
+  - Calls, texts, emails and new contacts open the app **prefilled, and you send**. Kept never sends, calls or invites on its own.
+- **Model proposes, code verifies.**
+  - Models copy phrases ("tomorrow at 1pm"); the phone resolves dates and durations.
+  - If something is missing, Kept asks one short question instead of guessing ("What time should the alarm ring?"). Your short reply finishes the request.
+  - An alarm for a later day becomes a Kept reminder, because Android alarms only ring at the next occurrence of a time. The card says so.
+- **Permissions only when needed,** with the reason: calendar to add or read events, contacts to find a number. Calendar and contacts are read on the phone and never sent anywhere. If you say no, Kept opens the system app instead.
+- **Every action is in the Activity log** with what was understood, by which engine, and Undo where possible.
+
+**How a command is understood (cheapest and most private first):**
+1. **Rules**: about 60 phrasings for flashlight, timers, alarms, calendar, calls, texts, email, maps, settings, media, volume and apps. Instant, no model.
+2. **FunctionGemma 270M** on LiteRT-LM: Google's function-calling Gemma, in its "Mobile Actions" fine-tune. Optional: see [Setup](#setup).
+   - Real on-device function calling for its seven tools.
+   - Because its training data contains no "no action" examples, it always calls a tool. So it is never the router; Kept only asks it about requests the router already classified as phone actions in its domain.
+3. **Gemini Nano** with structured output. Firebase AI Logic doesn't support function calling on-device, so Nano picks one tool and copies the arguments.
+4. **Cloud Gemini with native function calling**, only when you tap "Try with Gemini in the cloud". The request is redacted (names become tokens) and listed in the privacy ledger.
+
+"Turn on a light" means the phone's flashlight. Smart-home lights need the Google Home APIs (a Google hub and Matter devices) and are planned for later. The full design and the decisions behind it are in [`spec/agent-architecture.md`](spec/agent-architecture.md).
 
 ### Notes and the note page
 
@@ -190,12 +241,19 @@ Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-on
 | Structure a receipt photo | OCR text + **bitmap** | `ONLY_ON_DEVICE` | `ReceiptFields` |
 | Parse a question | raw question | `ONLY_ON_DEVICE` | `ParsedQuery` |
 | Propose an action | raw request | `ONLY_ON_DEVICE` | `AgentCall` → validated on-device |
+| **Route a message** (only when rules can't) | raw message | `ONLY_ON_DEVICE` | `RouteDecision`: device / memory / general |
+| **Understand a phone command** | raw request | `ONLY_ON_DEVICE` | `DeviceIntent` (structured output stands in for function calling, which isn't supported on-device) → validated on-device |
+| **General question** | raw message (+ the last two exchanges) | `ONLY_ON_DEVICE` | text |
+| **Phone command, cloud fallback** (on tap) | **redacted** request + 20 `FunctionDeclaration`s | `ONLY_IN_CLOUD` | a native function call, arguments restored and validated on the phone |
+| **General question, cloud** (on tap) | **redacted** message | `ONLY_IN_CLOUD` | text, names restored on the phone |
 | Answer a question | **redacted** context packet (typed relationships, CHANGES, WHY, numbered quotes) | `PREFER_ON_DEVICE` | text with `[n]` citations |
 | **Compose the screen (GenUI writer)** | **redacted** request + the **shape** of the gathered data (paths, kinds, counts, never values) | `ONLY_IN_CLOUD` | statements like `plan = EventForm(d.draft.event)` |
 | Reflect across weeks | **redacted**, quote-free outline | `ONLY_IN_CLOUD` | `Reflection` (claims → fact ids) |
 | Deep look at one note | **redacted** item | `ONLY_IN_CLOUD` | text |
 
 Every answer and fact shows a badge with `response.inferenceSource` (**On-device** / **Cloud · redacted**).
+
+Alongside Firebase AI Logic, phone commands can also use **FunctionGemma 270M** on Google's LiteRT-LM runtime (on-device, optional). Gemini Nano on Android has no function calling, so this gives Kept real on-device function calling for the most common phone actions.
 
 The privacy rule is enforced by the type system: cloud-capable calls accept only a `CloudPayload`, whose constructor is private. The only way to get one is `CloudPayload.seal()`, which:
 - pseudonymises names (`[PERSON_1]`);
@@ -216,7 +274,11 @@ flowchart LR
     G --> CG[(Context graph<br/>LadybugDB · Cypher<br/>Kept Life Ontology)]
     CG --> T[Supersession + decision traces<br/>what changed · why · kept]
     T --> B[Daily brief]
-    A[Ask] --> R[Hybrid ranker<br/>vector + FTS + graph]
+    A[Ask · text or voice] --> RT{Router<br/>rules + Nano}
+    RT -->|memory| R[Hybrid ranker<br/>vector + FTS + graph]
+    RT -->|device| DV[Device agent<br/>rules · FunctionGemma · Nano<br/>validator · tiers · undo]
+    DV --> OS[Android<br/>torch · clock · calendar · intents]
+    RT -->|general| GN[General agent<br/>Nano on the phone]
     R --> CP[Context packet<br/>WHO · CHANGES · WHY · KEPT]
     CP --> N[Answer · PREFER_ON_DEVICE]
     A --> GA[GenUI gather<br/>dataset d]
@@ -227,6 +289,8 @@ flowchart LR
     GA --> P
     P --> L[(Ledger)]
   end
+  DV -. "on tap, redacted" .-> P
+  GN -. "on tap, redacted" .-> P
   P -- "redacted text, or data shape only" --> F[Firebase AI Logic<br/>cloud Gemini]
   F -- "screen statements" --> GT
   F -. "App Check" .- P
@@ -278,6 +342,7 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 | **Supersession**: gold chains found / false links (102 facts) | **3/3** / 0 | — |
 | **Decision traces**: kept promises found / wrong (4 on device) | **4/4** / 0 | — |
 | **B13 generated screens**: valid / relevant / data values in the writer's input | **100%** / **95%** / **0** | — |
+| **B14 phone actions**: exact tool + args, full pipeline / held-out / Gemini Nano alone; non-device messages routed to the device agent | **54/54** / **18/18** / 49/54 (0 wrong tools); **0/28** | ≥ 90%, 0 wrong executions |
 | Latency p50: extraction / Ask / screen writer / graph path query | 7.7 s / 5.4 s / 2.0 s / ~30 ms | ≤ 10 s / ≤ 6 s |
 | Privacy: names found in the real Reflect payload / unredacted characters sent | 0 / 0 | 0 / 0 |
 
@@ -288,6 +353,7 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 - Relationship recall misses facts that need reasoning across sentences.
 - The deterministic supersession and trace rules were checked pair by pair, and every false link found was turned into a unit test.
 - The benchmarks and the first real Reflect also found privacy bugs. Each was **blocked by our own assertions before anything was sent**.
+- B14's main set was used to find and fix phrasing gaps (run 1: 87%). The held-out set was written before the fixes and never tuned on. See [`bench/results/agent/b14.md`](bench/results/agent/b14.md).
 - The ledger metric counts identifying names (people, places, organisations, health items) plus PII patterns. An earlier version also counted generic things learned later, such as "sofa" and "£950"; those appeared in one redacted Reflect outline sent before they became known entities. They identify no one, so they are no longer counted.
 
 ## Privacy model and honest limits
@@ -325,16 +391,27 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Enable **Firebase AI Logic** (Gemini Developer API), **App Check** and **Remote Config**.
    - Put `google-services.json` in `app/` (it is git-ignored) and rebuild.
    - Register the App Check debug token printed in Logcat (`DebugAppCheckProvider`) in the console.
-3. **Tests:** `./gradlew :app:testDebugUnitTest` runs 88 JVM tests: validator (including the script check), ontology, relation rules, supersession, traces, brief, GenUI gate, redaction, verifier, dates.
+3. **Optional: FunctionGemma for phone actions.** The model is gated on Hugging Face (Gemma terms), so Kept can't download it for you. Phone actions work without it.
+   - Accept the terms on [litert-community/functiongemma-270m-ft-mobile-actions](https://huggingface.co/litert-community/functiongemma-270m-ft-mobile-actions).
+   - Download `mobile_actions_q8_ekv1024.litertlm` (about 290 MB).
+   - Add it to the phone in one of two ways:
+     - Kept → **You → Add the FunctionGemma model**; or
+     - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 110 JVM tests:
+   - device rules, the device validator and router rules;
+   - validator (including the script check), ontology, relation rules, supersession, traces, brief;
+   - GenUI gate, redaction, verifier, dates.
 4. **Launch shortcuts** (useful for demos and benchmarks):
 
    | Command | Does |
    |---|---|
    | `adb shell am start -n app.kept/.MainActivity --es ask "'Who is Priya?'"` | Opens the assistant and asks |
    | `adb shell am start -n app.kept/.MainActivity --es screen ledger` | Opens a screen (`ask`, `notes`, `memory`, `settings`, `ledger`, `actions`…) |
-   | `adb shell am start -n app.kept/.MainActivity --es spike b10` | Relationship benchmark (also `b13` for generated screens, `graph-real` for graph checks) |
+   | `adb shell am start -n app.kept/.MainActivity --es spike b10` | Relationship benchmark (also `b13` for generated screens, `b14` for phone actions and routing, `graph-real` for graph checks) |
 
    Or use Home → ⋯ → *Model lab*.
+
+The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and LadybugDB is built for arm64).
 
 ## Project layout
 
@@ -342,18 +419,20 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
 app/src/main/java/app/kept/
   AppGraph.kt            wiring: database, queue, models, graph, start-up maintenance
   MainActivity.kt        navigation, bottom bar, launch shortcuts
-  ai/                    Firebase AI Logic client, prompts, @Generable schemas
+  ai/                    Firebase AI Logic client, prompts, @Generable schemas, FunctionGemma (LiteRT-LM)
   pipeline/              durable job queue, foreground drainer, OCR and embedding workers
   extract/               Validator (quotes, script check), RelationRules, Supersession, Traces, SummaryRepair
   graph/                 Kept Life Ontology, LadybugDB schema and sync, path queries
   retrieval/             hybrid ranker, context packet, AskEngine, answer verifier
   genui/                 Gatherer (dataset), GenUiEngine (writer + gate + compile), daily Brief
-  agent/                 tool allowlist, date resolution, execution, audit and undo
+  agent/                 Router, GeneralAgent; Kept-action agent (allowlist, dates, audit, undo)
+  agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor, DeviceAgent
   privacy/               Redactor, PII scanner, CloudPayload.seal, ledger metric
   ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot), AskScreen (assistant),
                          NoteDetailScreen, GraphExplorer (Neo4j-style explorer: nodes, expand, force layout, ring),
                          MemoryScreens (graph screen, person page), SettingsScreens (You), PrivacyScreens
   ui/a2ui/KeptA2ui.kt    the 21-component A2UI catalog and the surface host
+  ui/AgentCards.kt       device-action and general-answer cards, live voice input
 docs/                    ontology, extraction pipeline, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks
@@ -366,10 +445,11 @@ testdata/maya/           the synthetic golden set
 |---|---|
 | Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
 | Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
+| Router + device agent (20 phone tools, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
 | UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
 | Firebase: AI Logic (Gemini Developer API), App Check (Play Integrity + debug token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
-| Not done | An agent that acts on its own (observe → decide); brief notifications; "Show on graph" from an answer's trace; adding or re-typing an edge by hand |
+| Not done | A multi-step planner ("plan dinner and remind me to buy flowers"); smart-home lights; an agent that acts on its own (observe → decide); brief notifications; adding or re-typing an edge by hand |
 
 ## Disclosure
 
@@ -378,7 +458,8 @@ testdata/maya/           the synthetic golden set
   - Firebase AI Logic;
   - LadybugDB (MIT, embedded graph database; built from source for Android, see `scripts/build-ladybug-android.sh`);
   - Jetpack A2UI (`androidx.a2ui`), Jetpack Compose / Material 3, Room, WorkManager;
-  - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization.
+  - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization;
+  - LiteRT-LM (`com.google.ai.edge.litertlm`) for FunctionGemma. The model itself is not bundled: it is subject to the Gemma Terms of Use and added by the user.
 - Font: Inter (SIL Open Font License 1.1), bundled in `app/src/main/res/font`.
 - The mascot (`app/src/main/res/drawable-nodpi/mascot.png`) was created by the author with an AI image generator. The source files are kept out of the repository.
 - Design references: the graph explorer follows the Neo4j Browser and FalkorDB Browser conventions (start from a node, expand neighbours, the ring of node actions, captioned nodes, labelled relationships, label overview with counts); the GenUI writer follows the "writer + gate" approach described by the OpenUI Sports project; the catalog started from the A2UI / Lynx GenUI catalogs.

@@ -315,11 +315,11 @@
   - [x] 49.6 GenUI writer pipeline (`genui/`): Gatherer → cloud writer (`genui.v1`, shape-only payload) → Gate (catalog contract, one repair, coverage, fallback) → A2UI compile; 19-component catalog incl. ReminderForm, EventForm, NoteForm, ExpenseForm; form submit → agent / calendar intent / note; `GateTest`
   - _Requirements: 30.1–30.8 · Bench: B13.1, B13.2_
 
-- [ ] 50. Device actions (R31)
-  - [ ] 50.1 Tools: set_alarm/timer, add_calendar_event (provider), calendar_invite (intent), call (dial), draft_message, directions; tiers fixed in code
-  - [ ] 50.2 Just-in-time permissions with explanation + intent fallback; previews with resolved details
-  - [ ] 50.3 Decision traces + undo (calendar event id, alarm) in the activity log
-  - [ ] 50.4 12 device-action requests + B13.3–B13.4 harness
+- [x] 50. Device actions (R31) — design and decisions in `spec/agent-architecture.md`
+  - [x] 50.1 Tool registry (`agent/device/DeviceTools.kt`), 20 tools with fixed tiers: flashlight, timer, alarm, alarms list, calendar event (provider, intent fallback), read calendar, free time, contact, call (dial), text and email drafts, map, directions, Wi-Fi/settings panels, media, volume, open app, photo. Calendar invites with guests left out (Kept never invites)
+  - [x] 50.2 Just-in-time permissions with the reason, and a fallback intent when declined; previews with on-phone resolved details; T0 runs at once, T1 one tap, T2 the user sends
+  - [x] 50.3 Audit entries for every device action; undo for flashlight, volume and calendar events (from the chat card and the activity log)
+  - [x] 50.4 B14 harness (`spike/DeviceBench.kt`): 54 device requests + 20 negatives, full pipeline vs Nano alone (vs FunctionGemma when installed)
   - _Requirements: 31.1–31.6 · Bench: B13.3, B13.4_
 
 - [x] 51. UI v3 (Gemini / Apple-style redesign)
@@ -331,6 +331,15 @@
   - [x] 51.6 Person page and You screen restyled; A2UI catalog v3 (all 21 components: calendar date tiles, solid avatars, grey stat tiles, filled form fields, ink submit that locks after one tap)
   - [x] 51.7 Validator script check: a summary or reason in a writing system the note never uses falls back to the user's quote (`SummaryRepair` fixes stored facts at start-up)
   - [x] 51.8 Ledger metric counts identifying names only (people, places, organisations, health items) plus PII patterns
+
+- [x] 52. Agents behind one assistant (`spec/agent-architecture.md`)
+  - [x] 52.1 Router: rules first, Gemini Nano (`route.v1`) for the rest → device / Kept action / memory / general
+  - [x] 52.2 Device agent: rules → FunctionGemma 270M on LiteRT-LM (optional, its 7 tools) → Nano structured output (`device.v1`) → cloud Gemini function calling on tap (redacted, ledger); validator resolves dates on the phone and asks instead of guessing; follow-up replies finish a request
+  - [x] 52.3 General agent: Nano on the phone (`general.v1`), cloud on tap (redacted, ledger); never sees notes
+  - [x] 52.4 Assistant mic = live on-device speech recognition into the conversation
+  - [x] 52.5 Fix: `DateResolver` read "7am" as 7 pm
+  - [ ] 52.6 Multi-step planner (cloud function calling, checklist preview)
+  - [ ] 52.7 Smart-home lights via Google Home APIs
 
 - [x] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")
 

@@ -145,6 +145,83 @@ class AiClient(
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
 
+    /** Runs an on-device structured call with the shared Nano lock and short BUSY/POLICY retries (the user is waiting). */
+    private suspend fun <T> nanoRetry(block: suspend () -> T): T = nano.withLock {
+        var wait = 1_500L
+        repeat(3) { attempt ->
+            try { return@withLock block() } catch (e: Exception) {
+                val f = classify(e)
+                if ((f != AiFailure.BUSY && f != AiFailure.POLICY) || attempt == 2) throw AiException(f, e)
+                kotlinx.coroutines.delay(wait); wait *= 2
+            }
+        }
+        error("unreachable")
+    }
+
+    /** Router (raw message, so ONLY_ON_DEVICE): device | memory | general. */
+    suspend fun route(message: String): AiResult<RouteDecision> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry {
+            val r = onDevice.generateObject(RouteDecision.firebaseAISchema(), Prompts.route(message))
+            AiResult(r.getObject() ?: RouteDecision("memory"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /** Device action with Gemini Nano (raw request, ONLY_ON_DEVICE): structured output stands in for function calling. */
+    suspend fun deviceIntent(request: String, today: String): AiResult<DeviceIntent> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry {
+            val r = onDevice.generateObject(DeviceIntent.firebaseAISchema(), Prompts.device(request, today))
+            AiResult(r.getObject() ?: DeviceIntent("none"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /** General agent on the phone (raw message, ONLY_ON_DEVICE). */
+    suspend fun general(prompt: String): AiResult<String> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry {
+            val r = onDevice.generateContent(prompt)
+            AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /** General agent in the cloud: ONLY_IN_CLOUD over a sealed, redacted payload (the user asked for it). */
+    suspend fun generalCloud(payload: CloudPayload): AiResult<String> {
+        requireCloud()
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val r = cloudCall { it.generateContent(payload.text) }
+            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
+    }
+
+    /**
+     * Cloud function calling (Firebase AI Logic, ONLY_IN_CLOUD): the redacted request plus the device tool declarations.
+     * Returns the first function call's name and string arguments (tokens like [PERSON_1] are restored by the caller).
+     */
+    suspend fun deviceCloud(payload: CloudPayload, declarations: List<com.google.firebase.ai.type.FunctionDeclaration>, system: String): AiResult<Pair<String, Map<String, String>>?> {
+        requireCloud()
+        val t0 = SystemClock.elapsedRealtime()
+        suspend fun run(modelName: String): com.google.firebase.ai.type.GenerateContentResponse =
+            Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                modelName = modelName,
+                tools = listOf(com.google.firebase.ai.type.Tool.functionDeclarations(declarations)),
+                toolConfig = com.google.firebase.ai.type.ToolConfig(com.google.firebase.ai.type.FunctionCallingConfig.any()),
+                systemInstruction = com.google.firebase.ai.type.content { text(system) },
+            ).generateContent(payload.text)
+        try {
+            val r = try { run(cloudModelName).also { lastCloudModel = cloudModelName } } catch (e: Exception) {
+                val m = e.message.orEmpty().lowercase()
+                if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m) run(policy().cloudFallbackModel).also { lastCloudModel = policy().cloudFallbackModel }
+                else throw e
+            }
+            val call = r.functionCalls.firstOrNull()?.let { fc ->
+                fc.name to fc.args.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString() }
+            }
+            return AiResult(call, Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
+    }
+
     // ---- on-device model lifecycle (R11) ----
     suspend fun modelStatus(): String = runCatching { onDevice.onDeviceExtension?.checkStatus()?.toString() ?: "UNAVAILABLE" }
         .getOrElse { "ERROR: ${it.message?.take(80)}" }

@@ -148,3 +148,39 @@ data class XRelation(
 ) {
     companion object
 }
+
+@Serializable
+@Generable(description = "Which helper should handle the user's message")
+data class RouteDecision(
+    @Guide(description = "One of: device, memory, general")
+    val intent: String,
+)
+
+/**
+ * Gemini Nano has no function calling on Android (Firebase AI Logic hybrid, on-device), so device actions use
+ * structured output: one tool name plus flat, copied arguments. The validator resolves everything on the phone.
+ */
+@Serializable
+@Generable(description = "One action to take on the user's Android phone")
+data class DeviceIntent(
+    @Guide(description = "One of: turn_on_flashlight, turn_off_flashlight, set_timer, set_alarm, show_alarms, create_calendar_event, read_calendar, find_free_time, create_contact, call, send_message, send_email, show_map, get_directions, open_wifi_settings, open_settings, control_media, set_volume, open_app, take_photo, none")
+    val tool: String,
+    @Guide(description = "The title of a calendar event, the subject of an email, or what a timer or alarm is for. Null if none.")
+    val title: String? = null,
+    @Guide(description = "When, copied exactly as the user said it (e.g. 'tomorrow at 1pm', '6:30', 'Friday'). Never compute a date. Null if none.")
+    val time: String? = null,
+    @Guide(description = "How long, copied exactly as said (e.g. '10 minutes', '2 hours'). Null if none.")
+    val duration: String? = null,
+    @Guide(description = "A person's name, phone number or email address, exactly as written. Null if none.")
+    val person: String? = null,
+    @Guide(description = "The words of a text message or email body, exactly as the user wants them sent. Null if none.")
+    val message: String? = null,
+    @Guide(description = "A place, address or destination, exactly as written. Null if none.")
+    val place: String? = null,
+    @Guide(description = "open_settings: wifi, bluetooth, internet, volume, nfc, battery, display or location. control_media: play, pause, next or previous. set_volume: up, down, mute, unmute or max. get_directions: driving, walking, bicycling or transit. Null otherwise.")
+    val option: String? = null,
+    @Guide(description = "For open_app: the app's name. Null otherwise.")
+    val app: String? = null,
+    @Guide(description = "If the request is unclear, one short question to ask the user; else null")
+    val clarification: String? = null,
+)

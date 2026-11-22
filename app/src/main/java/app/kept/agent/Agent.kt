@@ -62,6 +62,8 @@ class Agent(
     private val onNoteChanged: suspend (Long) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    /** Undo for device actions ("device.*" audit entries), set by AppGraph to DeviceAgent.undo. */
+    var deviceUndo: (suspend (AuditLog) -> Boolean)? = null
     private val fmt = DateTimeFormatter.ofPattern("EEE d MMM 'at' HH:mm")
 
     suspend fun plan(request: String, now: LocalDateTime = LocalDateTime.now()): AgentOutcome {
@@ -181,6 +183,7 @@ class Agent(
     suspend fun undo(auditId: Long): Boolean {
         val entry = db.audit().get(auditId) ?: return false
         if (entry.state != "done") return false
+        if (entry.tool.startsWith("device.")) return deviceUndo?.invoke(entry) ?: false
         val u = json.decodeFromString(Undo.serializer(), entry.undoJson)
         var reschedule: ActionItem? = null
         db.withTransaction {

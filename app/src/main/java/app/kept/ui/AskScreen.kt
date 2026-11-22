@@ -106,6 +106,9 @@ class Turn(val question: String, val at: Long = System.currentTimeMillis()) {
     var auditId by mutableStateOf<Long?>(null)
     var undone by mutableStateOf(false)
     var done by mutableStateOf<String?>(null)
+    /** Set when the router sent this turn to the device agent or the general agent. */
+    var device by mutableStateOf<DeviceTurn?>(null)
+    var general by mutableStateOf<GeneralTurn?>(null)
 }
 
 /** The conversation lives for the app's lifetime, so switching tabs never loses it. */
@@ -127,6 +130,10 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val ctx = LocalContext.current
     val list = rememberLazyListState()
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    lateinit var sendVoice: (String) -> Unit
+    val voice = remember { VoiceInput(ctx, onPartial = { draft = it }, onFinal = { sendVoice(it) }, onError = { voiceError = it }) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { voice.release() } }
 
     LaunchedEffect(Unit) {
         val people = graph.db.retrieval().recentPeople(2)
@@ -134,13 +141,69 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             "Plan dinner with ${people.firstOrNull() ?: "a friend"} next Friday")
     }
 
-    fun ask(q: String) {
+    // ---- device agent: run a plan, ask for permissions just in time, undo
+    var pendingPermission by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        pendingPermission?.invoke(res.values.all { it }); pendingPermission = null
+    }
+    fun runDevice(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, fallback: Boolean) {
+        graph.scope.launch(Dispatchers.Main) {
+            d.working = true
+            val (r, audit) = runCatching { graph.device.run(plan, fallback) }
+                .getOrElse { app.kept.agent.device.DeviceResult.Failed("Couldn't do that: ${it.message}") to null }
+            d.working = false; d.result = r; d.auditId = audit
+            if (r is app.kept.agent.device.DeviceResult.OpenCamera) onCapture()
+        }
+    }
+    fun allowAndRun(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, perms: List<String>) {
+        pendingPermission = { granted ->
+            if (granted || plan.tool !in setOf(app.kept.agent.device.DeviceTool.READ_CALENDAR, app.kept.agent.device.DeviceTool.FREE_TIME)) runDevice(d, plan, fallback = !granted)
+            else d.result = app.kept.agent.device.DeviceResult.Failed("Kept can't read your calendar without calendar access.")
+        }
+        permissions.launch(perms.toTypedArray())
+    }
+    fun showDevice(d: DeviceTurn, u: app.kept.agent.device.Understanding) {
+        d.understanding = u
+        // T0 (harmless, reversible, read-only) runs at once; T1 waits for a tap; T2 opens the app on a tap.
+        if (u is app.kept.agent.device.Understanding.Ready && u.plan.tier == app.kept.agent.device.Tier.T0 && !u.plan.asReminder) runDevice(d, u.plan, false)
+    }
+    fun history(before: Turn) = turns.takeWhile { it !== before }.takeLast(2).mapNotNull { tr ->
+        ((tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text)?.let { tr.question to it }
+    }
+
+    fun ask(q: String, force: app.kept.agent.Intent? = null) {
         val question = q.trim()
         if (question.isBlank() || turns.lastOrNull()?.busy == true) return
+        // A short reply to the device agent's question finishes that request ("Set an alarm" → "What time?" → "6:30").
+        val waiting = turns.lastOrNull()?.device?.takeIf { it.understanding is app.kept.agent.device.Understanding.Clarify && it.result == null }
+        var forced = force
+        if (forced == null && waiting != null && question.split(Regex("\\s+")).size <= 8 && !question.endsWith("?") &&
+            app.kept.agent.device.DeviceRules.parse(question) == null && !Agent.looksLikeAction(question)) {
+            forced = app.kept.agent.Intent.DEVICE
+        }
+        val request = if (forced == app.kept.agent.Intent.DEVICE && waiting != null && force == null) "${waiting.request} $question" else question
         val turn = Turn(question); turns += turn; draft = ""
         val genui = app.kept.genui.GenUiEngine(graph)
         graph.scope.launch(Dispatchers.Main) {
-            if (Agent.looksLikeAction(question)) {
+            turn.status = "Working out what you need, on this phone"
+            val route = forced?.let { app.kept.agent.Router.Decision(it, "user") } ?: graph.router.route(question)
+            android.util.Log.i("KeptRouter", "\"$question\" → ${route.intent} (${route.by})")
+            when (route.intent) {
+                app.kept.agent.Intent.DEVICE -> {
+                    turn.status = "Understanding the request on this phone"
+                    val d = DeviceTurn(request); turn.device = d
+                    showDevice(d, graph.device.understand(request))
+                    turn.busy = false; return@launch
+                }
+                app.kept.agent.Intent.GENERAL -> {
+                    turn.status = "Thinking on this phone"
+                    val g = GeneralTurn(question); turn.general = g
+                    g.reply = graph.general.answer(question, history(turn))
+                    turn.busy = false; return@launch
+                }
+                else -> {}
+            }
+            if (route.intent == app.kept.agent.Intent.KEPT_ACTION) {
                 turn.status = "Understanding the request on this phone"
                 val a = try { graph.agent.plan(question) } catch (e: Exception) { AgentOutcome.Failed(e.message ?: "error") }
                 if (a is AgentOutcome.Navigate && a.tool == Tool.LIST_ACTIONS) { turn.busy = false; onOpenActions(); return@launch }
@@ -161,6 +224,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             turn.busy = false
         }
     }
+    sendVoice = { text -> ask(text) }
+    LaunchedEffect(voiceError) { voiceError?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show(); voiceError = null } }
     LaunchedEffect(initial) { if (!initial.isNullOrBlank() && turns.lastOrNull()?.question != initial) ask(initial) }
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size) }
 
@@ -195,6 +260,24 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
                 item(key = "q-${turn.at}") { Mine(turn) }
                 item(key = "a-${turn.at}") {
+                    turn.device?.let { d ->
+                        Box(Modifier.padding(top = 8.dp)) {
+                            DeviceCard(d, graph.device.canUseCloud,
+                                onRun = { p, fb -> runDevice(d, p, fb) }, onAllow = { p, perms -> allowAndRun(d, p, perms) },
+                                onUndo = { id -> graph.scope.launch(Dispatchers.Main) { d.undone = graph.agent.undo(id) } },
+                                onCloud = { graph.scope.launch(Dispatchers.Main) { d.understanding = null; turn.busy = true; turn.status = "Asking Gemini in the cloud, names hidden"
+                                    showDevice(d, graph.device.understandInCloud(d.request)); turn.busy = false } },
+                                onSearchNotes = { ask(turn.question, app.kept.agent.Intent.MEMORY) },
+                                onOpenClock = { runCatching { ctx.startActivity(android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)) } })
+                        }
+                    }
+                    turn.general?.let { g ->
+                        Box(Modifier.padding(top = 8.dp)) {
+                            GeneralCard(g, graph.device.canUseCloud,
+                                onCloud = { graph.scope.launch(Dispatchers.Main) { g.cloudBusy = true; g.cloud = graph.general.answerInCloud(g.message, history(turn)); g.cloudBusy = false } },
+                                onSearchNotes = { ask(turn.question, app.kept.agent.Intent.MEMORY) })
+                        }
+                    }
                     KeptSide(graph, turn, onCite = { c -> trace = turn to c }, onOpenNote = onOpenNote, onOpenActions = onOpenActions,
                         onAsk = { ask(it) }, notif = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) })
                 }
@@ -204,7 +287,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         // The composer: a white card, your words on top, tools and an ink send button below.
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().softCard(t).padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 28.dp)) {
-                if (draft.isEmpty()) Text("Ask Kept anything…", style = MaterialTheme.typography.bodyLarge, color = t.faint)
+                if (draft.isEmpty()) Text(if (voice.listening) "Listening…" else "Ask or tell Kept anything…", style = MaterialTheme.typography.bodyLarge,
+                    color = if (voice.listening) t.link else t.faint)
                 BasicTextField(draft, { draft = it }, Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
                     cursorBrush = SolidColor(t.link), maxLines = 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { ask(draft) }))
@@ -212,7 +296,17 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ToolDisc(Icons.Outlined.PhotoCamera, "Add a photo") { onCapture() }
                 Spacer(Modifier.width(8.dp))
-                ToolDisc(Icons.Outlined.Mic, "Speak") { onSpeak() }
+                // The mic talks to Kept (on-device speech recognition); "Speak a note" on Home records a voice note.
+                Box(Modifier.size(40.dp).clip(CircleShape).background(if (voice.listening) t.link else t.fill)
+                    .clickable(onClickLabel = if (voice.listening) "Stop listening" else "Speak to Kept") {
+                        when {
+                            voice.listening -> voice.stop()
+                            ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> voice.start()
+                            else -> { pendingPermission = { ok -> if (ok) voice.start() }; permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Mic, null, tint = if (voice.listening) t.inkLabel else t.text, modifier = Modifier.size(20.dp))
+                }
                 Spacer(Modifier.weight(1f))
                 val can = draft.isNotBlank() && turns.lastOrNull()?.busy != true
                 Box(Modifier.size(44.dp).clip(CircleShape).background(if (can) t.ink else t.fill).clickable(enabled = can) { ask(draft) },

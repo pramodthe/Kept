@@ -148,6 +148,68 @@ object Prompts {
     """, "ocr" to ocrText.take(3_000))
 
     /** Trims the template's indentation first, then inserts user content verbatim (multi-line safe). */
+    const val ROUTE_VERSION = "route.v1"
+
+    /** Router (spec/agent-architecture.md §3.1): only for messages the rules could not place. */
+    fun route(message: String): String = fill("""
+        Kept is a private assistant on the user's phone. Decide which helper should handle this message.
+        - device: the user wants the phone to DO something now: alarm, timer, flashlight, calendar, call, text, email, maps, directions, settings, music, volume, open an app, take a photo.
+        - memory: the user asks about their OWN life: their notes, people they know, what they did, said, decided, bought or promised, or plans they made.
+        - general: anything else: facts about the world, explanations, advice, writing help, maths, jokes, chit-chat.
+
+        Message: {{message}}
+    """, "message" to message)
+
+    const val DEVICE_VERSION = "device.v2"
+
+    /** Device actions with Gemini Nano (structured output). Times and durations are copied, never computed. */
+    fun device(request: String, today: String): String = fill("""
+        You turn ONE request into an action on the user's Android phone. Today is {{today}}.
+        Tools:
+        - turn_on_flashlight / turn_off_flashlight: the torch or light.
+        - set_timer: a countdown. duration = how long.
+        - set_alarm: an alarm clock. time = when; title = what it is for.
+        - show_alarms: open the alarms list.
+        - create_calendar_event: title, time (when it starts), duration, place.
+        - read_calendar: what is on a day. time = the day.
+        - find_free_time: free gaps on a day. time = the day; duration = how long.
+        - create_contact: person = the name; message = phone number or email if given.
+        - call: person = who to call.
+        - send_message: a text message. person = who; message = the words to send.
+        - send_email: person = who; title = subject; message = body.
+        - show_map: place = what to show.
+        - get_directions: place = destination; option = driving, walking, bicycling or transit.
+        - open_wifi_settings; open_settings: option = which panel.
+        - control_media: option = play, pause, next or previous.
+        - set_volume: option = up, down, mute, unmute or max.
+        - open_app: app = the app's name.
+        - take_photo.
+        - none: the request is not something to do on the phone.
+        Asking or telling a person something ("ask Rosa if…", "tell Tom…", "let Priya know…") is send_message, never a calendar tool.
+        Copy names, places, times, durations and message words exactly as the user wrote them. Never compute dates.
+
+        Request: {{request}}
+    """, "request" to request, "today" to today)
+
+    const val GENERAL_VERSION = "general.v1"
+
+    /** The general agent: everyday questions, not about the user's notes (spec/agent-architecture.md §3.3). */
+    fun general(message: String, today: String, history: String): String = fill("""
+        You are Kept, a friendly assistant on the user's phone. Today is {{today}}.
+        Answer the user's message directly and briefly: at most 120 words, plain sentences, no headings.
+        This reply does not use the user's notes. Never invent facts about the user or the people they know; if they ask about their own life, say you can look it up in their notes.
+        For health questions give general information only and suggest asking a doctor or pharmacist about their own situation.
+        You cannot see live data (weather, news, prices); say so if asked. If you don't know, say so.
+        {{history}}
+        User: {{message}}
+        Kept:
+    """, "message" to message, "today" to today, "history" to history)
+
+    /** The cloud fallback for device commands: native function calling over a redacted request. */
+    fun deviceCloudSystem(today: String) = "You control the user's Android phone through the given functions. Today is $today. " +
+        "Call exactly one function for the request. Copy names (including tokens like [PERSON_1]), places, times, durations and message words " +
+        "exactly as written; never compute dates (copy phrases like 'tomorrow at 1pm' as they are)."
+
     private fun fill(template: String, vararg values: Pair<String, String>): String =
         values.fold(template.trimIndent()) { acc, (k, v) -> acc.replace("{{$k}}", v) }
 }
