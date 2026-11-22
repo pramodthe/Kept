@@ -380,7 +380,7 @@ testdata/maya/           the synthetic golden set
   - Jetpack A2UI (`androidx.a2ui`), Jetpack Compose / Material 3, Room, WorkManager;
   - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization.
 - Font: Inter (SIL Open Font License 1.1), bundled in `app/src/main/res/font`.
-- The mascot artwork (`app/src/main/res/drawable-nodpi/mascot.png`) was provided by the project team.
+- The mascot (`app/src/main/res/drawable-nodpi/mascot.png`) was created by the author with an AI image generator. The source files are kept out of the repository.
 - Design references: the graph explorer follows the Neo4j Browser and FalkorDB Browser conventions (start from a node, expand neighbours, the ring of node actions, captioned nodes, labelled relationships, label overview with counts); the GenUI writer follows the "writer + gate" approach described by the OpenUI Sports project; the catalog started from the A2UI / Lynx GenUI catalogs.
 - All demo and benchmark data (Maya's notes, questions, receipts) is synthetic. Phone numbers use the UK reserved drama range (07700 900xxx); emails use `example.com`.
 
