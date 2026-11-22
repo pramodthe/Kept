@@ -73,6 +73,14 @@ object Validator {
 
     private fun isMe(s: String) = s.trim().lowercase() in setOf("me", "i", "myself", "the writer", "writer", "the user", "user", "maya_self")
 
+    /** Writing systems of the letters in [s] (Latin, Han, Cyrillic…), ignoring digits and punctuation. */
+    fun scripts(s: String): Set<Character.UnicodeScript> =
+        s.codePoints().toArray().filter { Character.isLetter(it) }.map { Character.UnicodeScript.of(it) }.toSet() -
+            setOf(Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
+
+    /** True when [text] uses a writing system the note never uses — e.g. Nano writing "blood测试" for an English note. */
+    fun foreignScript(text: String, note: String): Boolean = (scripts(text) - scripts(note)).isNotEmpty()
+
     fun validate(noteText: String, noteDate: String, x: Extraction): Result {
         val dropped = mutableListOf<String>()
         val typeByName = x.entities.associateBy({ norm(it.name) }, { it.type })
@@ -90,17 +98,20 @@ object Validator {
             if (key.isBlank() || !seen.add(key)) { dropped += "fact(duplicate):${f.summary}"; return@mapNotNull null }
             val factEntities = f.entities.filter { keepEntity(it, noteText) }.map { it.trim() }.distinctBy { norm(it) }
             var confidence = when (f.confidence.lowercase()) { "high" -> "high"; "low" -> "low"; else -> "medium" }
+            // A summary in another writing system than the note is a model slip: fall back to the user's own words.
+            val quoted = noteText.substring(span.start, span.end)
+            val summary = if (foreignScript(f.summary, noteText)) { dropped += "summary(foreign script):${f.summary}"; quoted.trim().take(200) } else f.summary.trim()
             if (!span.exact && confidence == "high") confidence = "medium"
             ValidFact(
                 type = normalizeFactType(f.type),
-                summary = f.summary.trim(),
+                summary = summary,
                 entities = factEntities,
                 span = span,
                 quote = noteText.substring(span.start, span.end),
                 date = sanitizeDate(f.date, noteDate),
                 due = f.due?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
                     ?.let { sanitizeDate(it, noteDate, allowFuture = true) ?: it.take(40) },
-                reason = f.reason?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) },
+                reason = f.reason?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) && !foreignScript(it, noteText) },
                 confidence = confidence,
                 needsReview = confidence == "low",
             )

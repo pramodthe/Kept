@@ -1,68 +1,127 @@
 package app.kept.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.background
+import app.kept.R
 
-/** Warm "paper notebook" palette: quiet, private, readable. */
+/*
+ * Kept's design system (v3): a light grey canvas (#F2F3F5), white cards with 28 dp corners and a soft shadow, ink
+ * (#16181D) for text, pills and the current tab, one blue accent (#3D6BFF) for the assistant and links, and violet /
+ * amber / mint / red for kinds of things. Inter throughout; large two-tone headlines. Light only.
+ */
+data class KeptTokens(
+    val canvas: Color = Color(0xFFF2F3F5),       // light grey page
+    val card: Color = Color(0xFFFFFFFF),         // white cards, 28 dp corners, soft shadow
+    val text: Color = Color(0xFF16181D),
+    val muted: Color = Color(0xFF6B7078),
+    val faint: Color = Color(0xFFA0A4AB),
+    val line: Color = Color(0xFFECEEF1),
+    val fill: Color = Color(0xFFF2F3F5),         // tiles and chips inside white cards
+    val fill2: Color = Color(0xFFE6E8EC),
+    val theirs: Color = Color(0xFFFFFFFF),       // Kept's bubbles are white cards
+    val mine: Color = Color(0xFF16181D),         // your bubbles are ink
+    val ink: Color = Color(0xFF16181D),          // solid pills, current tab
+    val inkLabel: Color = Color.White,
+    val link: Color = Color(0xFF3D6BFF),         // the accent: assistant, links, focus
+    val ok: Color = Color(0xFF1F9D55),
+    val danger: Color = Color(0xFFE5484D),
+    val dangerBg: Color = Color(0xFFFDECEC),
+    val highlight: Color = Color(0xFFFFF1B8),    // the exact words of yours Kept relied on
+    val violet: Color = Color(0xFF8B5CF6),
+    val amber: Color = Color(0xFFF59E0B),
+    val mint: Color = Color(0xFF10B981),
+)
+
+/** Corner radius for cards ("Apple-round"), and the soft card shadow. */
+val CardRadius = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+fun Modifier.softCard(t: KeptTokens = KeptTokens()) = this
+    .shadow(18.dp, CardRadius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D))
+    .clip(CardRadius).background(t.card)
+
+val LocalTokens = staticCompositionLocalOf { KeptTokens() }
+
+/** Kept-specific marks used by older screens (kept for source compatibility). */
+data class KeptInk(val highlighter: Color, val onHighlighter: Color, val margin: Color, val rule: Color)
+val LocalKeptInk = staticCompositionLocalOf { KeptInk(Color(0xFFFFF0B3), Color(0xFF272727), Color(0xFFC22A3C), Color(0xFFEEEEF0)) }
+
+private val T = KeptTokens()
+
 private val Light = lightColorScheme(
-    primary = Color(0xFF3D5A4C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6E6DA), onPrimaryContainer = Color(0xFF14261C),
-    secondary = Color(0xFF7A5C3E), secondaryContainer = Color(0xFFF1E2CF), onSecondaryContainer = Color(0xFF2E1F10),
-    tertiary = Color(0xFF5B5F8F), tertiaryContainer = Color(0xFFE1E2FA),
-    background = Color(0xFFFAF7F2), onBackground = Color(0xFF1E1C19),
-    surface = Color(0xFFFAF7F2), onSurface = Color(0xFF1E1C19),
-    surfaceVariant = Color(0xFFEFEAE2), onSurfaceVariant = Color(0xFF58534B),
-    surfaceContainerLow = Color(0xFFF5F1EA), surfaceContainer = Color(0xFFF0EBE3), surfaceContainerHigh = Color(0xFFEAE4DB),
-    outline = Color(0xFFB9B1A5), outlineVariant = Color(0xFFDCD5CA),
-    error = Color(0xFFB3261E),
+    primary = T.ink, onPrimary = T.inkLabel,
+    primaryContainer = Color(0xFFE6ECFF), onPrimaryContainer = T.text,
+    secondary = Color(0xFF6F6F6F), onSecondary = Color.White,
+    secondaryContainer = T.fill, onSecondaryContainer = T.text,
+    tertiary = T.link, onTertiary = Color.White, tertiaryContainer = Color(0xFFE3F0FB), onTertiaryContainer = T.text,
+    background = T.canvas, onBackground = T.text,
+    surface = T.canvas, onSurface = T.text,
+    surfaceVariant = T.fill, onSurfaceVariant = T.muted,
+    surfaceContainerLowest = T.card, surfaceContainerLow = T.card,
+    surfaceContainer = T.card, surfaceContainerHigh = T.fill, surfaceContainerHighest = T.fill2,
+    outline = Color(0xFFD9D9DC), outlineVariant = T.line,
+    error = T.danger, errorContainer = T.dangerBg, onErrorContainer = T.danger,
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFF9FC9AE), onPrimary = Color(0xFF0B2016),
-    primaryContainer = Color(0xFF284034), onPrimaryContainer = Color(0xFFCFE7D6),
-    secondary = Color(0xFFDDBF9C), secondaryContainer = Color(0xFF4A3826), onSecondaryContainer = Color(0xFFF4E2CC),
-    tertiary = Color(0xFFBEC1F2), tertiaryContainer = Color(0xFF3C3F6B),
-    background = Color(0xFF151413), onBackground = Color(0xFFE9E4DC),
-    surface = Color(0xFF151413), onSurface = Color(0xFFE9E4DC),
-    surfaceVariant = Color(0xFF2B2926), onSurfaceVariant = Color(0xFFC4BDB2),
-    surfaceContainerLow = Color(0xFF1B1A18), surfaceContainer = Color(0xFF211F1D), surfaceContainerHigh = Color(0xFF2A2825),
-    outline = Color(0xFF7D766C), outlineVariant = Color(0xFF3F3B36),
-)
+private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
+/** Older screens refer to these names; everything is Inter now. */
+val Literata = Inter
+val Instrument = Inter
 
-private val Serif = FontFamily.Serif
-
+/** Type scale: 32/38 display, 26/32 and 22/28 headlines, 18/16/14 titles, 15/22 body, 14/20 secondary, 12/16 small. */
 private val KeptType = Typography().let { t ->
+    fun s(size: Int, line: Int, w: FontWeight = FontWeight.Normal, track: Double = 0.0) =
+        TextStyle(fontFamily = Inter, fontWeight = w, fontSize = size.sp, lineHeight = line.sp, letterSpacing = (size * track).sp)
     t.copy(
-        headlineMedium = t.headlineMedium.copy(fontFamily = Serif, fontWeight = FontWeight.SemiBold),
-        headlineSmall = t.headlineSmall.copy(fontFamily = Serif, fontWeight = FontWeight.SemiBold),
-        titleLarge = t.titleLarge.copy(fontFamily = Serif),
-        bodyLarge = t.bodyLarge.copy(lineHeight = 26.sp),
+        displayMedium = s(36, 42, FontWeight.Medium, -0.03),
+        displaySmall = s(32, 38, FontWeight.Medium, -0.025),
+        headlineMedium = s(26, 32, FontWeight.SemiBold, -0.02),
+        headlineSmall = s(22, 28, FontWeight.SemiBold, -0.02),
+        titleLarge = s(18, 24, FontWeight.SemiBold, -0.01),
+        titleMedium = s(16, 22, FontWeight.SemiBold),
+        titleSmall = s(14, 20, FontWeight.SemiBold),
+        bodyLarge = s(15, 22),
+        bodyMedium = s(14, 20),
+        bodySmall = s(12, 16),
+        labelLarge = s(14, 20, FontWeight.Medium),
+        labelMedium = s(13, 16, FontWeight.Medium),
+        labelSmall = s(11, 16, FontWeight.Medium),
     )
 }
 
+/** The user's own words (notes, quotes). */
+val WordsStyle = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp)
+
 @Composable
 fun KeptTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = KeptType, content = content)
+    androidx.compose.runtime.CompositionLocalProvider(LocalTokens provides T) {
+        MaterialTheme(colorScheme = Light, typography = KeptType, content = content)
+    }
 }
 
-/** Accent per fact type — used for evidence highlights and type labels. */
+/** Accent per fact type — used for type labels in note detail. */
 fun factColor(type: String, dark: Boolean): Color = when (type) {
-    "Event" -> if (dark) Color(0xFF8FB8DE) else Color(0xFF2F6690)
-    "Decision" -> if (dark) Color(0xFFE0B26A) else Color(0xFF9A6408)
-    "Commitment" -> if (dark) Color(0xFFE38D8D) else Color(0xFFB23A48)
-    "Instruction" -> if (dark) Color(0xFFB79BE0) else Color(0xFF6B4BA1)
-    "Feeling" -> if (dark) Color(0xFFE59BC4) else Color(0xFFA0407A)
-    "Purchase" -> if (dark) Color(0xFF9CCB8F) else Color(0xFF3F7D34)
-    else -> if (dark) Color(0xFFB0AAA0) else Color(0xFF6A645B)
+    "Event" -> Color(0xFF1473C8)
+    "Decision" -> Color(0xFF8A6A00)
+    "Commitment" -> Color(0xFFC22A3C)
+    "Instruction" -> Color(0xFF6B4BA1)
+    "Feeling" -> Color(0xFFA0407A)
+    "Purchase" -> Color(0xFF1F9D55)
+    else -> Color(0xFF6F6F6F)
 }
 
 val MonoSmall = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)

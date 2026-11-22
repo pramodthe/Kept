@@ -269,10 +269,11 @@
   - [ ] 42.4 Reflect outline from the redacted subgraph (relations, changes, chains by week)
   - _Requirements: 26.1–26.6_
 
-- [ ] 43. Context graph UI
-  - [ ] 43.1 Graph view: typed, directed, labelled relation edges distinct from co-mention; time control ("as of" date)
-  - [ ] 43.2 Entity page: current relationships, "what changed" history; edit / re-type / delete edges (user edges immutable to the pipeline)
+- [~] 43. Context graph UI
+  - [x] 43.1 Graph view: typed, directed, labelled relationship edges (coloured by family, arrows unless symmetric) distinct from dashed co-mention; relationship graph by default, co-mention on demand; "as of" month slider (entities by first mention, relationships by validity)
+  - [~] 43.2 Entity page: relationships as sentences with quotes; "what changed" chains (replaced facts struck through → current) and ended relationships; remove an edge from the graph (kept as a user rejection; re-extraction never re-adds it). Not yet: re-type / add an edge
   - [ ] 43.3 Trace sheet shows the graph path; "Show on graph" highlights it
+  - [x] 43.4 Neo4j-browser-style graph (UI v3): overview legend of node labels and relationship types with counts (tap to hide/show), captioned nodes coloured per label, edge labels along the line with arrowheads, pixel-space collision layout, zoom in/out/fit, month scrubber, node inspector (properties, relationships, open) with neighbourhood focus
   - _Requirements: 15.4a, 15.4b, 25.7, 26.6_
 
 - [ ] 44. Benchmark the context graph
@@ -319,6 +320,16 @@
   - [ ] 50.3 Decision traces + undo (calendar event id, alarm) in the activity log
   - [ ] 50.4 12 device-action requests + B13.3–B13.4 harness
   - _Requirements: 31.1–31.6 · Bench: B13.3, B13.4_
+
+- [x] 51. UI v3 (Gemini / Apple-style redesign)
+  - [x] 51.1 Design tokens v3: grey canvas, white 28 dp cards with soft shadow, ink pills, blue accent, violet/amber/mint/red kinds, Inter, two-tone headlines (`ui/Theme.kt`)
+  - [x] 51.2 Information architecture: bottom pill bar (Home · Notes · Memory · You) + round mascot assistant button (`ui/KeptHome.kt`)
+  - [x] 51.3 Home (greeting, assistant card with mic, quick capture, daily brief cards, recent notes); Notes list grouped by day
+  - [x] 51.4 Assistant: pastel hero with the animated mascot, suggestion chips, ink user bubbles, white answer cards, composer with photo / mic / send
+  - [x] 51.5 Note page: Details / What Kept learned tabs, property rows, highlighted text, fact cards with quick actions
+  - [x] 51.6 Person page and You screen restyled; A2UI catalog v3 (all 21 components: calendar date tiles, solid avatars, grey stat tiles, filled form fields, ink submit that locks after one tap)
+  - [x] 51.7 Validator script check: a summary or reason in a writing system the note never uses falls back to the user's quote (`SummaryRepair` fixes stored facts at start-up)
+  - [x] 51.8 Ledger metric counts identifying names only (people, places, organisations, health items) plus PII patterns
 
 - [x] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")
 

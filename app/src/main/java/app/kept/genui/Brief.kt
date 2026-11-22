@@ -53,7 +53,13 @@ object BriefRules {
             val due = p.due
             val days = due?.let { ChronoUnit.DAYS.between(today, it) }
             // A promise that changed this week says so in its own line (one item, not two).
-            val changedNote = recentChange[p.factId]?.before?.let { " · changed from: ${tidy(it).replaceFirstChar { c -> c.lowercase() }}" } ?: ""
+            // "Due Thu 26 Nov, was Sunday night": only the words that changed.
+            val changedNote = recentChange[p.factId]?.before?.let { before ->
+                val now = p.text.lowercase().split(Regex("\\W+")).toSet()
+                val was = tidy(before).split(Regex("\\s+")).filter { w -> w.lowercase().trim(',', '.') !in now }.joinToString(" ")
+                    .replace(Regex("^(by|on|at|for)\\s+", RegexOption.IGNORE_CASE), "")
+                if (was.isBlank()) ", changed ${recentChange[p.factId]!!.date.format(fmt)}" else ", was $was"
+            } ?: ""
             val (kind, rank, reason) = when {
                 days == null && ChronoUnit.DAYS.between(p.written, today) > 30 -> continue   // an undated promise from months ago is stale
                 days == null -> Triple("open", 50, "From your note on ${p.written.format(fmt)}" + (p.person?.let { " — still open with $it" } ?: ""))

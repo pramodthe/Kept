@@ -76,7 +76,8 @@ class Gatherer(private val g: AppGraph) {
         val familyOut = rels.firstOrNull { it.outgoing && it.predicate == "family_of" && it.qualifier != null && it.otherId != selfId }
         val subtitle = toYou?.let { pill(it).first.removePrefix("Your ").replaceFirstChar { c -> c.uppercase() } }
             ?: familyOut?.let { "${it.other}'s ${it.qualifier}" }
-            ?: attr?.takeIf { rels.isEmpty() }?.replaceFirstChar { it.uppercase() }
+            // The model's label is often relative to someone else ("sister" of Daniel): use it only when it isn't a family role.
+            ?: attr?.takeIf { a -> rels.none { it.predicate == "family_of" && it.qualifier?.contains(a, ignoreCase = true) == true } }?.replaceFirstChar { it.uppercase() }
             ?: Ontology.Cls.of(e.type)?.table ?: e.type
         val nowMonth = LocalDate.now().withDayOfMonth(1)
         return buildJsonObject {

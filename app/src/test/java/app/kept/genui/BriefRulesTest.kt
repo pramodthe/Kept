@@ -28,7 +28,7 @@ class BriefRulesTest {
         assertTrue(items[0].reason.contains("2 days ago"))
         assertTrue(items[3].title.contains("Mum"))
         assertEquals("Send the Leeds deck", items[1].title)                       // tidied
-        assertTrue(items[1].reason.contains("changed from: send the Leeds deck by Sunday night"))   // merged, not a second item
+        assertTrue(items[1].reason, items[1].reason.contains("was Sunday night"))   // merged, not a second item; only what changed
         // Months-old loose ends are not brought up.
         val stale = BriefRules.build(today, listOf(BriefRules.Promise(5, "Message Tom", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 4), 14, null)), emptyList(), emptyList(), emptyList())
         assertTrue(stale.isEmpty())

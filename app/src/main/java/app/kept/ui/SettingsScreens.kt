@@ -1,5 +1,17 @@
 package app.kept.ui
 
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import android.content.Context
 import android.speech.SpeechRecognizer
 import androidx.compose.foundation.layout.Arrangement
@@ -149,35 +161,49 @@ private fun StepCard(title: String, done: Boolean, status: String, progress: Flo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit) {
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}) {
+    val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var nano by remember { mutableStateOf("checking…") }
     val drainer by graph.drainer.status.collectAsState()
     val policy by graph.policy.policy.collectAsState()
     var confirm by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { nano = graph.ai.modelStatus() + " · " + graph.ai.onDeviceModelName() }
+    LaunchedEffect(Unit) { nano = graph.ai.modelStatus() + ", " + graph.ai.onDeviceModelName() }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Settings & status") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
-    }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Models on this phone", style = MaterialTheme.typography.titleMedium)
-            StatusRow("Gemini Nano (notes, questions, actions)", nano)
-            StatusRow("Search model", if (graph.embedder.isAvailable()) "EmbeddingGemma 300M · ${graph.embedder.modelId}" else "not downloaded — keyword + graph search only")
-            StatusRow("Speech-to-text", if (SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) "on-device recognizer available" else "unavailable — type instead")
-            StatusRow("Text in photos", "ML Kit Text Recognition (bundled)")
-            StatusRow("Cloud (Reflect, Deep look)", if (graph.cloudConfigured) "configured · ${policy.cloudModelName}" else "not configured — nothing can be sent")
-            StatusRow("Policy", policy.source)
-            StatusRow("Last pipeline problem", drainer.lastError ?: "none")
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text("Your data", style = MaterialTheme.typography.titleMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp)); Spacer(Modifier.width(8.dp))
-                Text("Everything is stored only in this app's private storage. Backups are disabled.", style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("You", style = MaterialTheme.typography.displaySmall)
+        Row(Modifier.fillMaxWidth().softCard(t).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mascot(72.dp)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Kept lives on this phone", style = MaterialTheme.typography.titleMedium)
+                Text("Your notes stay in this app's private storage. Backups are off. Only redacted requests can reach the cloud.",
+                    style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
-            OutlinedButton(onClick = onReview) { Text("Review uncertain memories") }
-            Button(onClick = { confirm = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Delete everything") }
+        }
+        YouGroup {
+            YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger)
+            YouRow(Icons.Outlined.TaskAlt, t.amber, "To-dos and activity", "Reminders Kept set, and what it did", onActions)
+            YouRow(Icons.Outlined.HelpOutline, t.violet, "Review uncertain memories", "Kept wasn't sure; you decide", onReview, last = true)
+        }
+        Text("On this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        YouGroup {
+            YouStatus("Gemini Nano", "Notes, questions, actions", nano, nano.startsWith("AVAILABLE"))
+            YouStatus("EmbeddingGemma 300M", "Search", if (graph.embedder.isAvailable()) "ready" else "not downloaded", graph.embedder.isAvailable())
+            val stt = SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
+            YouStatus("Speech to text", "Voice notes", if (stt) "on-device" else "unavailable, type instead", stt)
+            YouStatus("ML Kit text recognition", "Photos and receipts", "bundled", true)
+            YouStatus("Cloud Gemini", "Screens, Reflect, Deep look", if (graph.cloudConfigured) "redacted only, ${policy.cloudModelName}" else "not configured", graph.cloudConfigured)
+            YouStatus("Pipeline", "Policy: ${policy.source}", drainer.lastError ?: "no problems", drainer.lastError == null, last = true)
+        }
+        Row(Modifier.fillMaxWidth().softCard(t).clickable { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(Icons.Outlined.DeleteOutline, t.danger, 40.dp); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Delete everything", style = MaterialTheme.typography.titleMedium, color = t.danger)
+                Text("Notes, memories and the ledger. Models are kept.", style = MaterialTheme.typography.bodySmall, color = t.muted)
+            }
         }
     }
     if (confirm) {
@@ -203,8 +229,40 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
 }
 
 @Composable
-private fun StatusRow(label: String, value: String) {
-    Column { Text(label, style = MaterialTheme.typography.labelLarge); Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+private fun YouGroup(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().softCard(LocalTokens.current).padding(horizontal = 16.dp, vertical = 4.dp)) { content() }
+}
+
+@Composable
+private fun YouRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, sub: String, onClick: () -> Unit, last: Boolean = false) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconDisc(icon, tint, 40.dp); Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = t.faint, modifier = Modifier.size(20.dp))
+    }
+    if (!last) Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(t.line))
+}
+
+@Composable
+private fun YouStatus(name: String, role: String, value: String, ok: Boolean, last: Boolean = false) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            Text(role, style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
+        Row(Modifier.clip(RoundedCornerShape(50)).background(if (ok) t.ok.copy(alpha = 0.10f) else t.fill).padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(if (ok) t.ok else t.faint)); Spacer(Modifier.width(6.dp))
+            Text(value.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = if (ok) t.ok else t.muted, maxLines = 1,
+                modifier = Modifier.widthIn(max = 160.dp), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
 }
 
 /** R20.1: wipes the database, media and scheduled work. Models stay (they contain no user data). */

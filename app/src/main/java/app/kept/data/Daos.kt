@@ -22,6 +22,7 @@ data class NoteRow(
 )
 
 data class FactDepth(val id: Long, val depth: Int)
+data class NoteSpan(@ColumnInfo(name = "note_id") val noteId: Long, val start: Int, val end: Int)
 data class Superseded(val factId: Long, val changedOn: String)
 data class SupersedePair(val olderId: Long, val newerId: Long, val olderNote: Long?, val newerNote: Long?)
 
@@ -206,6 +207,15 @@ interface GraphDao {
     @Query("DELETE FROM Relation WHERE note_id = :noteId AND source = 'model'") suspend fun deleteModelRelationsForNote(noteId: Long): Int
     @Query("SELECT * FROM Relation WHERE note_id = :noteId") suspend fun relationsForNote(noteId: Long): List<Relation>
     @Query("SELECT * FROM Relation WHERE state = 'accepted'") suspend fun allRelations(): List<Relation>
+
+    /** Each fact with its first evidence quote and the note's text (for the summary script repair). */
+    @Query("SELECT f.id AS fact_id, f.summary, f.reason, e.note_id, e.quote, n.text AS note_text FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id GROUP BY f.id")
+    suspend fun factTexts(): List<FactText>
+    @Query("UPDATE Fact SET summary = :summary, reason = :reason WHERE id = :id") suspend fun setSummary(id: Long, summary: String, reason: String?)
+    @Query("SELECT * FROM Relation WHERE state = 'accepted'") fun observeRelations(): kotlinx.coroutines.flow.Flow<List<Relation>>
+    /** The user removed this relationship: kept as a user-sourced rejection so re-extraction never brings it back (R25.7). */
+    @Query("UPDATE Relation SET state = 'rejected', source = 'user' WHERE id = :id") suspend fun rejectRelation(id: Long)
+    @Query("SELECT * FROM Relation WHERE state = 'rejected' AND source = 'user'") suspend fun rejectedRelations(): List<Relation>
     @Query("DELETE FROM Relation WHERE id = :id") suspend fun deleteRelation(id: Long)
     @Query("UPDATE Relation SET valid_to = :validTo WHERE id = :id") suspend fun setRelationValidTo(id: Long, validTo: String?)
     @Query("SELECT * FROM FactLink WHERE relation = :kind") suspend fun linksOfKind(kind: String): List<FactLink>
@@ -225,6 +235,10 @@ interface GraphDao {
     suspend fun supersedePairs(): List<SupersedePair>
 
     @Query("SELECT reason FROM Fact WHERE id = :id") suspend fun factReason(id: Long): String?
+
+    /** Exact spans of every accepted fact's evidence — the home timeline highlights them in the note text. */
+    @Query("SELECT e.note_id, e.start, e.`end` FROM Evidence e JOIN Fact f ON f.id = e.fact_id WHERE f.state = 'accepted' AND e.`end` > e.start")
+    fun observeEvidenceSpans(): kotlinx.coroutines.flow.Flow<List<NoteSpan>>
 
     /** Targets of a link kind → date of the linking fact (e.g. kept promises → when they were kept). */
     @Query("""SELECT l.to_fact_id AS factId, COALESCE(f.fact_date, n.note_date) AS changedOn FROM FactLink l
@@ -304,6 +318,15 @@ data class ChunkSource(
     @ColumnInfo(name = "note_id") val noteId: Long,
     val text: String,
     @ColumnInfo(name = "note_date") val noteDate: String,
+)
+
+data class FactText(
+    @ColumnInfo(name = "fact_id") val factId: Long,
+    val summary: String,
+    val reason: String?,
+    @ColumnInfo(name = "note_id") val noteId: Long,
+    val quote: String,
+    @ColumnInfo(name = "note_text") val noteText: String,
 )
 
 data class AliasRow(

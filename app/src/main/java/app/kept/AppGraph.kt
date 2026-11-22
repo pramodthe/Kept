@@ -86,6 +86,7 @@ class AppGraph private constructor(val context: Context) {
                 runCatching {
                     contextGraph.backfillIfNeeded()
                     app.kept.extract.RelationMaintenance.runIfNeeded(context, db).forEach { contextGraph.syncNote(it) }
+                    app.kept.extract.SummaryRepair.run(db).forEach { contextGraph.syncNote(it) }
                     app.kept.extract.Supersession.run(db).forEach { contextGraph.syncNote(it) }
                     runTraces()
                 }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }

@@ -70,7 +70,8 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
     val items by graph.db.ledger().observe().collectAsState(initial = emptyList())
     val extractions by graph.db.ledger().observeOnDeviceExtractions().collectAsState(initial = 0)
     val leaked by produceState(0, items) {
-        val aliases = graph.db.retrieval().aliases().map { it.alias }
+        // Identifying names only: a later-learned "Thing" like "sofa" or "£950" is not a leak of who or where.
+        val aliases = graph.db.retrieval().aliases().filter { it.type in app.kept.privacy.IDENTIFYING_TYPES }.map { it.alias }
         value = items.filter { it.status == "sent" }.sumOf { leakedChars(it.payloadText, aliases) }
     }
     var open by remember { mutableStateOf<LedgerItem?>(null) }
@@ -87,7 +88,7 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Unredacted text sent", style = MaterialTheme.typography.labelLarge)
                         Text("$leaked characters", style = MaterialTheme.typography.headlineMedium)
-                        Text("Recomputed from every payload that left this phone, against the names Kept knows today.",
+                        Text("Recomputed from every payload that left this phone: names of people, places, organisations and health items Kept knows today, plus phone numbers, emails, addresses and card or ID numbers.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }

@@ -1,5 +1,27 @@
 package app.kept.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import android.media.MediaPlayer
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -60,10 +82,14 @@ import app.kept.data.FactEntityName
 import app.kept.data.Note
 import kotlinx.coroutines.launch
 
-/** Note detail (R5, R10.1): the original text with each fact's evidence highlighted, and the facts with source badges. */
+/**
+ * Note page: Details (title, properties, your words with Kept's highlights) and What Kept learned (each fact as a card,
+ * with its type, the people in it and a quick action).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
+    val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val note by graph.db.notes().observe(noteId).collectAsState(initial = null)
     val facts by graph.db.graph().observeFactsForNote(noteId).collectAsState(initial = emptyList())
@@ -72,47 +98,71 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Long?>(null) }
     var deepLook by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
     val withActions by graph.db.actions().observeFactIdsWithActions().collectAsState(initial = emptyList())
     val n = note ?: return
+    val (title, _) = noteTitle(n.text.ifBlank { kindLabel(n.kind) + " note" })
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(dayLabel(n.noteDate)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
-            actions = {
-                if (graph.policy.current.deeplookEnabled) IconButton(onClick = { deepLook = true }) { Icon(Icons.Outlined.Cloud, "Deep look (redacted)") }
-                IconButton(onClick = { editing = true }) { Icon(Icons.Outlined.Edit, "Edit text") }
-                IconButton(onClick = { scope.launch { graph.notes.trash(noteId); onBack() } }) { Icon(Icons.Outlined.Delete, "Move to trash") }
-            },
-        )
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(kindIcon(n.kind), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(6.dp))
-                    Text(listOfNotNull(kindLabel(n.kind), n.sourceApp, n.mood).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (n.mediaPath != null && n.kind == Note.Kind.VOICE) { Spacer(Modifier.weight(1f)); AudioButton(n.mediaPath) }
+    Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+            Spacer(Modifier.weight(1f))
+            if (n.mediaPath != null && n.kind == Note.Kind.VOICE) { AudioButton(n.mediaPath); Spacer(Modifier.width(8.dp)) }
+            RoundButton(Icons.Outlined.Edit, "Edit") { editing = true }
+            Spacer(Modifier.width(8.dp))
+            Box {
+                RoundButton(Icons.Outlined.MoreHoriz, "More") { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    if (graph.policy.current.deeplookEnabled) DropdownMenuItem(text = { Text("Deep look (cloud, redacted)") }, onClick = { menu = false; deepLook = true })
+                    DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; scope.launch { graph.notes.trash(noteId); onBack() } })
                 }
             }
-            if (n.kind == Note.Kind.PHOTO && n.mediaPath != null) item { PhotoView(n.mediaPath) }
-            item { HighlightedText(n, facts, spans, selected) }
-            item {
-                StatusLine(n.status, facts.size)
-                if (n.status == Note.Status.FAILED) TextButton(onClick = { scope.launch { graph.notes.retry(noteId) } }) { Text("Retry") }
+        }
+        // Tabs with an ink underline
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            listOf("Details", "What Kept learned (${facts.size})").forEachIndexed { i, label ->
+                Column(Modifier.weight(1f).clickable { tab = i }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, style = MaterialTheme.typography.titleSmall, color = if (tab == i) t.text else t.faint)
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (tab == i) t.ink else t.line))
+                }
             }
-            if (facts.isNotEmpty()) item {
-                Text("What Kept remembered", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            }
-            items(facts, key = { it.id }) { f ->
-                val suggestion = if (f.id in withActions) null else graph.agent.suggestionFor(f, n.noteDate)
-                FactCard(f, ents.filter { it.factId == f.id }, selected == f.id, suggestion,
-                    onSuggest = { p -> scope.launch { graph.agent.execute(p) } },
-                    onClick = { selected = if (selected == f.id) null else f.id },
-                    onAccept = { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } },
-                    onReject = { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } })
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (tab == 0) {
+                item {
+                    IconDisc(kindIcon(n.kind), when (n.kind) { Note.Kind.VOICE -> t.violet; Note.Kind.PHOTO -> t.amber; Note.Kind.SHARED -> t.mint; else -> t.link }, 60.dp)
+                    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 14.dp))
+                }
+                item {
+                    Column(Modifier.fillMaxWidth().softCard(t).padding(horizontal = 18.dp, vertical = 6.dp)) {
+                        Property(Icons.Outlined.CalendarMonth, "Date", java.time.LocalDate.parse(n.noteDate).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.UK)))
+                        Property(kindIcon(n.kind), "Captured as", listOfNotNull(kindLabel(n.kind), n.sourceApp).joinToString(", "))
+                        val people = ents.filter { it.type == "person" }.distinctBy { it.entityId }
+                        val other = ents.filter { it.type != "person" }.distinctBy { it.entityId }
+                        if (people.isNotEmpty()) PropertyChips(Icons.Outlined.Person, "People", people.map { it.name }, t.violet)
+                        if (other.isNotEmpty()) PropertyChips(Icons.Outlined.Place, "Places and things", other.map { it.name }.take(6), t.mint)
+                        Property(Icons.Outlined.Lock, "Status", when (n.status) {
+                            Note.Status.PROCESSED -> if (facts.isEmpty()) "Nothing to remember" else "${facts.size} things remembered, on this phone"
+                            Note.Status.FAILED -> "Couldn't organise"
+                            else -> "Organising on this phone"
+                        }, last = true)
+                    }
+                    if (n.status == Note.Status.FAILED) TextButton(onClick = { scope.launch { graph.notes.retry(noteId) } }) { Text("Retry") }
+                }
+                if (n.kind == Note.Kind.PHOTO && n.mediaPath != null) item { PhotoView(n.mediaPath) }
+                item { HighlightedText(n, facts, spans, selected) }
+            } else {
+                if (facts.isEmpty()) item { Text("Nothing to remember in this note.", style = MaterialTheme.typography.bodyLarge, color = t.muted) }
+                items(facts, key = { it.id }) { f ->
+                    val suggestion = if (f.id in withActions) null else graph.agent.suggestionFor(f, n.noteDate)
+                    FactCard(f, ents.filter { it.factId == f.id }, selected == f.id, suggestion,
+                        onSuggest = { p -> scope.launch { graph.agent.execute(p) } },
+                        onClick = { selected = if (selected == f.id) null else f.id; tab = 0 },
+                        onAccept = { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } },
+                        onReject = { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } })
+                }
             }
         }
     }
@@ -132,6 +182,30 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
 }
 
 @Composable
+private fun Property(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, last: Boolean = false) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = t.muted, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.width(104.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+    }
+    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+}
+
+@Composable
+private fun PropertyChips(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, values: List<String>, tint: androidx.compose.ui.graphics.Color) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
+        Icon(icon, null, tint = t.muted, modifier = Modifier.padding(top = 5.dp).size(18.dp)); Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.width(104.dp).padding(top = 4.dp))
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            values.forEach { Pill(it, tint.copy(alpha = 0.12f), tint) }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+}
+
+@Composable
 private fun HighlightedText(n: Note, facts: List<Fact>, spans: List<EvidenceSpan>, selected: Long?) {
     val dark = isSystemInDarkTheme()
     val typeOf = facts.associate { it.id to it.type }
@@ -145,42 +219,46 @@ private fun HighlightedText(n: Note, facts: List<Fact>, spans: List<EvidenceSpan
             if (selected == s.factId) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), s.start, s.end)
         }
     }
-    Text(annotated, style = MaterialTheme.typography.bodyLarge)
+    Text(annotated, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp))
 }
 
 @Composable
 private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, suggestion: app.kept.agent.AgentOutcome.Preview?,
                      onSuggest: (app.kept.agent.AgentOutcome.Preview) -> Unit, onClick: () -> Unit, onAccept: () -> Unit, onReject: () -> Unit) {
-    val accent = factColor(f.type, isSystemInDarkTheme())
-    Card(
-        onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = if (selected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(f.type.uppercase(), style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Bold)
-                f.factDate?.let { Text("  ·  ${dayLabel(it)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Spacer(Modifier.weight(1f))
-                SourceBadge(f.inferenceSource)
+    val t = LocalTokens.current
+    val accent = factColor(f.type, false)
+    val icon = when (f.type) {
+        "Decision" -> Icons.Outlined.CallSplit; "Commitment" -> Icons.Outlined.TaskAlt; "Purchase" -> Icons.Outlined.Payments
+        "Feeling" -> Icons.Outlined.FavoriteBorder; "Instruction" -> Icons.Outlined.MenuBook; "Event" -> Icons.Outlined.Event
+        else -> Icons.Outlined.Lightbulb
+    }
+    Column(Modifier.fillMaxWidth().softCard(t).clickable(onClick = onClick).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(icon, accent, 40.dp); Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(f.type, style = MaterialTheme.typography.labelLarge, color = accent)
+                f.factDate?.let { Text(dayLabel(it), style = MaterialTheme.typography.bodySmall, color = t.muted) }
             }
-            Text(f.summary, style = MaterialTheme.typography.bodyMedium)
-            f.reason?.let { Text("Why: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            f.due?.let { Text("Due ${dayLabel(it)}", style = MaterialTheme.typography.bodySmall, color = accent) }
-            if (ents.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ents.distinctBy { it.entityId }.forEach { SuggestionChip(onClick = {}, label = { Text(it.name) }) }
+            SourceBadge(f.inferenceSource)
+        }
+        Text(f.summary, style = MaterialTheme.typography.titleMedium)
+        f.reason?.let { Text("Why: $it", style = MaterialTheme.typography.bodyMedium, color = t.muted) }
+        f.due?.let { Text("Due ${dayLabel(it)}", style = MaterialTheme.typography.bodyMedium, color = accent) }
+        if (ents.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ents.distinctBy { it.entityId }.forEach { Pill(it.name, t.fill, t.text) }
+        }
+        suggestion?.let { s ->
+            Row(Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable { onSuggest(s) }.padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Alarm, null, tint = t.inkLabel, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                Text(s.detail?.let { "Remind me, ${it.removePrefix("Reminder ")}" } ?: "Add to my to-dos", style = MaterialTheme.typography.labelLarge, color = t.inkLabel)
             }
-            suggestion?.let { s ->
-                androidx.compose.material3.AssistChip(onClick = { onSuggest(s) },
-                    label = { Text(s.detail?.let { "Remind me · ${it.removePrefix("Reminder ")}" } ?: "Add to my to-dos") },
-                    leadingIcon = { Icon(Icons.Outlined.Alarm, null, Modifier.size(16.dp)) })
-            }
-            if (f.state == Fact.State.REVIEW) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Not sure about this one", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onReject) { Text("Forget") }
-                OutlinedButton(onClick = onAccept) { Text("Keep") }
-            }
+        }
+        if (f.state == Fact.State.REVIEW) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Not sure about this one", style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.weight(1f))
+            Text("Forget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(onClick = onReject).padding(horizontal = 14.dp, vertical = 8.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Keep", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(onClick = onAccept).padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
 }
@@ -201,13 +279,13 @@ fun SourceBadge(source: String) {
 private fun AudioButton(path: String) {
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(path) { onDispose { player?.release(); player = null } }
-    IconButton(onClick = {
+    RoundButton(if (player != null) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, "Play recording") {
         player?.let { it.release(); player = null } ?: run {
             player = MediaPlayer().apply {
                 setDataSource(path); prepare(); start()
                 setOnCompletionListener { mp -> mp.release(); player = null }
             }
         }
-    }) { Icon(if (player != null) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, "Play recording") }
+    }
 }
 

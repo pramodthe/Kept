@@ -134,12 +134,14 @@ class ExtractionWriter(private val db: KeptDatabase) {
             suspend fun self(): Long = selfId ?: (g.selfEntity()?.id ?: g.insertEntity(GraphEntity(type = "person", canonicalName = "You",
                 attributesJson = """{"self":true}""", firstSeen = noteDate, lastSeen = noteDate, userConfirmed = true))
                 .also { g.insertAlias(EntityAlias(entityId = it, alias = "me", normalizedAlias = "me")) }).also { selfId = it }
+            // Relationships the user removed are never re-added by the pipeline (R25.7).
+            val rejected = g.rejectedRelations().map { Triple(it.subjectId, it.predicate, it.objectId) }.toSet()
             for (r in v.relations) {
                 fun typeOf(n: String, asSubject: Boolean) = v.entities.firstOrNull { Validator.norm(it.name) == Validator.norm(n) }?.type
                     ?: app.kept.graph.Ontology.inferClass(r.predicate, asSubject).code
                 val sid = if (r.subject == Validator.ME) self() else resolve(r.subject, typeOf(r.subject, true), null).first
                 val oid = if (r.obj == Validator.ME) self() else resolve(r.obj, typeOf(r.obj, false), null).first
-                if (sid == oid) continue
+                if (sid == oid || Triple(sid, r.predicate, oid) in rejected) continue
                 g.insertRelation(app.kept.data.Relation(subjectId = sid, predicate = r.predicate, qualifier = r.qualifier, objectId = oid,
                     noteId = noteId, quote = r.quote, start = r.span.start, end = r.span.end, validFrom = noteDate,
                     confidence = if (r.span.exact) "high" else "medium", createdAt = now))

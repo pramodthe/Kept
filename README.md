@@ -6,15 +6,37 @@
 - what is true now, and what it replaced;
 - why you decided things, and which promises you kept.
 
-Every fact is backed by an exact quote.
+Every fact is backed by an exact quote from your own note.
 
-Kept then brings things back to you. A daily brief surfaces what's due and what changed. Ask anything and get a cited answer, plus a screen that **cloud Gemini composes for that question** from the *shape* of your data, never from its content. When you want something done (a reminder, a calendar event, a note), the screen becomes a form you edit and confirm.
+Kept then brings things back to you. A daily brief surfaces what's due and what changed. Ask anything and get a cited answer, plus a screen that **cloud Gemini composes for that question** from the *shape* of your data, never from its content. When you want something done (a reminder, a calendar event, a note, an expense), the screen becomes a form you edit and confirm.
 
 Raw text never leaves the phone. The cloud only ever sees redacted text, or no content at all.
 
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
+<p>
+  <img src="docs/screenshots/home.png" width="200" alt="Home: greeting, assistant card, quick capture and today's brief">
+  <img src="docs/screenshots/answer-decision.png" width="200" alt="Assistant answering why the Leeds job was turned down, with a decision card">
+  <img src="docs/screenshots/graph.png" width="200" alt="Memory graph in the style of the Neo4j browser">
+  <img src="docs/screenshots/form-reminder.png" width="200" alt="A generated reminder form">
+</p>
+
 ---
+
+## Contents
+
+- [Why](#why)
+- [A tour of the app](#a-tour-of-the-app)
+- [Generative UI: the component catalog](#generative-ui-the-component-catalog)
+- [How Firebase AI Logic hybrid inference is used](#how-firebase-ai-logic-hybrid-inference-is-used)
+- [Architecture](#architecture)
+- [Design system](#design-system)
+- [Benchmarks](#benchmarks-reference-device-synthetic-data)
+- [Privacy model and honest limits](#privacy-model-and-honest-limits)
+- [Setup](#setup)
+- [Project layout](#project-layout)
+- [Status](#status)
+- [Disclosure](#disclosure)
 
 ## Why
 
@@ -30,6 +52,121 @@ Second-brain templates make you the librarian: you file, tag and link every page
 | **Organise** | Turns notes into a context graph automatically | Nano proposes facts, people and typed relationships; code checks every one against the exact quote and the **Kept Life Ontology**; LadybugDB (Cypher) stores it |
 | **Distil** | Knows what's true now, what changed, why, and what was kept | Supersession (`valid_to` + `supersedes` links), decision traces (`because`, `led_to`, `fulfils`), daily brief |
 | **Express** | Answers and acts | Cited answers; generated screens (A2UI) with cards, charts, tables and **forms**; reminders and calendar events you confirm; everything audited and undoable |
+
+## A tour of the app
+
+Kept has four tabs in a floating bottom bar (**Home · Notes · Memory · You**) and a round **mascot button** beside it that opens the assistant from anywhere. The mascot is Kept's face throughout: on Home, in the assistant, and next to every answer.
+
+### Home
+
+<img src="docs/screenshots/home.png" width="240" align="right" alt="Home screen">
+
+- **Greeting and date**, with two round buttons: *What left this phone* (the privacy ledger) and a menu (to-dos and activity, Reflect, demo memory, model lab).
+- **Ask Kept card**: tap it to open the assistant, or tap the blue mic to speak a note. It shows how many memories are on the phone, or how many notes are still being organised.
+- **Quick capture**: *Write a note*, *Add a photo*, *Speak*.
+- **Today**: the daily brief, as one card per item. Each card has a coloured icon for its kind (overdue, due soon, what changed, promise kept, someone you haven't mentioned in a while), the reason it is there, and **Done** / **Later** buttons. The brief is built by deterministic rules over the context graph, not by a model.
+- **Recent notes**, with *View all*.
+
+<br clear="right">
+
+### The assistant
+
+<img src="docs/screenshots/assistant.png" width="240" align="right" alt="The assistant's start screen">
+
+- Opens on a pastel hero with the animated mascot: "What should we remember today?", plus suggestion chips built from your own memory (people, to-dos, money, plans).
+- **You** type, speak or add a photo in the composer card at the bottom. Your messages appear in black bubbles on the right.
+- **Kept** answers on the left in white cards:
+  1. a **screen designed for the question** (see the [catalog](#generative-ui-the-component-catalog)): the on-device screen appears at once, and the cloud-written one replaces it about 2 s later;
+  2. a **cited reply**, where every `[n]` opens the exact note;
+  3. **Looked at**: the notes it used. A meta line says where the answer was made ("Answered on this phone").
+- Requests to act ("Remind me to call Daniel tomorrow at 6") become **forms**. Nothing happens until you confirm; reminders are audited and can be undone, and calendar events open in your calendar app for you to save.
+- A conversation keeps its history until you start a new one (the round refresh button).
+
+<br clear="right">
+
+<p>
+  <img src="docs/screenshots/answer-person.png" width="200" alt="Who is Priya? A person card">
+  <img src="docs/screenshots/answer-path.png" width="200" alt="How is Tom connected to Rosa? A path">
+  <img src="docs/screenshots/answer-money.png" width="200" alt="What did I spend money on recently? A spending summary">
+  <img src="docs/screenshots/answer-promises.png" width="200" alt="What do I need to do this week? A promise list">
+</p>
+
+### Notes and the note page
+
+- **Notes** lists every note as a card, grouped by day: how it was captured (text, voice, photo, shared) with a coloured icon, the time, a title from its first sentence, the rest with Kept's highlights, and a status ("3 remembered", "Organising on this phone", or "Couldn't organise · tap to retry").
+- **The note page** has two tabs:
+  - **Details**: a big title; property rows for date, how it was captured, the people, places and things in it, and status; then your full text with the exact phrases Kept relied on highlighted. Voice notes have a play button.
+  - **What Kept learned**: each extracted fact as a card with its type (Event, Decision, Commitment, Purchase…), the date, the people in it, an *On-device* or *Cloud · redacted* badge, and a quick action such as *Remind me*. Uncertain facts ask **Keep** or **Forget**. Tap a fact to highlight its words in the note.
+- Edit a note and Kept re-organises it. Notes can be moved to the trash.
+
+### Memory: the context graph
+
+<img src="docs/screenshots/graph-inspector.png" width="240" align="right" alt="Graph with a node selected and the inspector open">
+
+The graph screen works like the **Neo4j / FalkorDB browser**, on a phone:
+
+- **Overview**: the node labels (Person, Place, Organization, Project, HealthItem, Thing) and the relationship types ("friends", "sister of", "colleagues"…), each with its count. Tap one to hide or show it. *Mentioned together* toggles the dashed co-mention edges.
+- **Canvas**: each node is a filled circle coloured by its label, with its name inside, sized by how often it comes up. Typed relationships are solid lines with the label running along the line and an arrowhead (none for symmetric ones). Pinch or use the **+ / − / fit** buttons to zoom; drag to pan.
+- **Time**: a scrubber shows the graph as it was at the end of any month. Entities appear at their first mention, and relationships only while they were valid.
+- **Inspector**: tap a node and it, its neighbours and their edges stay bright while the rest fades. A card shows its label, memory count, first and last mention, and its relationships as sentences ("Daniel and Priya are friends"), with **Open** for the full page.
+- Tap an edge to see the sentence, your exact quote, since when it has held, and who found it (a rule, Gemini Nano checked on the phone, or you). **Remove — this is wrong** rejects it for good; re-extraction never adds it back.
+- The list view (top-right button) groups people, places, organisations, projects, health items and things.
+
+<br clear="right">
+
+### Person page
+
+<img src="docs/screenshots/person.png" width="240" align="right" alt="Priya's page">
+
+- A large avatar in the label colour, the name, the label and the relationship to you.
+- Tiles for the number of memories, first mention and last mention.
+- **Relationships** as sentences with your quote under each.
+- **What changed**: replaced facts struck through, oldest first, then what is "true now" in blue. Relationships that ended show "until …".
+- **Comes up with**: the people and things most often mentioned alongside.
+- **Timeline**: every fact about them, each opening its note.
+
+<br clear="right">
+
+### You
+
+<img src="docs/screenshots/you.png" width="240" align="right" alt="The You screen">
+
+- A privacy summary with the mascot.
+- **What left this phone**: the privacy ledger (below), **To-dos and activity** (reminders Kept set and every action, with undo), and **Review uncertain memories**.
+- **On this phone**: the status of each model (Gemini Nano, EmbeddingGemma, speech to text, ML Kit text recognition, cloud Gemini) and of the pipeline.
+- **Delete everything**: type DELETE to confirm. Notes, memories and the ledger are wiped; models are kept.
+
+<br clear="right">
+
+### The privacy ledger
+
+<img src="docs/screenshots/ledger.png" width="240" align="right" alt="The privacy ledger">
+
+Every request that *could* reach the cloud is listed with its exact payload, its route (stayed on the phone, sent redacted, or blocked), its size and the model. The headline **"Unredacted text sent: N characters"** is recomputed from every sent payload. It counts:
+
+- names of **people, places, organisations and health items** Kept knows *today* (so it also catches a name learned after a request was sent);
+- phone numbers, emails, addresses, postcodes, card and ID numbers.
+
+Generic "things" Kept learned later (a sofa, a kettle) are not counted, because they don't identify anyone.
+
+<br clear="right">
+
+## Generative UI: the component catalog
+
+Every answer comes with a screen composed for the question. The phone gathers a **dataset** of typed records (a person, a path, promises, money, a timeline, drafts for forms, a decision). Cloud Gemini sees only the dataset's **shape** (paths, kinds, counts, never values) and writes the screen as statements that *reference* data, for example `plan = EventForm(d.draft.event)`.
+
+An on-device **gate** checks every statement against the catalog contract: the component exists, the path exists, and the kind is accepted. It allows one repair round, then falls back to a deterministic screen. The screen is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`.
+
+| Group | Components | What they show |
+|---|---|---|
+| Layout | `Column`, `Heading` | Stacks and section headings |
+| People | `PersonCard`, `PersonHeader`, `RelationChips`, `PeopleTable`, `PathView` | A person with stats, activity by month, relationships and recent memories; a compact header; relationship chips with avatars; a list of people; how two people are connected, step by step |
+| Reasons | `DecisionCard`, `DailyBrief` | A decision, the reason in your own words (highlighted), what it led to, and whether you later changed your mind; the brief cards on Home |
+| Memories | `StatTiles`, `FactList`, `Timeline`, `QuoteCard`, `PromiseList` | Headline numbers; dated memories with calendar tiles; a timeline where replaced facts are struck through; your words as evidence; open promises with a remind button and a kept count |
+| Money | `MoneySummary`, `PurchaseList`, `BarChart` | A total, stat tiles, spending by week with the peak marked, and purchases with amounts |
+| Forms | `ReminderForm`, `EventForm`, `NoteForm`, `ExpenseForm` | Pre-filled, editable forms with date and time pickers. The submit button locks after one tap, so nothing is created twice. A reminder is saved and audited; an event opens your calendar app; a note or expense is added to your notes |
+
+Form events go back to the phone (`submit`, `remind`, `open_note`, `open_entity`, `brief`), where code validates them before anything happens. Kept never sends messages or invites on its own.
 
 ## How Firebase AI Logic hybrid inference is used
 
@@ -62,7 +199,7 @@ flowchart LR
   subgraph Phone["Android phone (everything below stays on device)"]
     C[Capture<br/>text · voice · share · photo] --> Q[(Durable job queue<br/>Room)]
     Q --> X[Gemini Nano<br/>ONLY_ON_DEVICE extraction]
-    X --> V[Validator + RelationRules<br/>exact quotes · ontology checks]
+    X --> V[Validator + RelationRules<br/>exact quotes · ontology · script checks]
     V --> G[(Room record · FTS4 · vectors)]
     G --> CG[(Context graph<br/>LadybugDB · Cypher<br/>Kept Life Ontology)]
     CG --> T[Supersession + decision traces<br/>what changed · why · kept]
@@ -83,20 +220,36 @@ flowchart LR
   F -. "App Check" .- P
 ```
 
-- **Pipeline:** notes are saved first, then processed by a durable Room job queue (survives process death; dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains extraction jobs then.
-- **Context graph:** an embedded **LadybugDB** (Cypher) graph compiled for Android arm64. Its schema is generated from the **Kept Life Ontology**: typed classes (Person, Organization, Place…) and one relationship table per predicate. So the database itself refuses an edge the ontology forbids. Room stays the record (notes, facts, evidence spans, jobs). See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
+- **Pipeline:** notes are saved first, then processed by a durable Room job queue (it survives process death and uses dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains extraction jobs then. Nano enforces a burst rate limit; the queue pauses and resumes automatically.
+- **Context graph:** an embedded **LadybugDB** (Cypher) graph compiled for Android arm64. Its schema is generated from the **Kept Life Ontology**: typed classes (Person, Organization, Place…) and one relationship table per predicate, so the database itself refuses an edge the ontology forbids. Room stays the record (notes, facts, evidence spans, jobs). See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
 - **Model proposes, code verifies:**
   - Nano proposes facts and relationships; code keeps only those grounded in an exact quote, allowed by the ontology, and supported by the wording.
+  - A fact summary written in a different writing system from the note (for example Chinese characters in an English note) is replaced by your own quote. Facts stored before this check are repaired at start-up.
   - Supersession and decision traces are deterministic rules over the graph.
   - Answers that list a kept promise as still to do are corrected on the device.
-- **Generative UI** ([design §14.1](spec/design.md)):
-  - The phone gathers a dataset of typed records.
-  - Cloud Gemini sees only its *shape* and writes the screen as statements that **reference** data, never values.
-  - A gate checks every statement against the catalog: the component exists, the path exists, the kind is accepted. It allows one repair round, then falls back to a deterministic screen.
-  - The result is rendered as A2UI v0.9 by Jetpack `androidx.a2ui` with Kept's own Compose catalog. The on-device default screen appears at once; the cloud-written one replaces it about 2 s later.
-- **Agent:** the model only picks a tool and copies phrases. On-device code checks the allowlist, resolves dates in device time, shows a preview or editable form, executes in a transaction, and writes an audit entry with an undo payload.
+- **Generative UI:** described [above](#generative-ui-the-component-catalog) and in [design §14.1](spec/design.md).
+- **Agent:** the model only picks a tool and copies phrases. On-device code checks the allowlist, resolves dates in device time, shows a preview or an editable form, executes in a transaction, and writes an audit entry with an undo payload.
 
 Spec: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/design.md) · [`spec/tasks.md`](spec/tasks.md).
+
+## Design system
+
+The UI is native Jetpack Compose with one set of tokens (`ui/Theme.kt`), shared by the app screens and the generated-screen catalog:
+
+| Token | Value | Used for |
+|---|---|---|
+| Canvas | `#F2F3F5` | Page background |
+| Card | `#FFFFFF`, 28 dp corners, soft shadow | Every card, the bottom bar, round buttons |
+| Ink | `#16181D` | Text, primary buttons, the selected tab, your chat bubbles |
+| Accent | `#3D6BFF` | The assistant, links, focus rings, "true now" |
+| Kinds | violet `#8B5CF6`, amber `#F59E0B`, mint `#10B981`, red `#E5484D` | Icon discs for people, due items, money and time, overdue items |
+| Highlight | `#FFF1B8` | The exact words of yours that Kept relied on |
+| Graph labels | Person `#4C8EDA`, Place `#57C7E3`, Organization `#F79767`, Project `#C990C0`, HealthItem `#F16667`, Thing `#8DCC93` | Graph nodes, avatars, legend |
+
+- **Type:** Inter for everything. Large two-tone headlines (ink plus grey), 18/16/14 titles, 15/22 body.
+- **Shapes:** cards at 28 dp, tiles and fields at 18 dp, pills fully round.
+- **Motion:** only the mascot moves (a gentle float and glow, faster while Kept is thinking), and it stays still when the system turns animations off.
+- **Light only.**
 
 ## Benchmarks (reference device, synthetic data)
 
@@ -123,6 +276,7 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 - Relationship recall misses facts that need reasoning across sentences.
 - The deterministic supersession and trace rules were checked pair by pair, and every false link found was turned into a unit test.
 - The benchmarks and the first real Reflect also found privacy bugs. Each was **blocked by our own assertions before anything was sent**.
+- The ledger metric counts identifying names (people, places, organisations, health items) plus PII patterns. An earlier version also counted generic things learned later, such as "sofa" and "£950"; those appeared in one redacted Reflect outline sent before they became known entities. They identify no one, so they are no longer counted.
 
 ## Privacy model and honest limits
 
@@ -132,10 +286,9 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
   - one Deep-look item;
   - answer fallback over redacted sources;
   - the GenUI writer's request, with names as tokens, plus the data **shape** (no values).
-
-  The **Privacy ledger** lists every cloud-capable request with its exact payload, and recomputes "**Unredacted text sent: N characters**" against the names Kept knows today.
+- **Checkable:** the [privacy ledger](#the-privacy-ledger) shows every payload, exactly as sent.
 - **What we don't claim:** anonymity of topic. The cloud can learn that *someone* asked about spending. Redaction relies on names Kept knows.
-- **Free-tier quota:** the cloud writer can hit the Gemini API's per-minute limit. Kept then falls back to its on-device screen.
+- **Free-tier quota:** the cloud writer can hit the Gemini API's per-minute limit. Kept then keeps its on-device screen.
 - **No medical claims.** Kept records what you wrote; it does not interpret health information.
 
 ## Setup
@@ -153,25 +306,57 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
 
 1. **On-device only (no Firebase project):** works out of the box.
    - Open Kept. Onboarding checks Gemini Nano (downloading it if needed) and downloads EmbeddingGemma (184 MB, from Google's MediaPipe model storage, SHA-256 verified).
-   - Optionally, **Load demo memory**.
+   - Optionally, Home → ⋯ → **Load Maya's demo memory**.
    - Without the cloud, screens use the on-device default layout.
 2. **With cloud features (GenUI writer, Reflect, Deep look, cloud fallback, Remote Config):**
    - Create a Firebase project and add an Android app with package `app.kept`.
    - Enable **Firebase AI Logic** (Gemini Developer API), **App Check** and **Remote Config**.
    - Put `google-services.json` in `app/` (it is git-ignored) and rebuild.
    - Register the App Check debug token printed in Logcat (`DebugAppCheckProvider`) in the console.
-3. **Tests:** `./gradlew :app:testDebugUnitTest` (86 JVM tests: validator, ontology, relation rules, supersession, traces, brief, GenUI gate, redaction, verifier, dates).
-4. **Benchmarks:** `adb shell am start -n app.kept/.MainActivity --es spike <name>`, with `b10` (relationships), `b13` (generated screens) or `graph-real` (graph checks). Or use ⋮ → *Model lab*.
+3. **Tests:** `./gradlew :app:testDebugUnitTest` runs 88 JVM tests: validator (including the script check), ontology, relation rules, supersession, traces, brief, GenUI gate, redaction, verifier, dates.
+4. **Launch shortcuts** (useful for demos and benchmarks):
+
+   | Command | Does |
+   |---|---|
+   | `adb shell am start -n app.kept/.MainActivity --es ask "'Who is Priya?'"` | Opens the assistant and asks |
+   | `adb shell am start -n app.kept/.MainActivity --es screen ledger` | Opens a screen (`ask`, `notes`, `memory`, `settings`, `ledger`, `actions`…) |
+   | `adb shell am start -n app.kept/.MainActivity --es spike b10` | Relationship benchmark (also `b13` for generated screens, `graph-real` for graph checks) |
+
+   Or use Home → ⋯ → *Model lab*.
+
+## Project layout
+
+```
+app/src/main/java/app/kept/
+  AppGraph.kt            wiring: database, queue, models, graph, start-up maintenance
+  MainActivity.kt        navigation, bottom bar, launch shortcuts
+  ai/                    Firebase AI Logic client, prompts, @Generable schemas
+  pipeline/              durable job queue, foreground drainer, OCR and embedding workers
+  extract/               Validator (quotes, script check), RelationRules, Supersession, Traces, SummaryRepair
+  graph/                 Kept Life Ontology, LadybugDB schema and sync, path queries
+  retrieval/             hybrid ranker, context packet, AskEngine, answer verifier
+  genui/                 Gatherer (dataset), GenUiEngine (writer + gate + compile), daily Brief
+  agent/                 tool allowlist, date resolution, execution, audit and undo
+  privacy/               Redactor, PII scanner, CloudPayload.seal, ledger metric
+  ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot), AskScreen (assistant),
+                         NoteDetailScreen, MemoryScreens (graph, person page), SettingsScreens (You), PrivacyScreens
+  ui/a2ui/KeptA2ui.kt    the 21-component A2UI catalog and the surface host
+docs/                    ontology, extraction pipeline, screenshots
+bench/results/           benchmark reports
+spec/                    requirements, design, tasks
+testdata/maya/           the synthetic golden set
+```
 
 ## Status
 
 | Area | State |
 |---|---|
-| Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief, Ask with GenUI screens and forms, agent, reminders, ledger | Working on the reference device |
+| Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
+| Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
+| UI v3: Home, Notes, note page, assistant, Neo4j-style graph with inspector and time scrubber, person page, You | Working on the reference device |
 | Firebase: AI Logic (Gemini Developer API), App Check (Play Integrity + debug token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
-| Not done | Graph screen with typed edges and a time control; agent that acts on its own (observe → decide); brief notifications |
-| Gemini Nano usage limits | Nano enforces a burst rate limit (ErrorCode 9); the queue pauses and resumes automatically (2 → 15 min) |
+| Not done | An agent that acts on its own (observe → decide); brief notifications; "Show on graph" from an answer's trace; adding or re-typing an edge by hand |
 
 ## Disclosure
 
@@ -181,7 +366,9 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
   - LadybugDB (MIT, embedded graph database; built from source for Android, see `scripts/build-ladybug-android.sh`);
   - Jetpack A2UI (`androidx.a2ui`), Jetpack Compose / Material 3, Room, WorkManager;
   - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization.
-- The GenUI writer design follows the "writer + gate" approach described by the OpenUI Sports project; the card design follows the A2UI / Lynx GenUI catalogs.
+- Font: Inter (SIL Open Font License 1.1), bundled in `app/src/main/res/font`.
+- The mascot artwork (`app/src/main/res/drawable-nodpi/mascot.png`) was provided by the project team.
+- Design references: the graph screen follows the Neo4j Browser and FalkorDB Browser conventions (label legend with counts, captioned nodes, labelled relationships, node inspector); the GenUI writer follows the "writer + gate" approach described by the OpenUI Sports project; the catalog started from the A2UI / Lynx GenUI catalogs.
 - All demo and benchmark data (Maya's notes, questions, receipts) is synthetic. Phone numbers use the UK reserved drama range (07700 900xxx); emails use `example.com`.
 
 ## License

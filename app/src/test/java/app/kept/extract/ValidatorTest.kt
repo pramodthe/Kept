@@ -18,6 +18,18 @@ class ValidatorTest {
                      confidence: String = "medium", date: String? = null, due: String? = null) =
         XFact(type = type, summary = summary, entities = entities, quote = quote, date = date, due = due, confidence = confidence)
 
+    @Test fun summaryInAnotherScriptFallsBackToTheQuote() {
+        val r = Validator.validate(note, date, Extraction(facts = listOf(fact("take the Keppra by 9pm", "Instruction", summary = "Take Keppra 药 by 9pm"))))
+        assertEquals("take the Keppra by 9pm", r.facts.single().summary)
+        assertTrue(r.dropped.any { it.startsWith("summary(foreign script)") })
+    }
+
+    @Test fun scriptCheckIgnoresDigitsPunctuationAndAccents() {
+        assertFalse(Validator.foreignScript("Paid £40 — café, 9:15 AM!", "Paid Priya back at the cafe"))
+        assertTrue(Validator.foreignScript("blood测试", "blood test on 4 December"))
+        assertFalse(Validator.foreignScript("测试", "我的测试 note"))
+    }
+
     @Test fun exactQuoteIsLocatedWithOffsets() {
         val r = Validator.validate(note, date, Extraction(facts = listOf(fact("take the Keppra by 9pm", "Instruction"))))
         val f = r.facts.single()

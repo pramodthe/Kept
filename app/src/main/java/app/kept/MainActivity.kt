@@ -7,6 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -26,7 +29,6 @@ import app.kept.ui.ReflectScreen
 import app.kept.ui.KeptTheme
 import app.kept.ui.NoteDetailScreen
 import app.kept.ui.SpikeLab
-import app.kept.ui.TimelineScreen
 import app.kept.ui.VoiceScreen
 import app.kept.ui.WriteScreen
 import com.google.firebase.ai.OnDeviceModelOption
@@ -49,7 +51,11 @@ class MainActivity : ComponentActivity() {
     private val log: (String) -> Unit = { msg -> Log.i(KeptApplication.TAG, msg); runOnUiThread { labLines += msg } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // Light only: dark status and navigation icons on the light canvas.
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         val graph = AppGraph.get(this)
         val cloud = (application as KeptApplication).cloudConfigured
@@ -75,6 +81,14 @@ class MainActivity : ComponentActivity() {
                     var entityId by rememberSaveable { mutableLongStateOf(0L) }
                     val scope = rememberCoroutineScope()
                     BackHandler(enabled = screen != "timeline") { screen = "timeline" }
+                    var capture by remember { mutableStateOf(false) }
+                    val tabbed = screen in app.kept.ui.TABS_MAIN || screen == "entity" || screen == "detail"
+                    if (capture) app.kept.ui.CaptureSheet(graph, onDismiss = { capture = false }, onSpeak = { screen = "voice" }, onWrite = { screen = "write" },
+                        onPhoto = { id -> capture = false; noteId = id; screen = "detail" })
+                    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).let {
+                        if (tabbed) it.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.Companion.navigationBars) else it
+                    }) {
                     when (screen) {
                         "write" -> WriteScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
@@ -82,7 +96,7 @@ class MainActivity : ComponentActivity() {
                         "ledger" -> LedgerScreen(graph) { screen = "timeline" }
                         "actions" -> ActionsScreen(graph) { screen = "timeline" }
                         "onboarding" -> app.kept.ui.OnboardingScreen(graph) { screen = "timeline" }
-                        "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" },
+                        "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
                             onDeleted = { screen = "timeline" })
                         "review" -> app.kept.ui.ReviewScreen(graph, onBack = { screen = "settings" }, onOpenNote = { noteId = it; screen = "detail" })
                         "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); screen = "timeline" },
@@ -93,7 +107,8 @@ class MainActivity : ComponentActivity() {
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; screen = "timeline" },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
-                                onShowGraph = { graphHighlight.value = it; screen = "memory" })
+                                onShowGraph = { graphHighlight.value = it; screen = "memory" },
+                                onCapture = { capture = true }, onSpeak = { screen = "voice" })
                         }
                         "lab" -> SpikeLab(remember { SpikeRunner(applicationContext, log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
                         else -> {
@@ -101,17 +116,23 @@ class MainActivity : ComponentActivity() {
                             val outstanding by graph.db.jobs().observeOutstanding().collectAsState(initial = 0)
                             val drainer by graph.drainer.status.collectAsState()
                             val facts by graph.db.graph().observeAcceptedFactCount().collectAsState(initial = 0)
-                            TimelineScreen(
-                                notes, outstanding, drainer, facts,
+                            val spans by graph.db.graph().observeEvidenceSpans().collectAsState(initial = emptyList())
+                            val spanMap = remember(spans) { spans.groupBy({ it.noteId }, { it.start..it.end }) }
+                            val reflectOn = graph.policy.policy.collectAsState().value.reflectEnabled
+                            if (screen == "notes") app.kept.ui.NotesScreen(notes, spanMap, onOpen = { noteId = it; screen = "detail" }, onWrite = { screen = "write" })
+                            else app.kept.ui.HomeScreen(
+                                notes, outstanding, drainer, facts, spanMap,
                                 onOpen = { noteId = it; screen = "detail" },
-                                onWrite = { screen = "write" }, onVoice = { screen = "voice" }, onLab = { screen = "lab" },
-                                onSeedDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } },
-                                onAsk = { askRequest.value = null; screen = "ask" },
-                                onReflect = { screen = "reflect" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
-                                onMemory = { graphHighlight.value = emptySet(); screen = "memory" },
-                                onSettings = { screen = "settings" },
-                                photoButton = { app.kept.ui.PhotoButton(graph) { id -> noteId = id; screen = "detail" } },
-                                reflectEnabled = graph.policy.policy.collectAsState().value.reflectEnabled,
+                                onAssistant = { askRequest.value = null; screen = "ask" },
+                                onSpeak = { screen = "voice" }, onWrite = { screen = "write" }, onPhoto = { capture = true },
+                                onAllNotes = { screen = "notes" }, onLedger = { screen = "ledger" },
+                                onMenu = buildMap {
+                                    put("To-dos and activity") { screen = "actions" }
+                                    if (reflectOn) put("Reflect across weeks") { screen = "reflect" }
+                                    put("What left this phone") { screen = "ledger" }
+                                    put("Load Maya's demo memory") { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } }
+                                    put("Model lab") { screen = "lab" }
+                                },
                                 brief = {
                                     // Daily brief (R27): deterministic, from the context graph; refreshed when notes or facts change.
                                     val briefer = remember { app.kept.genui.Brief(graph, applicationContext) }
@@ -135,6 +156,9 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
+                    }
+                    }
+                    if (tabbed) app.kept.ui.KeptNavBar(screen, onTab = { t -> screen = t }, onAssistant = { askRequest.value = null; screen = "ask" })
                     }
                 }
             }

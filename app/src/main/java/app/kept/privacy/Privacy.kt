@@ -136,6 +136,9 @@ object LeakAssertions {
     }
 }
 
+/** Entity types whose names identify someone or something about them: people, places, organisations, health items. */
+val IDENTIFYING_TYPES = setOf("person", "place", "org", "health")
+
 /**
  * "Unredacted characters sent" (R10.3): characters in a payload that match a known alias (A1) or PII (A3).
  * Computed over sent ledger payloads with the *current* alias table, so it also catches aliases learned later.
