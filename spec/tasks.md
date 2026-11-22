@@ -231,7 +231,85 @@
 
 ---
 
-## Phase 6 — Benchmarks and video (Day 7 · Nov 28)
+## Phase 5b — Context graph (Nov 23–25) — added in spec v0.5
+
+> Why: memory questions are relational ("Daniel's sister"), time-dependent ("did I take the flat?") and causal ("why did I decline Leeds?"). A co-mention fact graph + snippet list answers these like a chatbot; a context graph answers them like a memory (requirements.md R25, R26).
+
+- [ ] 38. Context graph data model
+  - [x] 38.0 Build LadybugDB for Android arm64 (NDK r30, `scripts/build-ladybug-android.sh`), JNI via its Java API without Arrow; smoke test on device (create, insert, MATCH, shortest path) — **PASSED on realme GT 7 Pro: open 66 ms, sister lookup 26 ms, Tom→Rosa shortest path 26 ms, 2-hop 12 ms; 16 MB .so**
+  - [ ] 38.1 Graph schema in Cypher (Entity, Fact, Note; RELATED, INVOLVES, LINK, IN_NOTE) — design.md §4.4
+  - [ ] 38.2 `ContextGraph` interface + LadybugDB implementation: `subgraph()`, `currentRelations()`, `relationHistory()`, `pathBetween()`, `decisionChain()`; on-device tests; backfill from existing Room facts
+  - [ ] 38.3 Relationship vocabulary + inverse table; unit tests
+  - _Requirements: 25.1, 25.2, 25.8, 25.9_
+
+- [ ] 39. Relationship extraction
+  - [ ] 39.1 extract.v4: `relations[]` + `updates` in the `Extraction` schema; prompt with placeholder examples; B1 re-run on 10 notes (no regression)
+  - [ ] 39.2 Validator: ground relation quotes, closed vocabulary, resolve subject/object via EntityResolver; review state for low confidence
+  - [ ] 39.3 Writer: transactional relation writes per note (replace model edges from that note); provenance
+  - [ ] 39.4 Write `relations_expected.jsonl` (golden) and B10.1
+  - _Requirements: 25.1, 25.2 · Bench: B10.1_
+
+- [ ] 40. Time and supersession
+  - [ ] 40.1 Candidate finder (same subject + type, vector/keyword similarity, `updates` hint) and change-cue rules
+  - [ ] 40.2 `supersedes.v1` yes/no confirmation on summaries (on-device, batched); write valid_to / superseded_by / `supersedes` link
+  - [ ] 40.3 Single-valued relation supersession (`lives_in`, `works_at`, `manages`)
+  - [ ] 40.4 Unit tests (flat: declined → reconsidered → taken)
+  - _Requirements: 25.3, 25.4 · Bench: B10.2_
+
+- [ ] 41. Decision traces
+  - [ ] 41.1 In-note `because` / `led_to` links from `reason` and cue words
+  - [ ] 41.2 Cross-note `fulfils`: Event ↔ open Commitment; close linked to-do (audited, undoable)
+  - _Requirements: 25.5, 25.6 · Bench: B10.3_
+
+- [ ] 42. Graph-grounded context
+  - [ ] 42.1 Context packet builder (WHO / NOW / CHANGED / WHY / SOURCES) with budget split; answer.v3 prompt
+  - [ ] 42.2 "Why" questions follow decision chains; "How is X connected to Y" uses `pathBetween`
+  - [ ] 42.3 Agent target resolution via the graph; created actions linked to person + source fact
+  - [ ] 42.4 Reflect outline from the redacted subgraph (relations, changes, chains by week)
+  - _Requirements: 26.1–26.6_
+
+- [ ] 43. Context graph UI
+  - [ ] 43.1 Graph view: typed, directed, labelled relation edges distinct from co-mention; time control ("as of" date)
+  - [ ] 43.2 Entity page: current relationships, "what changed" history; edit / re-type / delete edges (user edges immutable to the pipeline)
+  - [ ] 43.3 Trace sheet shows the graph path; "Show on graph" highlights it
+  - _Requirements: 15.4a, 15.4b, 25.7, 26.6_
+
+- [ ] 44. Benchmark the context graph
+  - [ ] 44.1 `graph_questions.jsonl` (≥ 20: current-state, why, multi-hop, path)
+  - [ ] 44.2 B10 harness: relation P/R; graph questions with context packet vs snippet list at equal budget; write `bench/results/context-graph/`
+  - _Requirements: 23 · Bench: B10_
+
+- [ ] 45. Resurfacing: daily brief and nudges (second brain · Distil/Express)
+  - [ ] 45.1 Candidate queries on the graph (due/overdue promises, open promises per person, quiet relationships, recent changes, reminders today) — deterministic, unit-tested with a fixed "today"
+  - [ ] 45.2 Daily brief card on the timeline (≤ 5 items, reason + citation, dismiss / snooze / done, remembered)
+  - [ ] 45.3 Optional on-device phrasing (`brief.v1`, foreground only) with template fallback
+  - [ ] 45.4 Daily WorkManager job + one local notification (opt-in; name + short phrase only)
+  - _Requirements: 27.1–27.6 · Bench: B11.1_
+
+- [ ] 46. "Prepare me for…" briefs
+  - [ ] 46.1 Subject resolution (person / project / place / appointment) via the graph; subgraph → context packet
+  - [ ] 46.2 `prep.v1` on-device prompt; verifier; brief screen with citations, "Open on graph", "Add to-do"
+  - [ ] 46.3 Entry points: Ask pattern "Prepare me for…", entity page button, daily-brief items
+  - [ ] 46.4 Appointment variant: what changed since the last appointment + the user's own noted questions (quoted, no interpretation)
+  - _Requirements: 28.1–28.5 · Bench: B11.2_
+
+- [ ] 48. Context-graph agent (observe → decide → act → record)
+  - [ ] 48.1 Graph schema: `AgentDecision`, `Card`; `BECAUSE`, `ABOUT`, `ACTED_ON`, `PRECEDENT`, `SUMMARISES` (design.md §9.4)
+  - [ ] 48.2 Observers (deterministic triggers) + daily background job (observation + rule-based T0 only)
+  - [ ] 48.3 `agent.v1` on-device decision call over context packet + precedents; validator (allowlist, fixed tiers, citations ⊆ packet, no repeat of rejected); executor per tier; trace writer
+  - [ ] 48.4 Living entity cards (`refresh_card`, cited sentences, refreshed on subgraph change)
+  - [ ] 48.5 "Why?" on every brief item / card sentence / proposal → decision trace sheet + graph highlight; agent activity screen with undo and a T0 on/off switch
+  - [ ] 48.6 Scenario set (15) + B12 harness
+  - _Requirements: 29.1–29.9, 25.7a · Bench: B12_
+  - Note: tasks 45 (daily brief) and 46 (prep briefs) are implemented as agent outputs on top of 48.
+
+- [ ] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")
+
+- [ ] **Checkpoint CG** — "How is Tom connected to Rosa?", "Did I take the Kemp Town flat?" (current state + change), "Why did I decline Leeds?" (chain), "What's Daniel's sister's number?" all answered on-device with graph paths shown; B10 targets met or gaps documented.
+
+---
+
+## Phase 6 — Benchmarks and video (Nov 26–27)
 
 - [ ] 28. Run the full benchmark suite
   - [ ] 28.1 B1–B9 on the reference device (`./gradlew connectedAndroidTest -Pbench=true`)
@@ -250,7 +328,7 @@
 
 ---
 
-## Phase 7 — Submission (Day 8 · Nov 29)
+## Phase 7 — Submission (Nov 28–29)
 
 - [ ] 30. Prepare the repository
   - [x] 30.1 README: problem and story, how Firebase AI Logic hybrid is used (routing table), architecture diagram, privacy model and honest limits, benchmark results, setup (Firebase project, `google-services.json`, App Check debug token, AICore Developer Preview, model downloads), demo memory, no-Nano mode, disclosure of AI coding tools and any templates — draft done; update benchmark numbers + Firebase status before submitting
@@ -308,6 +386,11 @@
 | R17 Deep look | 17 |
 | R18 Remote Config | 21 |
 | R19 No-Nano | 26.1 |
+| R25 Context graph | 38, 39, 40, 41, 43 |
+| R26 Graph-grounded context | 42, 43.3 |
+| R27 Resurfacing | 45 |
+| R28 Prep briefs | 46 |
+| R29 Context-graph agent | 48 |
 | R20 Delete all | 26.2 |
 | R21 Cloud agent (P2) | 32 |
 | R22 Stretch (P2) | 33–36 |

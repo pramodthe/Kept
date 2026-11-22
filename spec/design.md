@@ -1,7 +1,7 @@
 # Kept — Design
 
 > Spec set: [requirements.md](requirements.md) (what & why) · **design.md** (how) · [tasks.md](tasks.md) (do)
-> Version 0.4 · 2026-11-21. Requirement references look like **R7.4** (Requirement 7, criterion 4).
+> Version 0.7 · 2026-11-22 (context graph §4.4/§7.4/B10 · second brain §7.7/§7.8/B11 · context-graph agent §9.4, B12). Requirement references look like **R7.4** (Requirement 7, criterion 4).
 
 ---
 
@@ -188,6 +188,88 @@ FROM hop JOIN FactEntity fe ON fe.entity_id = hop.entity_id
 GROUP BY f.id;
 ```
 
+### 4.4 Context graph (R25, R26)
+
+Kept's graph is a **context graph**, not a co-mention index: it models *who is who*, *what is true now versus what changed*, and *what led to what*, and every model call reads its context from a subgraph of it.
+
+**Model**
+
+```
+Nodes:  Entity (person, place, org, project, health, thing)     — who/what
+        Fact   (Event, Decision, Commitment, Instruction,
+                Feeling, Observation, Purchase)                   — what happened / was decided
+Edges:  FactEntity      fact ── involves(role) ──> entity          — participation (existing)
+        Relation        entity ── predicate ──> entity             — typed relationship (NEW)
+        FactLink        fact ── because | led_to | fulfils |
+                                 supersedes | contradicts ──> fact — decision traces + change (NEW use)
+        Evidence        node/edge ── proven_by ──> note span       — provenance (existing, extended to edges)
+Time:   every Fact and Relation has valid_from / valid_to (null = true now)
+```
+
+**Engine: LadybugDB** (the maintained successor of Kùzu; MIT; embedded, in-process, Cypher) compiled for Android arm64 with the NDK (`scripts/build-ladybug-android.sh`, JNI via its Java API without Arrow). The graph lives in its own database directory in app-private storage. **Room keeps app records** (notes, jobs, ledger, to-dos, audit log) and the FTS/vector search indexes; **LadybugDB owns the context graph**. Extraction writes to both in one pipeline step; graph questions (paths, subgraphs, current state, decision chains) are Cypher queries.
+
+**Graph schema (Cypher DDL)**
+
+```cypher
+CREATE NODE TABLE Entity(id INT64 PRIMARY KEY, name STRING, type STRING, aliases STRING[], first_seen DATE, last_seen DATE);
+CREATE NODE TABLE Fact(id INT64 PRIMARY KEY, type STRING, summary STRING, quote STRING, note_id INT64,
+                       valid_from DATE, valid_to DATE, state STRING, confidence STRING, source STRING);
+CREATE NODE TABLE Note(id INT64 PRIMARY KEY, date DATE, kind STRING);
+CREATE REL TABLE RELATED(FROM Entity TO Entity, predicate STRING, qualifier STRING, valid_from DATE, valid_to DATE,
+                         quote STRING, note_id INT64, confidence STRING, source STRING);
+CREATE REL TABLE INVOLVES(FROM Fact TO Entity, role STRING);
+CREATE REL TABLE LINK(FROM Fact TO Fact, kind STRING, quote STRING, source STRING, confidence STRING);  -- because|led_to|fulfils|supersedes|contradicts
+CREATE REL TABLE IN_NOTE(FROM Fact TO Note);
+// Context-graph agent (R29): decisions, actions, precedents and living summaries are graph nodes too
+CREATE NODE TABLE AgentDecision(id INT64 PRIMARY KEY, at TIMESTAMP, trigger STRING, rationale STRING, tool STRING,
+                                tier STRING, args STRING, response STRING, outcome STRING, prompt_version STRING);
+CREATE NODE TABLE Card(entity_id INT64 PRIMARY KEY, text STRING, refreshed_at TIMESTAMP, subgraph_hash STRING);
+CREATE REL TABLE BECAUSE(FROM AgentDecision TO Fact);            // facts the decision relied on (cited)
+CREATE REL TABLE ABOUT(FROM AgentDecision TO Entity);
+CREATE REL TABLE ACTED_ON(FROM AgentDecision TO Fact, effect STRING);  // e.g. fulfils, created, superseded
+CREATE REL TABLE PRECEDENT(FROM AgentDecision TO AgentDecision);  // which past decisions informed this one
+CREATE REL TABLE SUMMARISES(FROM Card TO Fact);                  // every card sentence's sources
+```
+
+**Example queries**
+
+```cypher
+// Daniel's sister's phone number: who is family_of Daniel with qualifier sister, and what do facts about her say?
+MATCH (d:Entity {name:'Daniel'})<-[r:RELATED {predicate:'family_of'}]-(s:Entity) WHERE r.qualifier = 'sister' AND r.valid_to IS NULL
+MATCH (f:Fact)-[:INVOLVES]->(s) RETURN s.name, f.summary, f.quote;
+// How is Tom connected to Rosa? (shortest path over relationships and shared facts, ≤ 4 hops)
+MATCH p = (a:Entity {name:'Tom'})-[* SHORTEST 1..4]-(b:Entity {name:'Rosa'}) RETURN p;
+// What is true now about the flat, and what did it replace?
+MATCH (f:Fact)-[:INVOLVES]->(:Entity {name:'Kemp Town flat'}) WHERE f.valid_to IS NULL
+OPTIONAL MATCH (f)-[:LINK {kind:'supersedes'}]->(old:Fact) RETURN f, old;
+// Why did I decline Leeds?
+MATCH (d:Fact {type:'Decision'})-[:INVOLVES]->(:Entity {name:'Leeds'}) MATCH (d)-[:LINK {kind:'because'}]->(r:Fact) RETURN d, r;
+```
+
+**Relationship vocabulary (closed, R25.1)** — the validator rejects anything else; inverse edges are derived, not stored:
+
+| Predicate | Subject → object | Inverse (derived) |
+|---|---|---|
+| `family_of` (qualifier: mother, sister, aunt…) | person → person | `family_of` (role inverted via a small table) |
+| `partner_of`, `ex_partner_of`, `friend_of`, `colleague_of` | person → person | symmetric |
+| `manages` / `reports_to` | person → person | each other's inverse |
+| `works_at`, `client_of`, `studies_at` | person → org | `employs`, `has_client` |
+| `lives_in`, `located_in`, `owns`, `part_of` | person/org/thing → place/thing | `home_of`, `contains`, `owned_by`, `has_part` |
+
+**Extraction (extract.v4).** The `Extraction` schema gains `relations: [{subject, predicate, qualifier?, object, quote}]` and per-fact `updates?` (free text naming the earlier decision/state this note changes, e.g. "the Kemp Town flat decision"). One on-device call per chunk, as today (Nano's burst rate limit makes a second call per note expensive). The Validator grounds relation quotes exactly like fact quotes; subject/object go through the EntityResolver; the predicate must be in the vocabulary.
+
+**Supersession (R25.3–25.4)** — deterministic first, model only to confirm:
+1. Candidates: earlier *accepted* facts of the same type (Decision, Commitment, Observation-of-state) sharing a subject entity, whose summaries are similar (cosine ≥ 0.75 on fact vectors **or** keyword overlap ≥ 0.5), or the earlier fact named by `updates`.
+2. Cue rule: the new quote contains a change cue ("changed my mind", "after all", "instead", "no longer", "actually", "decided to … after all", "cancelled", "moved to") → supersede directly.
+3. Otherwise ask Nano a yes/no `supersedes.v1` question on the two **summaries only** (≤ 150 tokens, `ONLY_ON_DEVICE`, batched per note).
+4. Write: old.valid_to = new.valid_from, old.superseded_by = new.id, FactLink(new, supersedes, old). Relations supersede by (subject, predicate) for single-valued predicates (`lives_in`, `works_at`, `manages`).
+
+**Decision traces (R25.5–25.6).** Within a note: a fact's `reason` text is grounded to another fact of the same note (Observation/Feeling) → `because`; "so / which meant / as a result" cues → `led_to`. Across notes: an Event that matches an open Commitment (same person + overlapping keywords/amount, e.g. "paid Priya back £40" ↔ "pay Priya back £40") → `fulfils`, and the linked to-do is closed (audit-logged, undoable).
+
+**Queries.** `currentRelations(entity)`, `relationHistory(entity)`, `pathBetween(a, b, maxHops=3)` (BFS over Relation ∪ FactEntity, preferring Relation edges), `decisionChain(fact)` (follow because/led_to/supersedes both ways, depth ≤ 3) — recursive CTEs, all on-device.
+
+**Why LadybugDB, and why not the others (v0.5 decision, 2026-11-22).** FalkorDB Lite is a Python/Node wrapper that starts a `redis-server` + FalkorDB module subprocess (SSPL) — no Android/JVM build. CozoDB has an Android build but is unmaintained since 2024. LadybugDB is embedded and in-process (the "SQLite of graphs" in the literal sense), actively maintained, Cypher, MIT; it has no Android release, so Kept builds it from source with a two-line patch (drop OpenSSL, used only for downloading extensions over HTTPS — Kept never loads extensions from the network). The graph sits behind a `ContextGraph` interface (`subgraph()`, `path()`, `currentState()`, `chain()`).
+
 ---
 
 ## 5. Processing pipeline and background execution
@@ -348,13 +430,46 @@ data class RetrievalTrace(
   val evidence: Evidence, val noteDate: LocalDate, val confidence: String)
 ```
 
-### 7.4 Context assembly (R7.2)
+### 7.4 Context assembly — the context packet (R7.2, R26)
 
-Top results are de-duplicated by note, then packed greedily until the budget: each source is `[n] (date, type) summary — "quote"`. Facts outrank raw chunks; at most 2 chunks per note. The assembled context is redacted (§8) before the answer call.
+Retrieval (§7.1–7.2) finds the *seed* nodes; the answer context is then built from the **subgraph** around them, not from a flat snippet list:
+
+```
+WHO        [PERSON_2] — sister of [PERSON_1]; lives in [PLACE_1] (since Oct)        ← entity cards: current relations
+NOW        (2026-10-27, Decision, current) Took the [PLACE_1] flat with [PERSON_3] [4]
+CHANGED    (2026-10-14, Decision, superseded 27 Oct) Declined the flat — too expensive [5]
+WHY        [4] because: rent split makes it affordable [6]                          ← decision chain
+SOURCES    [4] "Priya and I are going to take it together — £575 each"              ← numbered quotes
+           [5] … [6] …
+```
+
+Budget split (of the policy context budget): entity cards ≤ 20%, current facts + changes + chains ≤ 50%, numbered quotes ≥ 30%. Current facts come before superseded ones; at most 2 raw chunks per note; "Who is X?" puts X's entity card and introduction first. The whole packet is redacted (§8) and leak-checked before the `PREFER_ON_DEVICE` answer call; citations still refer to the numbered quotes, so the verifier (§7.6) is unchanged. The prompt (answer.v3) tells the model to prefer NOW over CHANGED and to explain changes.
 
 ### 7.5 Vector index
 
 All vectors (256-dim, L2-normalized) are loaded into one contiguous `FloatArray` at start-up; search is a dot-product loop (exact, 100% recall). At ≤ 10k items this is estimated at single-digit milliseconds on the reference device (benchmarked in B8). An HNSW store (ObjectBox) can be swapped behind `VectorIndex` if ever needed.
+
+
+### 7.6 Answer verifier (R7.3, R9.7)
+
+After rehydration, every sentence's numbers, amounts, dates and times must appear in the sources that sentence cites (`retrieval/Verifier.kt`); leftover privacy tokens mean rehydration failed. Unverified values are shown inline ("Couldn't verify £45 against the cited notes"). Answers with no valid citation become refusals.
+### 7.7 Resurfacing: daily brief and nudges (R27)
+
+Deterministic candidate queries over the context graph (Cypher on LadybugDB; dates resolved in device time):
+
+| Candidate | Query sketch | Reason line |
+|---|---|---|
+| Due / overdue promise | `MATCH (c:Fact {type:'Commitment'}) WHERE c.valid_to IS NULL AND c.due <= $today+3 AND NOT (c)<-[:LINK {kind:'fulfils'}]-()` | "You said you'd call Daniel by Thursday [n]" |
+| Open promise to a person | commitments `INVOLVES` a person, unfulfilled | "You still owe Priya the book [n]" |
+| Quiet relationship | person with ≥ 3 mentions whose last mention exceeds 1.5 × their median gap | "You haven't mentioned Mum in 3 weeks (usually weekly)" |
+| Recent change | `LINK {kind:'supersedes'}` created in the last 7 days | "Kemp Town flat: changed from declined → taking it [n]" |
+| Reminder today | Room `Reminder` firing today | "Reminder: call Daniel at 18:00" |
+
+Ranking: overdue > due today > due ≤ 3 days > changes > quiet relationships; ties by recency. Top 5. Template text is always available; when the app is in the foreground, Nano may rephrase the list (`brief.v1`, ≤ 120 words, citations preserved). A daily WorkManager job computes candidates (no model call — AICore is foreground-only) and, if enabled, posts one local notification with a name + short phrase. Dismiss / snooze / done are stored (`BriefItemState(key, state, until)`), keyed by the source fact id + its validity so a changed item resurfaces.
+
+### 7.8 "Prepare me for…" briefs (R28)
+
+`PrepBrief(subject)`: resolve the subject to an entity (or an appointment fact) → subgraph: current relations, last 3 interactions (Events involving the entity), open commitments both directions, decisions/changes involving it in the last 90 days, related people (1 hop) → context packet (§7.4) → `prep.v1` on-device prompt: "Write a brief of at most 150 words in second person; one line per item; cite every line [n]; quote the user's own words for health items; no advice." → verifier (§7.6) → screen with citations, "Open on graph", and "Add to-do" on open promises. Entry points: Ask ("Prepare me for…" pattern), entity page button, daily brief item for upcoming promises/reminders naming a person.
 
 ---
 
@@ -428,6 +543,43 @@ request → QueryParser (intent=action?) → AiClient ONLY_ON_DEVICE → ToolCal
 ```
 
 Commitments with explicit due expressions found during extraction are turned into suggestions by `CommitmentParser` (deterministic date parsing; no model call) (R12.7).
+
+### 9.4 Context-graph agent (R29)
+
+```
+          ┌──────────── observe (deterministic, any time) ─────────────┐
+ triggers │ note processed · commitment due/overdue · supersession ·    │
+          │ quiet relationship · reminder/appointment soon · review ·   │
+          │ first open of the day                                       │
+          └───────────────┬─────────────────────────────────────────────┘
+                          ▼
+   decide (foreground, ONLY_ON_DEVICE, agent.v1)
+     input: context packet (§7.4) for the trigger's subgraph
+            + top-3 precedents: AgentDecisions on the same entities/tool, with the user's response
+     output (@Generable): [{tool, args, rationale, cites:[fact ids], tier?}]  — ≤ 3 per trigger
+                          ▼
+   validate (code): tool ∈ allowlist · tier from the tool table (model cannot raise autonomy) ·
+                    cites ⊆ packet node ids (else drop) · not a repeat of a rejected decision on unchanged facts ·
+                    dates via DateResolver · targets exist
+                          ▼
+   act:  T0 → execute now (transaction), audit + undo payload
+         T1 → queue as a proposal: preview card in the daily brief / Ask / entity page → confirm → execute
+         T2 → draft only (never sent)
+                          ▼
+   record: AgentDecision node + BECAUSE / ABOUT / ACTED_ON / PRECEDENT edges; user response and outcome updated later
+```
+
+| Tool | Tier | Effect |
+|---|---|---|
+| `link_fulfils(event, commitment)` | T0 | `LINK fulfils`; close the commitment (and its to-do) |
+| `link_because / link_led_to` | T0 | decision-trace edge with cited quote |
+| `refresh_card(entity)` | T0 | re-generate the entity card from its subgraph (cited sentences) |
+| `suggest_merge(a, b)` | T0 | creates a review item only |
+| `add_action`, `set_due_date`, `complete_action`, `create_note`, `append_to_note` | T1 | existing agent tools (§9.1), now proposed by the agent too |
+| `prepare_brief(subject)` | T1 | prep brief shown as a card |
+| `draft_message(person, intent)` | T2 | a draft the user can copy; Kept never sends |
+
+**Precedent retrieval:** `MATCH (d:AgentDecision)-[:ABOUT]->(e:Entity) WHERE e.id IN $entities AND d.tool = $tool RETURN d ORDER BY d.at DESC LIMIT 3`. Rejections with unchanged cited facts block the same proposal (R29.5). **Background:** the daily WorkManager job runs observation + T0 rules that need no model (e.g. `fulfils` by exact amount + person match); model decisions wait for foreground (R29.8). **Explainability:** every brief item, card sentence and proposal has **Why?** → the AgentDecision with its cited facts and precedents, highlighted on the graph.
 
 ### 9.3 Cloud path (P2)
 
@@ -541,6 +693,8 @@ Remote Config keys:
 | `questions.jsonl` | 25 questions: expected source note ids, expected answer key points, 5 marked unanswerable |
 | `actions.jsonl` | 10 requests with expected tool + args |
 | `redaction.jsonl` | 5 notes with expected token maps and planted PII (emails, phones, nicknames) |
+| `relations_expected.jsonl` | Golden typed relationships (subject, predicate, qualifier, object, note id) for B10.1 |
+| `graph_questions.jsonl` | Questions tagged `current_state`, `why`, `multi_hop`, `path` with expected answers/notes for B10.2–B10.4 |
 
 The same data powers the in-app demo memory (labelled synthetic).
 
@@ -557,6 +711,9 @@ The same data powers the in-app demo memory (labelled synthetic).
 | B7 | Routing | Scripted demo session | % of AI calls with `ON_DEVICE` source | ≥ 90% |
 | B8 | Latency | 20 runs each, cold and warm | p50/p95: extraction per note, Ask end to end, vector search over 10k synthetic vectors, embed one chunk | ≤ 10 s / ≤ 6 s / ≤ 20 ms (p50), report p95 |
 | B9 | On-device vs cloud answers (report only) | Same redacted contexts answered `ONLY_ON_DEVICE` vs `ONLY_IN_CLOUD` | key-point coverage delta | report (supports routing story) |
+| B12 | Context-graph agent | 15 scripted scenarios over the Maya memory (payment fulfils promise, due promise, changed decision, quiet relationship, appointment soon, repeated rejected proposal) | correct tool + tier, citation validity, precedent respected, unconfirmed T1/T2 executions | ≥ 80%, 100%, 100%, 0 |
+| B11 | Second brain | Scripted "today" dates over the Maya memory → daily brief items vs expected; 6 prep briefs (3 people, 1 project, 1 place, 1 appointment) vs expected key points | brief recall/precision; prep key points, citation validity | ≥ 80%/80%; ≥ 80%, 100% |
+| B10 | Context graph | Relations vs `relations_expected`; `graph_questions` answered with context packet vs snippet list at equal budget | relation P/R; current-state, why, multi-hop accuracy; packet − snippets coverage | ≥ 85%/70%; ≥ 90%, ≥ 80%, ≥ 80%; ≥ +10 pts |
 
 ### 12.3 Harness
 
@@ -626,7 +783,8 @@ The same data powers the in-app demo memory (labelled synthetic).
 | Capability | Choice | Alternatives rejected (why) |
 |---|---|---|
 | Generation | Firebase AI Logic hybrid (Nano 4 + cloud Gemini) | — (required) |
-| Storage + graph | Room/SQLite, graph tables, recursive CTE, FTS4 | CozoDB (abandoned since 2023/24; 4 KB-aligned `.so`); FalkorDB Lite (Python/Node + Redis subprocess, no Android); Kuzu (archived Oct 2025, ~320 MB lib); LadybugDB (no Android build); ObjectBox (optional later; closed core, no FTS) |
+| Context graph | **LadybugDB** (embedded Cypher graph DB, Kùzu successor, MIT) built for Android arm64 with the NDK (§4.4) | FalkorDB Lite (Redis subprocess, Python/Node only, SSPL module); CozoDB (unmaintained); Kùzu (archived); SQLite-as-graph (rejected v0.5: wrong abstraction for paths/time/causality) |
+| App records + search | Room/SQLite: notes, jobs, ledger, to-dos, audit; FTS4 index | — | CozoDB (abandoned since 2023/24; 4 KB-aligned `.so`); FalkorDB Lite (Python/Node + Redis subprocess, no Android); Kuzu (archived Oct 2025, ~320 MB lib); LadybugDB (no Android build); ObjectBox (optional later; closed core, no FTS) |
 | Vector search | Brute-force cosine in Kotlin (**verified:** 10k×256 p50 2.2 ms) | Qdrant Edge (beta, Python/Rust only, Android needs Rust/UniFFI build); sqlite-vec (alpha, no Android build); Couchbase Lite (vectors Enterprise-only); LanceDB/USearch/FAISS (self-builds) |
 | Embeddings | **Verified Day 1:** EmbeddingGemma 300M (`embedding_gemma.task`, int4/int8, 184 MB) via MediaPipe `TextEmbedder` (`tasks-text:1.2.3`), 768→**256 dims** Matryoshka + L2 norm; top-1 8/8 on the spike probes, p50 490 ms/embed. EmbeddingGemma 2 (`.litertlm`, same API via LiteRT-LM) = optional upgrade | Firebase AI Logic (no embeddings); ML Kit GenAI Embedding (needs AICore Developer Preview enrollment, 256-token cap); USE/MobileNet (weak, no shared space); MobileCLIP/SigLIP via ONNX (custom pipeline) |
 | Speech-to-text | **Verified Day 1:** platform on-device `SpeechRecognizer` (API 33 `EXTRA_AUDIO_SOURCE` for files, mic for live) — 605 ms per 14 s, WER 15%; ML Kit GenAI Speech Recognition used only if `checkStatus()==AVAILABLE` and a probe succeeds (Advanced is gated off on the reference device: `AICORE_NOT_ENABLED_RUNTIME_LIMITS`); entity-alias snapping post-pass for names | Firebase audio (cloud only — media never leave); Whisper via whisper.cpp/sherpa-onnx (75 MB+, NDK; last resort) |

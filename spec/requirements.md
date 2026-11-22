@@ -3,7 +3,7 @@
 > **Kept — Remembers for you. Tells no one.**
 >
 > Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [tasks.md](tasks.md) (do)
-> Version 0.4 · 2026-11-21 · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
+> Version 0.7 · 2026-11-22 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 — decision traces for agent decisions; Distil/Express are agent outputs) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
 ---
@@ -12,12 +12,15 @@
 
 ### Product
 
-Kept is a private Android app that acts as a digital memory and personal assistant. The user captures anything — a diary entry, a voice note, shared text, a photo of a receipt — with no title, folder or tag. Gemini Nano 4, running on the phone through Firebase AI Logic, extracts the people, promises, decisions, instructions, purchases and feelings inside it into a **knowledge graph stored only on the device**, every fact backed by an exact quote. The user asks questions about their own life and gets answers with citations whose trace shows the quote, the note, the date, the confidence and why it matched. The user asks Kept to do things, and it shows exactly what it will do before doing it.
+**Kept is a private second brain**: a trusted external memory that captures everything, organises itself, brings the right things back at the right time, and helps you act — so your own brain can think instead of trying to hold everything. It follows the second-brain loop (Capture → Organise → Distil → Express) with one difference from every other second-brain tool: **it does the organising for you, on your phone**.
+
+Kept is a private Android app that acts as a digital memory and personal assistant. The user captures anything — a diary entry, a voice note, shared text, a photo of a receipt — with no title, folder or tag. Gemini Nano 4, running on the phone through Firebase AI Logic, extracts the people, promises, decisions, instructions, purchases and feelings inside it into a **context graph stored only on the device**: who is who (typed relationships), what is true *now* versus what changed (time and supersession), and what led to what (decision traces) — every node and edge backed by an exact quote. Questions and actions are answered from the relevant **subgraph**, not from loose text snippets. The user asks questions about their own life and gets answers with citations whose trace shows the quote, the note, the date, the confidence and why it matched. The user asks Kept to do things, and it shows exactly what it will do before doing it.
 
 When a question is too big for the phone, Kept escalates to cloud Gemini **only after a preview and explicit consent, and only ever with redacted text**: by default a pseudonymized outline of the relevant part of the graph, or — if the user chooses — one specific item with every name and identifier replaced. Every AI call shows where it ran.
 
 - **Tagline:** *Remembers for you. Tells no one.*
-- **Positioning:** *Kept isn't a health app. It's a memory.*
+- **Positioning:** *Kept is your private second brain. It isn't a health app — it's a memory.*
+- **Second-brain loop:** **Capture** (talk, type, share, snap — no titles or folders) → **Organise** (Gemini Nano builds the context graph on the phone) → **Distil** and **Express** — both done by one **context-graph agent** that observes the graph, decides with traceable reasons, acts through allowlisted tools, and writes its own decisions back into the graph (living summaries, daily brief, "Prepare me for…", reminders, links).
 - **Short description:** Kept is a private memory for your life. Speak, type or snap anything; Kept understands it on your phone with Gemini Nano, answers questions with the exact note it came from, and only ever sends the cloud redacted text — never your name, never your words.
 
 ### Problem
@@ -61,7 +64,10 @@ When a question is too big for the phone, Kept escalates to cloud Gemini **only 
 
 ### Core insights (the pitch to judges)
 
-1. **The graph is how a small model remembers a year.** Nano takes ~4,000 tokens per request; a hybrid ranker over the graph selects the ~2,000 tokens that matter.
+1. **A context graph is how a small model remembers a year.** Nano takes ~4,000 tokens per request; Kept hands it a compact subgraph — who these people are to each other, what is true now, what led to what — plus the few quotes that prove it, instead of pages of text.
+1c. **Decisions are part of memory — yours and the agent's.** Every decision is a trace: what it relied on (graph nodes), what was proposed, what you approved or rejected, what happened. The agent reasons from these traces and from your precedents, so it learns your way of doing things — privately, and always explainable ("why did Kept suggest this?").
+1b. **A second brain must bring things back, not just answer.** Kept resurfaces open promises, people you are about to see and what changed — computed from the graph on the phone — and prepares cited one-page briefs before the moments that matter.
+1a. **Memory is relational and changes over time.** "Daniel's sister's number" lives in a note that never mentions Daniel; "did I take the flat?" has three contradictory notes. Only typed edges and supersession answer these correctly — a chatbot over notes cannot.
 2. **Structure is safe to share; content is not.** The cloud gets a redacted outline of your life, not your words.
 3. **The model proposes; local code decides.** Every action is allowlisted, validated, previewed, audited and undoable.
 
@@ -94,6 +100,11 @@ When a question is too big for the phone, Kept escalates to cloud Gemini **only 
 | 21 | Multi-step agent (cloud) | P2 |
 | 22 | Stretch features | P2 |
 | 23 | Quality and performance benchmarks | P0 |
+| 25 | Context graph: typed relationships, time and supersession, decision traces | P0 |
+| 26 | Graph-grounded context for answers, actions and Reflect | P0 |
+| 27 | Resurfacing: daily brief and nudges | P0 |
+| 28 | "Prepare me for…" briefs | P0 |
+| 29 | Context-graph agent: observe → decide → act → record decision traces | P0 |
 | 24 | Hackathon compliance | P0 |
 
 ### Non-goals
@@ -117,6 +128,21 @@ Cloud sync, multi-device or backup of personal data · importing email/calendar/
 | Inference source | The SDK's report of where a request ran: on-device or in the cloud |
 | Ledger | Local record of every payload sent to the cloud |
 | Audit log | Local record of every action the agent executed |
+| Context graph | The on-device graph of entities, facts, typed relationships, validity intervals and decision links that the AI reads its context from and writes back to |
+| Relationship (edge) | A typed, directed link between two entities (`sister_of`, `works_at`, `manages` …) with a validity interval and evidence |
+| Validity interval | `valid_from` / `valid_to` of a fact or relationship; open-ended means "true now" |
+| Supersession | Marking an older fact or relationship as replaced by a newer one about the same subject (e.g. "declined the flat" → "took the flat") |
+| Decision trace | Links between facts: *because* (reason), *led_to* (consequence), *fulfils* (commitment → completion), *contradicts* |
+| Context packet | The compact, redacted serialization of the relevant subgraph given to a model |
+| Second brain | A trusted external system that captures, organises, distils and resurfaces what you know so you can act on it (Capture → Organise → Distil → Express) |
+| Resurfacing | Kept bringing something back without being asked (due promises, people you haven't contacted, what changed) |
+| Daily brief | A short, cited, on-device summary of what matters today, computed from the context graph |
+| Prep brief | A one-page, cited brief for an upcoming moment ("Prepare me for seeing Daniel") |
+| Entity card | A living, cited summary of a person, place, project or thread: who/what it is, current relationships, open items, last change — maintained by the agent as a graph node |
+| Context-graph agent | The on-device agent that observes graph triggers, decides using the relevant subgraph and precedents, acts through allowlisted tools, and records its decisions as traces |
+| Agent decision trace | `AgentDecision —because→ facts —proposed→ action —(approved/rejected/undone)→ outcome`, stored in the graph |
+| Precedent | A past decision trace (especially the user's approvals/rejections) used to inform a new decision |
+| Autonomy tier | Risk class of a tool: T0 graph upkeep (automatic, logged, undoable), T1 user-visible change (preview + confirm), T2 anything leaving the phone or contacting others (never automatic; drafts only) |
 
 ---
 
@@ -211,7 +237,7 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 **User story:** As Maya, I want insight across months of my life without uploading my diary, so that I get real reflection safely.
 
 1. WHEN the user starts a reflection, THE system SHALL let the user choose a question and a time window.
-2. THE system SHALL build the reflection payload only from accepted facts grouped by entity and ISO week, and SHALL exclude evidence quotes and note text.
+2. THE system SHALL build the reflection payload only from the context graph — accepted facts, relationship edges, supersessions and decision-trace links grouped by entity and ISO week (Requirement 26.5) — and SHALL exclude evidence quotes and note text; a fact summary that repeats eight or more consecutive words of its note SHALL be replaced by a structure-only line.
 3. THE system SHALL redact the payload (Requirement 9) before showing it to the user.
 4. THE system SHALL show a consent preview containing the exact payload and a plain-language summary, and SHALL let the user exclude categories (e.g., Health).
 5. WHEN the user confirms, THE system SHALL send the payload in `ONLY_IN_CLOUD` mode; THE system SHALL NOT send anything before confirmation.
@@ -291,6 +317,8 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 2. THE system SHALL provide an entity page showing first and last mention, a timeline of facts, related entities and source notes.
 3. THE system SHALL render an interactive graph of the selected entity's one- and two-hop neighborhood using only bundled local assets, with no network access.
 4. WHEN the user taps a node or edge, THE system SHALL show its evidence quote and source note.
+4a. THE graph view SHALL draw typed, directed, labelled relationship edges (e.g. "Rosa —sister of→ Daniel"), distinguish them from co-mention, and SHALL offer a time control that shows the graph as of a chosen date (superseded edges hidden or dimmed).
+4b. THE entity page SHALL show current relationships first and a "what changed" history with dates.
 5. WHEN the user opens "why this answer", THE system SHALL highlight the answer's retrieval path in the graph.
 
 ### Requirement 16 — Corrections and feedback rules (P1)
@@ -350,6 +378,67 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 3. WHERE encryption at rest is enabled, THE system SHALL encrypt the database with a key held in Android Keystore.
 4. WHERE export is enabled, THE system SHALL export notes and graph to a local JSON file.
 
+### Requirement 25 — Context graph (P0)
+
+**User story:** As Maya, I want Kept to understand how the people and events in my life relate, what is true now versus what changed, and why I decided things, so that it remembers like a person would rather than searching my words.
+
+1. WHEN a note is processed, THE system SHALL extract typed, directed relationships between entities from a closed vocabulary (person–person: `family_of` with a role, `partner_of`, `friend_of`, `colleague_of`, `manages`, `reports_to`; person–place/org: `lives_in`, `works_at`, `client_of`, `owns`; other: `part_of`, `located_in`), each backed by an exact quote, in `ONLY_ON_DEVICE` mode.
+2. THE system SHALL store relationships as graph edges between entity nodes, separately from co-mention, with a validity interval, confidence, source (model, rule or user) and evidence.
+3. WHEN a new fact or relationship updates, reverses or replaces an earlier one about the same subject, THE system SHALL mark the earlier one as superseded (setting its `valid_to` and a link to the newer one) and SHALL keep both.
+4. THE system SHALL answer "what is true now" from non-superseded facts and relationships, and SHALL show the change history when asked or when relevant.
+5. WHEN a note states a reason, consequence, or the completion of a promise, THE system SHALL create decision-trace links (`because`, `led_to`, `fulfils`, `contradicts`) between the facts involved, within and across notes.
+6. WHEN a commitment is fulfilled by a later event (e.g. "pay Priya back" → "paid Priya back £40"), THE system SHALL link them and mark the commitment and any to-do created from it as done.
+7. THE system SHALL let the user view, correct, re-type, re-link or delete any relationship or link, and user-sourced edges SHALL never be overwritten by the pipeline.
+7a. Decision traces SHALL cover both the user's decisions (from notes) and the agent's decisions (R29.4), in the same graph, so that "why" questions can follow either.
+8. THE system SHALL support path queries between two entities ("How is Tom connected to Rosa?") and SHALL return the path with evidence for each hop.
+9. THE system SHALL keep the whole context graph on the device and offline.
+
+### Requirement 26 — Graph-grounded context (P0)
+
+**User story:** As Maya, I want answers, actions and reflections to be built from what Kept knows about my world, so that they are correct about people, current state and causes — not just similar text.
+
+1. WHEN answering a question, THE system SHALL assemble a context packet from the relevant subgraph: entity cards (who/what, current relationships), current facts before superseded history, decision chains, then numbered supporting quotes — within the on-device token budget.
+2. THE system SHALL prefer current (non-superseded) facts in answers and SHALL say when something changed ("you declined it on 14 Oct, then took it with Priya on 27 Oct").
+3. WHEN a question asks "why", THE system SHALL follow decision-trace links and cite each step.
+4. WHEN resolving an action's targets (people, notes, to-dos), THE agent SHALL use the context graph and SHALL link the created action back to the person and source fact as graph edges.
+5. THE Reflect outline SHALL be a redacted subgraph: tokenized entities, relationship edges, validity changes and decision chains grouped by week — never quotes or note text.
+6. THE retrieval trace SHALL show the graph path used for each source, and the graph view SHALL be able to highlight it.
+
+### Requirement 27 — Resurfacing: daily brief and nudges (P0)
+
+**User story:** As Maya, I want Kept to bring the right things back to me before I have to ask, so that I stop dropping promises and losing track of people.
+
+1. THE system SHALL compute resurfacing candidates from the context graph on the device, deterministically and without a model call: commitments due today or overdue, commitments due in the next 3 days, people with open promises, people not mentioned for longer than their usual gap (only for people mentioned at least 3 times), decisions superseded in the last 7 days, and reminders firing today.
+2. WHEN the app is opened for the first time on a day, THE system SHALL show a daily brief of at most 5 items, ranked by urgency then recency, each with a one-line reason and a citation to its source note.
+3. WHILE the app is in the foreground, THE system MAY phrase the brief with Gemini Nano (`ONLY_ON_DEVICE`); otherwise it SHALL use template text, so that briefs and notifications never depend on background model use.
+4. WHERE the user enables it, THE system SHALL post at most one local notification per day with the top item, generated on the device; notification text SHALL contain no more than a name and a short phrase.
+5. THE user SHALL be able to dismiss, snooze, or mark an item done from the brief; dismissals SHALL be remembered so the same item is not resurfaced again unless it changes.
+6. THE system SHALL NOT send any resurfacing data off the device.
+
+### Requirement 28 — "Prepare me for…" briefs (P0)
+
+**User story:** As Maya, before I see someone or go to an appointment, I want a one-page brief of what I know, so that I walk in remembering instead of guessing.
+
+1. WHEN the user asks "Prepare me for …" (a person, an appointment, a meeting, a place) or taps **Prepare** on an entity page, THE system SHALL build a brief from the context graph: who or what it is to the user (current relationships), last interaction, open promises in both directions, recent decisions and what changed, and related people — each line cited to its source note.
+2. THE system SHALL generate the brief on the device (`ONLY_ON_DEVICE`) from a redacted-capable context packet and SHALL keep it to about 150 words plus citations.
+3. WHERE the subject is an appointment with a health professional, THE brief SHALL list what changed since the last appointment and the questions the user noted down, quoting the user's own notes and making no medical interpretation.
+4. IF the graph has fewer than 2 facts about the subject, THEN THE system SHALL say it doesn't know much yet and show what it has.
+5. WHEN an upcoming reminder or commitment names a person, THE daily brief SHALL offer "Prepare me for …" for that person.
+
+### Requirement 29 — Context-graph agent (P0)
+
+**User story:** As Maya, I want my second brain to notice what matters, decide what to do about it using everything it knows about my life, do the safe things itself and ask me about the rest — and always be able to tell me why.
+
+1. THE agent SHALL run an **observe → decide → act → record** loop on the device. Observation triggers SHALL include: a note processed, a commitment becoming due or overdue, a supersession, a quiet relationship, an upcoming reminder/appointment, a fact entering review, and the first app open of the day.
+2. WHEN deciding, THE agent SHALL use Gemini Nano in `ONLY_ON_DEVICE` mode over a context packet of the relevant subgraph **plus matching precedents** (earlier decision traces on the same people/types), and SHALL output decisions that cite the graph nodes they rely on; decisions citing no node SHALL be discarded.
+3. THE agent SHALL act only through allowlisted tools, each assigned an autonomy tier: **T0 graph upkeep** (link facts, mark a commitment fulfilled, refresh an entity card, merge-suggest entities) — executed automatically, logged and undoable; **T1 user-visible changes** (reminders, to-dos, notes, due dates) — preview and explicit confirmation; **T2 external** (messages, calls, sharing, cloud) — never executed automatically; the agent MAY prepare a draft for the user.
+4. THE agent SHALL record every decision as a trace in the graph — trigger, cited nodes, proposed action, tier, the user's response (approved / edited / rejected / snoozed / undone) and the outcome — and SHALL never delete traces except on user request or Delete everything.
+5. WHEN a similar situation recurs, THE agent SHALL retrieve precedents and SHALL prefer what the user approved before (e.g. evening reminders over morning) and SHALL NOT repeat a proposal the user rejected unless the underlying facts changed.
+6. THE agent SHALL maintain **entity cards** (living summaries) as graph nodes derived from the subgraph, refreshing a card when its subgraph changes, with every sentence cited.
+7. THE daily brief (R27) and "Prepare me for…" briefs (R28) SHALL be produced by the agent's decisions and SHALL show a **Why?** that opens the decision trace.
+8. WHILE the app is not in the foreground, THE agent SHALL only run deterministic observation and T0 actions that need no model call; model-based decisions SHALL wait for the foreground (AICore restriction).
+9. THE user SHALL be able to see the agent's recent decisions, undo any T0/T1 action, and switch automatic T0 actions off.
+
 ### Requirement 23 — Quality and performance benchmarks (P0)
 
 **User story:** As the builder, I want measurable quality targets on a fixed benchmark, so that I know the product works and can show judges evidence.
@@ -373,6 +462,16 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 | B6.1 | Receipt fields correct (merchant, date, total) | ≥ 85% |
 | B7.1 | Share of AI calls run on-device in the demo session | ≥ 90% |
 | B8.1 | Latency p50: extraction per note / Ask end to end / vector search | ≤ 10 s / ≤ 6 s / ≤ 20 ms (adjust after Day 1) |
+| B10.1 | Relationship extraction precision / recall on the golden relations | ≥ 85% / ≥ 70% |
+| B10.2 | "What is true now" questions answered with the current state (changed decisions) | ≥ 90% |
+| B10.3 | "Why" questions whose answer cites the reason via a decision-trace link | ≥ 80% |
+| B10.4 | Multi-hop questions (answer note never names the asked-about entity) answered correctly | ≥ 80% |
+| B10.5 | Context packet vs snippet list: key-point coverage at equal token budget | packet ≥ snippets + 10 points |
+| B11.1 | Daily brief on scripted "today" dates: expected items present (recall) / irrelevant items (precision) | ≥ 80% / ≥ 80% |
+| B11.2 | Prep briefs: expected key points present / lines with a valid citation | ≥ 80% / 100% |
+| B12.1 | Agent decisions on scripted scenarios: correct action and tier / decisions citing ≥ 1 valid graph node | ≥ 80% / 100% |
+| B12.2 | Precedent: after a rejection, the same proposal is not repeated when facts are unchanged | 100% |
+| B12.3 | T1/T2 actions executed without user confirmation | 0 |
 
 3. THE system SHALL publish benchmark results in the repository README.
 
