@@ -216,12 +216,25 @@ object KeptCatalog {
         }
     }
 
+    /** A fact that a later one replaced: struck through, muted, with "changed Oct 27" (R25.4 — history stays visible). */
     @Composable
-    private fun DatedRow(date: String, text: String, onClick: (() -> Unit)?, trailing: @Composable (() -> Unit)? = null) {
+    private fun FactText(text: String, changed: String?, modifier: Modifier = Modifier) {
+        if (changed == null) { Text(text, style = MaterialTheme.typography.bodyMedium, modifier = modifier); return }
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = K.muted(),
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+            Box(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(changed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+    }
+
+    @Composable
+    private fun DatedRow(date: String, text: String, onClick: (() -> Unit)?, changed: String? = null, trailing: @Composable (() -> Unit)? = null) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 4.dp),
             verticalAlignment = Alignment.Top) {
             Text(date, style = MaterialTheme.typography.bodySmall, color = K.muted(), modifier = Modifier.width(52.dp).padding(top = 2.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            FactText(text, changed, Modifier.weight(1f))
             if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
         }
     }
@@ -287,7 +300,7 @@ object KeptCatalog {
                 }
                 if (fs.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel("Recent")
-                    fs.take(4).forEach { r -> DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) }
+                    fs.take(4).forEach { r -> DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }, changed = s(r, "changed")) }
                 }
             }
         }
@@ -397,7 +410,7 @@ object KeptCatalog {
             Shell(modifier) {
                 Header(Icons.Outlined.EditNote, title ?: "Memories", s(obj(d), "about"), MaterialTheme.colorScheme.tertiary)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rs.forEach { r -> DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) }
+                    rs.forEach { r -> DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }, changed = s(r, "changed")) }
                 }
             }
         }
@@ -418,7 +431,7 @@ object KeptCatalog {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("${r["date"]}", style = MaterialTheme.typography.bodySmall, color = K.muted())
-                                Text("${r["text"]}", style = MaterialTheme.typography.bodyMedium)
+                                FactText("${r["text"]}", s(r, "changed"))
                             }
                         }
                     }

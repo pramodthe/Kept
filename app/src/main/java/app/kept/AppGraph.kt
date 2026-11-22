@@ -41,7 +41,13 @@ class AppGraph private constructor(val context: Context) {
 
     /** Keeps the graph in step with Room after any change to a note's facts (at-least-once; failures are logged). */
     fun syncGraph(noteId: Long) {
-        scope.launch { runCatching { contextGraph.syncNote(noteId) }.onFailure { app.kept.graph.GraphDb.warn("graph sync failed for note $noteId", it) } }
+        scope.launch {
+            runCatching {
+                contextGraph.syncNote(noteId)
+                // A new note can replace earlier facts (R25.3): recompute supersession and resync what changed.
+                (app.kept.extract.Supersession.run(db) - noteId).forEach { contextGraph.syncNote(it) }
+            }.onFailure { app.kept.graph.GraphDb.warn("graph sync failed for note $noteId", it) }
+        }
     }
 
     val drainer: ForegroundDrainer by lazy {
@@ -68,6 +74,7 @@ class AppGraph private constructor(val context: Context) {
                 runCatching {
                     contextGraph.backfillIfNeeded()
                     app.kept.extract.RelationMaintenance.runIfNeeded(context, db).forEach { contextGraph.syncNote(it) }
+                    app.kept.extract.Supersession.run(db).forEach { contextGraph.syncNote(it) }
                 }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }
             }
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }

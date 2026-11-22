@@ -71,9 +71,12 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val packet = graph?.let { runCatching { ContextPacket(db, it).build(q, contextChars() / 5) }.onFailure { e -> Log.w(TAG, "context packet failed", e) }.getOrNull() }
         t["graph"] = System.currentTimeMillis() - t0
         val graphCites = packet?.citations.orEmpty()
-        val noteCites = assemble(results, budgetChars = contextChars() - graphCites.sumOf { it.line.length }, peopleFirst = q.isPeople, startAt = graphCites.size + 1)
+        val superseded = runCatching { db.graph().supersededFacts().associate { it.factId to it.changedOn.take(10) } }.getOrDefault(emptyMap())
+        val noteCites = assemble(results, budgetChars = contextChars() - graphCites.sumOf { it.line.length }, peopleFirst = q.isPeople,
+            startAt = graphCites.size + 1, superseded = superseded)
         if (noteCites.isEmpty() && graphCites.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
-        val citations = graphCites + noteCites
+        val (changeCites, changeHeader) = changes(graphCites + noteCites, startAt = graphCites.size + noteCites.size + 1)
+        val citations = graphCites + noteCites + changeCites
         if (FIND.containsMatchIn(question)) {
             // One result per note, best first: the user wants the note itself (e.g. the receipt photo).
             return AskOutcome.Found(noteCites.distinctBy { it.result.noteId }.take(5), t)
@@ -83,7 +86,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         packet?.pathAnswer?.let { a ->
             return AskOutcome.Answer(a, Source.ON_DEVICE, citations, packet.pathCites.toSet(), t, 0)
         }
-        val sources = packet?.header.orEmpty() + citations.joinToString("\n") { it.line }
+        val sources = packet?.header.orEmpty() + changeHeader + citations.joinToString("\n") { it.line }
         val scope = Redactor.scopeFrom(db.retrieval().aliases())
         val prompt = Prompts.answer(today.toString(), question, sources)
         val ledgerAt = System.currentTimeMillis()
@@ -125,8 +128,41 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence))
     }
 
+    /**
+     * CHANGED section of the context packet (design.md §7.4, R26.2): for every replaced fact that a cited source touches
+     * (the fact itself, or a chunk of its note), state what replaced it and when. A replacing fact that retrieval missed
+     * is added as a numbered source, so the answer can cite what is true now.
+     */
+    private suspend fun changes(cites: List<Citation>, startAt: Int): Pair<List<Citation>, String> {
+        val pairs = runCatching { db.graph().supersedePairs() }.getOrDefault(emptyList())
+        if (pairs.isEmpty()) return emptyList<Citation>() to ""
+        val citedFacts = cites.mapNotNull { it.result.fact?.id }.toSet()
+        val citedNotes = cites.map { it.result.noteId }.toSet()
+        val relevant = pairs.filter { it.olderId in citedFacts || it.newerId in citedFacts || it.olderNote in citedNotes || it.newerNote in citedNotes }
+        if (relevant.isEmpty()) return emptyList<Citation>() to ""
+        val extra = mutableListOf<Citation>()
+        fun citeFor(f: app.kept.data.FactSource): Int {
+            cites.firstOrNull { it.result.fact?.id == f.id }?.let { return it.n }
+            extra.firstOrNull { it.result.fact?.id == f.id }?.let { return it.n }
+            val n = startAt + extra.size
+            extra += Citation(n, RankedResult(SourceRef(SourceRef.Kind.FACT, f.id), f.noteId, runCatching { LocalDate.parse((f.factDate ?: f.noteDate).take(10)) }.getOrNull(),
+                f, null, RetrievalTrace(mapOf("supersedes" to 0), 0, emptyList(), 1.0)),
+                "[$n] (${f.factDate ?: f.noteDate}, ${f.type}) ${f.summary} — \"${f.quote}\"")
+            return n
+        }
+        val lines = relevant.take(4).mapNotNull { p ->
+            val older = db.retrieval().facts(listOf(p.olderId)).firstOrNull() ?: return@mapNotNull null
+            val newer = db.retrieval().facts(listOf(p.newerId)).firstOrNull() ?: return@mapNotNull null
+            val od = (older.factDate ?: older.noteDate).take(10); val nd = (newer.factDate ?: newer.noteDate).take(10)
+            "- On $od: ${older.summary.trimEnd('.')} [${citeFor(older)}]. CHANGED on $nd to: ${newer.summary.trimEnd('.')} [${citeFor(newer)}] — this is what is true now."
+        }
+        if (lines.isEmpty()) return emptyList<Citation>() to ""
+        return extra to "CHANGES (from the user's notes; the newer statement replaces the older one):\n" + lines.joinToString("\n") + "\n"
+    }
+
     /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */
-    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false, startAt: Int = 1): List<Citation> {
+    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false, startAt: Int = 1,
+                 superseded: Map<Long, String> = emptyMap()): List<Citation> {
         val chunksPerNote = HashMap<Long, Int>()
         val seenQuotes = HashSet<String>()
         // Facts outrank raw chunks; within each group keep the ranker's order. For "Who is X?" the ranker's
@@ -137,7 +173,8 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             val line = when {
                 r.fact != null -> {
                     if (!seenQuotes.add(r.fact.quote.lowercase())) continue
-                    "(${r.date ?: r.fact.noteDate}, ${r.fact.type}) ${r.fact.summary} — \"${r.fact.quote}\""
+                    val changed = superseded[r.fact.id]?.let { ", changed on $it" } ?: ""
+                    "(${r.date ?: r.fact.noteDate}, ${r.fact.type}$changed) ${r.fact.summary} — \"${r.fact.quote}\""
                 }
                 r.chunk != null -> {
                     val c = chunksPerNote.merge(r.noteId, 1, Int::plus)!!

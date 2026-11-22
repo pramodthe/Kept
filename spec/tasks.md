@@ -250,11 +250,11 @@
   - [x] 39.5 Kept Life Ontology v1 (`graph/Ontology.kt`): classes, predicates with domain/range, symmetry, inverses, functional predicates, qualifiers, evidence cues, fact roles; LadybugDB schema generated from it (typed node + rel tables, DB refuses out-of-ontology edges — verified on device); Validator, RelationRules, queries and B10 read from it; `OntologyTest` keeps the prompt in step; docs/ontology.md + docs/extraction-pipeline.md
   - _Requirements: 25.1, 25.2 · Bench: B10.1_
 
-- [ ] 40. Time and supersession
-  - [ ] 40.1 Candidate finder (same subject + type, vector/keyword similarity, `updates` hint) and change-cue rules
-  - [ ] 40.2 `supersedes.v1` yes/no confirmation on summaries (on-device, batched); write valid_to / superseded_by / `supersedes` link
-  - [ ] 40.3 Single-valued relation supersession (`lives_in`, `works_at`, `manages`)
-  - [ ] 40.4 Unit tests (flat: declined → reconsidered → taken)
+- [x] 40. Time and supersession
+  - [x] 40.1 Candidate finder (same subject + type, vector/keyword similarity, `updates` hint) and change-cue rules
+  - [x] 40.2 `supersedes.v1` — deviation: deterministic rules instead of a Nano yes/no (Nano burst limit; rules hit 3/3 gold, 0 FP); `supersedes` FactLink + graph valid_to/LINK; CHANGES section in the context packet; answer.v4
+  - [x] 40.3 Single-valued relation supersession (`lives_in`, `works_at`, `manages`)
+  - [x] 40.4 Unit tests (flat: declined → reconsidered → taken; deck rescheduled; 4 negative cases from device) — bench/results/context-graph/supersession.md
   - _Requirements: 25.3, 25.4 · Bench: B10.2_
 
 - [ ] 41. Decision traces

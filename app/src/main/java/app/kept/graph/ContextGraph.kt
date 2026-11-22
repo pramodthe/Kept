@@ -92,6 +92,17 @@ class LadybugContextGraph(private val g: GraphDb, private val db: KeptDatabase, 
                         props + mapOf("s" to r.subjectId, "o" to r.objectId))
                 }.onFailure { GraphDb.warn("schema rejected ${a.table}-[${rel.table}]->${b.table} (relation ${r.id}): ${it.message?.take(160)}") }
             }
+            // Supersession (R25.3): LINK edges touching this note's facts; the replaced fact gets valid_to = the newer fact's date.
+            val factDate = HashMap<Long, String>()
+            if (facts.isNotEmpty()) db.graph().linksTouching(facts.map { it.id }).forEach { l ->
+                val newer = factDate.getOrPut(l.fromFactId) {
+                    db.retrieval().facts(listOf(l.fromFactId)).firstOrNull()?.let { (it.factDate ?: it.noteDate).take(10) } ?: ""
+                }
+                exec("MATCH (a:Fact {id: \$a}), (b:Fact {id: \$b}) MERGE (a)-[r:LINK {kind: \$k}]->(b) SET r.source = 'rule'",
+                    mapOf("a" to l.fromFactId, "b" to l.toFactId, "k" to l.relation))
+                if (l.relation == "supersedes" && newer.isNotEmpty())
+                    exec("MATCH (b:Fact {id: \$b}) SET b.valid_to = \$vt", mapOf("b" to l.toFactId, "vt" to date(newer)))
+            }
             // Quotes are stored on facts for the context packet (read from Evidence).
             db.graph().factsForNoteOnce(noteId).forEach { f ->
                 db.retrieval().facts(listOf(f.id)).firstOrNull()?.let { src ->

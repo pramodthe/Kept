@@ -32,7 +32,11 @@ class Gatherer(private val g: AppGraph) {
     data class Signals(val entityIds: List<Long>, val wantsMoney: Boolean, val wantsPromises: Boolean, val wantsPeople: Boolean,
                        val wantsTimeline: Boolean, val wantsPath: Boolean, val prepare: Boolean)
 
+    /** Superseded fact id → date it changed (rows show it struck through with "changed …"). */
+    private var changed: Map<Long, String> = emptyMap()
+
     suspend fun gather(q: Query, preview: AgentOutcome.Preview? = null, now: LocalDateTime = LocalDateTime.now()): Pair<Dataset, Signals> {
+        changed = runCatching { g.db.graph().supersededFacts().associate { it.factId to it.changedOn.take(10) } }.getOrDefault(emptyMap())
         val t = q.text.lowercase()
         val ids = ContextPacket.resolveEntities(g.db, q).filter { id -> g.db.memory().entity(id)?.let { !Validator.isStopEntity(it.canonicalName) } == true }
         val sig = Signals(
@@ -83,7 +87,7 @@ class Gatherer(private val g: AppGraph) {
             put("relations", record("relations", e.canonicalName, rels.take(8).map { r ->
                 val (label, name) = pill(r); buildJsonObject { put("label", label); put("name", name); put("entity", r.otherId) }
             }))
-            put("recent", record("facts", e.canonicalName, facts.take(6).map(::factRow)))
+            put("recent", record("facts", e.canonicalName, withReplacements(facts.take(6)).sortedByDescending { it.factDate ?: it.noteDate }.take(7).map(::factRow)))
             put("activity", record("series", e.canonicalName, (5 downTo 0).map { k ->
                 val m = nowMonth.minusMonths(k.toLong())
                 val c = facts.count { (it.factDate ?: it.noteDate).take(7) == m.toString().take(7) }
@@ -162,6 +166,7 @@ class Gatherer(private val g: AppGraph) {
         val facts = g.db.retrieval().factsInRange(start.toString(), end.toString())
             .let { fs -> if (personId == null) fs else { val mine = g.db.memory().factsForEntity(personId).map { it.id }.toSet(); fs.filter { it.id in mine } } }
             .filter { it.type != "Feeling" }.take(12)
+            .let { withReplacements(it) }
         val period = if (start == end) day(start.toString()) else "${day(start.toString())} – ${day(end.toString())}"
         return record("facts", period, facts.map(::factRow))
     }
@@ -206,12 +211,23 @@ class Gatherer(private val g: AppGraph) {
 
     // ------------------------------------------------------------------ helpers
 
+    /** A list that shows a replaced fact also shows what replaced it (what is true now), even if extraction didn't link it. */
+    private suspend fun withReplacements(facts: List<FactSource>): List<FactSource> {
+        if (facts.isEmpty()) return facts
+        val ids = facts.map { it.id }.toSet()
+        val newer = runCatching { g.db.graph().supersedePairs() }.getOrDefault(emptyList())
+            .filter { it.olderId in ids && it.newerId !in ids }.map { it.newerId }.distinct()
+        if (newer.isEmpty()) return facts
+        return (facts + g.db.retrieval().facts(newer)).sortedBy { it.factDate ?: it.noteDate }
+    }
+
     private fun record(kind: String, about: String, items: List<JsonObject>, extra: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject {
         put("kind", kind); put("about", about); put("items", JsonArray(items)); extra()
     }
 
     private fun factRow(f: FactSource) = buildJsonObject {
         put("date", day(f.factDate ?: f.noteDate)); put("text", f.summary.trimEnd('.')); put("note", f.noteId); put("type", f.type)
+        changed[f.id]?.let { put("changed", "changed ${day(it)}") }
     }
 
     private fun steps(p: List<PathStep>) = p.map { s -> buildJsonObject { put("name", s.label); s.via?.let { put("edge", it.replace('_', ' ')) } } }

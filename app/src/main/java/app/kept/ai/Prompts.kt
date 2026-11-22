@@ -55,7 +55,7 @@ object Prompts {
         Question: {{question}}
     """, "question" to question)
 
-    const val ANSWER_VERSION = "answer.v3"
+    const val ANSWER_VERSION = "answer.v4"
     const val NOT_FOUND = "NOT_FOUND"
 
     /**
@@ -72,6 +72,8 @@ object Prompts {
         - Sources marked "relationship" come from the user's relationship map and quote the note that states them.
           "You" in a source means the user. If a CONNECTION line is given, explain that chain step by step,
           citing the source number written after each step (like [2]).
+        - A source marked "changed on DATE", or the older side of a CHANGES line, was later replaced. Say what is true
+          now first (the newer statement), then what changed and when, citing both.
         - Answer in 1 to 4 short sentences, addressed to the user as "you".
         - If the sources do not answer the question, reply exactly: $NOT_FOUND
 

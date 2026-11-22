@@ -22,6 +22,8 @@ data class NoteRow(
 )
 
 data class FactDepth(val id: Long, val depth: Int)
+data class Superseded(val factId: Long, val changedOn: String)
+data class SupersedePair(val olderId: Long, val newerId: Long, val olderNote: Long?, val newerNote: Long?)
 
 data class EvidenceSpan(
     @ColumnInfo(name = "fact_id") val factId: Long,
@@ -205,6 +207,22 @@ interface GraphDao {
     @Query("SELECT * FROM Relation WHERE note_id = :noteId") suspend fun relationsForNote(noteId: Long): List<Relation>
     @Query("SELECT * FROM Relation WHERE state = 'accepted'") suspend fun allRelations(): List<Relation>
     @Query("DELETE FROM Relation WHERE id = :id") suspend fun deleteRelation(id: Long)
+    @Query("UPDATE Relation SET valid_to = :validTo WHERE id = :id") suspend fun setRelationValidTo(id: Long, validTo: String?)
+    @Query("SELECT * FROM FactLink WHERE relation = :kind") suspend fun linksOfKind(kind: String): List<FactLink>
+    @Query("DELETE FROM FactLink WHERE relation = :kind") suspend fun deleteLinksOfKind(kind: String)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLink(link: FactLink)
+    @Query("SELECT * FROM FactLink WHERE from_fact_id IN (:ids) OR to_fact_id IN (:ids)") suspend fun linksTouching(ids: List<Long>): List<FactLink>
+    /** Superseded facts → the date of the fact that replaced them (for "changed on …" marks). */
+    @Query("""SELECT l.to_fact_id AS factId, COALESCE(f.fact_date, n.note_date) AS changedOn FROM FactLink l
+              JOIN Fact f ON f.id = l.from_fact_id JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+              WHERE l.relation = 'supersedes' GROUP BY l.to_fact_id""")
+    suspend fun supersededFacts(): List<Superseded>
+
+    @Query("""SELECT l.to_fact_id AS olderId, l.from_fact_id AS newerId,
+              (SELECT note_id FROM Evidence WHERE fact_id = l.to_fact_id LIMIT 1) AS olderNote,
+              (SELECT note_id FROM Evidence WHERE fact_id = l.from_fact_id LIMIT 1) AS newerNote
+              FROM FactLink l WHERE l.relation = 'supersedes'""")
+    suspend fun supersedePairs(): List<SupersedePair>
     @Query("SELECT * FROM Entity WHERE attributes_json LIKE '%\"self\":true%' LIMIT 1") suspend fun selfEntity(): GraphEntity?
 }
 
