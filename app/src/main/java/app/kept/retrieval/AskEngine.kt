@@ -49,8 +49,8 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         return Query(question, p?.entities.orEmpty(), p?.keywords.orEmpty(), start, end, p?.intent)
     }
 
-    suspend fun ask(question: String, today: LocalDate = LocalDate.now()): AskOutcome =
-        askInternal(question, today).also { o ->
+    suspend fun ask(question: String, today: LocalDate = LocalDate.now(), onParsed: (Query) -> Unit = {}): AskOutcome =
+        askInternal(question, today, onParsed).also { o ->
             val head = when (o) {
                 is AskOutcome.Answer -> "ANSWER[${o.source}] cited=${o.cited} ${o.text}"
                 is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Found -> "FOUND"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
@@ -58,11 +58,12 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:${it.result.ref}/n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
         }
 
-    private suspend fun askInternal(question: String, today: LocalDate): AskOutcome {
+    private suspend fun askInternal(question: String, today: LocalDate, onParsed: (Query) -> Unit = {}): AskOutcome {
         val t = LinkedHashMap<String, Long>()
         var t0 = System.currentTimeMillis()
         val q = parse(question, today); t["parse"] = System.currentTimeMillis() - t0
         lastQuery = q
+        onParsed(q)
         t0 = System.currentTimeMillis()
         val results = ranker.rank(q, k = 12, today = today); t["retrieve"] = System.currentTimeMillis() - t0
         // Context packet (§7.4): typed relationships (≤ 20% of the budget) as numbered sources, then the notes.

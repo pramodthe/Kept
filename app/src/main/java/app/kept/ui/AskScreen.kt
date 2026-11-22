@@ -83,7 +83,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     var asked by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<AskOutcome?>(null) }
-    var cards by remember { mutableStateOf<List<String>>(emptyList()) }   // A2UI v0.9 messages compiled from the context graph
+    var screen by remember { mutableStateOf<app.kept.genui.GenUiEngine.Screen?>(null) }   // GenUI: written by the model, filled from the graph
+    var formResult by remember { mutableStateOf<String?>(null) }
     var trace by remember { mutableStateOf<Citation?>(null) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     var agentOutcome by remember { mutableStateOf<AgentOutcome?>(null) }
@@ -91,6 +92,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     var undone by remember { mutableStateOf(false) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val ctx = LocalContext.current
+    val androidCtx = ctx
 
     LaunchedEffect(Unit) {
         val people = graph.db.retrieval().recentPeople(3)
@@ -99,19 +101,26 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     }
     fun submit(q: String) {
         if (q.isBlank() || busy) return
-        asked = q; busy = true; outcome = null; cards = emptyList(); agentOutcome = null; doneAuditId = null; undone = false
+        asked = q; busy = true; outcome = null; screen = null; formResult = null; agentOutcome = null; doneAuditId = null; undone = false
+        val genui = app.kept.genui.GenUiEngine(graph)
         scope.launch {
             if (Agent.looksLikeAction(q)) {
                 // Actions: on-device tool call → on-device validation → preview; nothing runs until you confirm (R12).
                 val a = try { graph.agent.plan(q) } catch (e: Exception) { AgentOutcome.Failed(e.message ?: "error") }
                 if (a is AgentOutcome.Navigate && a.tool == Tool.LIST_ACTIONS) { busy = false; onOpenActions(); return@launch }
+                // GenUI: the validated preview becomes an editable form the user confirms.
+                val p = a as? AgentOutcome.Preview
+                val s = runCatching { genui.screen(app.kept.retrieval.Query(q, entities = listOfNotNull(p?.args?.personName)), p) }
+                    .onFailure { android.util.Log.w("KeptGenUI", "screen failed", it) }.getOrNull()
+                if (s != null && s.hasForm) { screen = s; busy = false; return@launch }
                 if (a !is AgentOutcome.Navigate) { agentOutcome = a; busy = false; return@launch }
             }
-            outcome = try { graph.ask.ask(q) } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }
-            // Generative UI (R30): the parse Ask already made is the surface plan; values come from the graph.
-            cards = graph.ask.lastQuery?.takeIf { it.text == q }?.let { pq ->
-                runCatching { app.kept.ui.a2ui.SurfacePlanner(graph).compile(pq) }.onFailure { android.util.Log.w("KeptA2ui", "cards failed", it) }.getOrNull()
-            }.orEmpty()
+            // Questions: the screen is written in parallel with the text answer, from the same on-device parse.
+            outcome = try {
+                graph.ask.ask(q, onParsed = { pq ->
+                    scope.launch { screen = runCatching { genui.screen(pq) }.onFailure { android.util.Log.w("KeptGenUI", "screen failed", it) }.getOrNull() }
+                })
+            } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }
             busy = false
         }
     }
@@ -152,11 +161,16 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                                 onOpenActions = onOpenActions)
                         }
                     }
-                    if (cards.isNotEmpty()) item(key = "cards-$asked") {
-                        androidx.compose.runtime.key(asked) {
-                            app.kept.ui.a2ui.KeptSurfaceHost(cards, onEvent = { e ->
+                    screen?.let { sc -> item(key = "screen-$asked-${sc.messages.hashCode()}") {
+                        androidx.compose.runtime.key(sc.messages) {
+                          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            app.kept.ui.a2ui.KeptSurfaceHost(sc.messages, onEvent = { e ->
                                 val ctx = e.context
                                 when (e.type) {
+                                    "submit" -> scope.launch {
+                                        formResult = runCatching { submitForm(graph, ctx, androidCtx) { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+                                            .getOrElse { "Couldn't do that: ${it.message}" }
+                                    }
                                     "prepare" -> scope.launch {
                                         (ctx["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { en ->
                                             question = "Prepare me for ${en.canonicalName}"; submit(question)
@@ -164,11 +178,21 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                                     }
                                     "remind" -> (ctx["text"] as? String)?.let { t -> question = "Remind me to ${t.trimEnd('.')}"; submit(question) }
                                     "open_note" -> (ctx["noteId"] as? Number)?.toLong()?.let(onOpenNote)
+                                    "open_entity" -> scope.launch {
+                                        (ctx["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { en ->
+                                            question = "Who is ${en.canonicalName}?"; submit(question)
+                                        }
+                                    }
                                 }
                             })
+                            Text(if (sc.source == "cloud") "Screen written by Gemini from the shape of your data · values from this phone · %.1f s".format(sc.latencyMs / 1000.0)
+                                else "Screen built on this phone", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp))
+                          }
                         }
-                    }
-                    outcome?.let { o ->
+                    } }
+                    formResult?.let { r -> item { Text("✓ $r", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(4.dp)) } }
+                    outcome?.takeUnless { it is AskOutcome.NotFound && screen?.hasForm == true }?.let { o ->
                         item { OutcomeCard(o) { n -> trace = o.citations.firstOrNull { it.n == n } } }
                         if (o.citations.isNotEmpty() && o !is AskOutcome.NotFound) {
                             item { Text("Sources", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp)) }
@@ -356,5 +380,40 @@ private fun NotePhoto(graph: AppGraph, noteId: Long) {
     val n = note ?: return
     if (n.kind == app.kept.data.Note.Kind.PHOTO && n.mediaPath != null) {
         Column(Modifier.padding(start = 36.dp, bottom = 8.dp)) { PhotoView(n.mediaPath, maxHeight = 180.dp, maxSide = 640) }
+    }
+}
+
+
+/** A GenUI form was submitted: validate on-device and act (the user already reviewed and confirmed the fields). */
+private suspend fun submitForm(graph: AppGraph, f: Map<String, Any?>, ctx: android.content.Context, askNotif: () -> Unit): String {
+    fun v(k: String) = f[k]?.toString()?.trim().orEmpty()
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", java.util.Locale.UK)
+    return when (v("form")) {
+        "reminder" -> {
+            val at = java.time.LocalDateTime.parse(v("when"))
+            require(v("text").isNotBlank()) { "empty reminder" }
+            if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) askNotif()
+            graph.agent.execute(AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), Tool.ADD_ACTION,
+                app.kept.agent.PlanArgs(text = v("text"), dueAt = at.toString()), "Remind me to ${v("text")}", null, "genui"))
+            "Reminder set: ${v("text")} — ${at.format(fmt)}"
+        }
+        "event" -> {
+            val at = java.time.LocalDateTime.parse(v("when")).atZone(java.time.ZoneId.systemDefault())
+            val i = android.content.Intent(android.content.Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                .putExtra(android.provider.CalendarContract.Events.TITLE, v("title"))
+                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, at.toInstant().toEpochMilli())
+                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, at.plusHours(1).toInstant().toEpochMilli())
+                .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, v("place"))
+                .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, if (v("with").isNotBlank()) "With ${v("with")}" else "")
+            ctx.startActivity(i)
+            "Opened in your calendar: ${v("title")} — ${at.toLocalDateTime().format(fmt)}"
+        }
+        "note" -> { graph.notes.addText(v("text"), java.time.LocalDate.now()); "Saved to your notes" }
+        "expense" -> {
+            val amt = v("amount").toDouble()
+            graph.notes.addText("Spent £%.2f on %s.".format(amt, v("what")), java.time.LocalDate.parse(v("date")))
+            "Logged £%.2f — %s".format(amt, v("what"))
+        }
+        else -> error("unknown form")
     }
 }

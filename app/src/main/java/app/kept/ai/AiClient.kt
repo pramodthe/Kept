@@ -164,6 +164,19 @@ class AiClient(
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
 
+    /**
+     * GenUI writer (R30): ONLY_IN_CLOUD over a sealed payload that holds the redacted request and the *shape* of the
+     * gathered data (paths, kinds, counts) — never note text or values. Returns screen statements as plain text.
+     */
+    suspend fun genui(payload: CloudPayload): AiResult<String> {
+        requireCloud()
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val r = cloudCall { it.generateContent(payload.text) }
+            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
+    }
+
     /** Deep look: ONLY_IN_CLOUD over one sealed, redacted item. */
     suspend fun deepLook(payload: CloudPayload): AiResult<String> {
         requireCloud()

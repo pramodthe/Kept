@@ -106,6 +106,12 @@ fun SpikeLab(
 private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, day1: Day1Spikes, option: OnDeviceModelOption) {
     scope.launch {
         try {
+            if (spike.startsWith("undo:")) {   // debug: undo an agent action by audit id (cleans up test actions)
+                spike.removePrefix("undo:").split(',').mapNotNull { it.trim().toLongOrNull() }.forEach { id ->
+                    Log.i("Kept", "undo $id → ${app.kept.AppGraph.get(day1.context).agent.undo(id)}")
+                }
+                return@launch
+            }
             when (spike) {
                 "status" -> runner.status(option)
                 "download" -> runner.download(option)
@@ -154,7 +160,11 @@ private fun A2uiDemo(context: android.content.Context, name: String) {
         val g = app.kept.AppGraph.get(context)
         val id = g.db.retrieval().aliases().firstOrNull { it.canonicalName.equals(name, true) || it.alias.equals(name, true) }?.entityId
         val t0 = System.nanoTime()
-        messages = if (id == null) emptyList() else app.kept.ui.a2ui.SurfaceCompiler(g).person(id)
+        // GenUI end to end: the request text goes through the same engine Ask uses (cloud writer, gate, fallback).
+        val req = when (name) { "people" -> "Who are the people in my life?"; "money" -> "What did I spend money on recently?"; else -> if (" " in name) name else "Who is $name?" }
+        val s = app.kept.genui.GenUiEngine(g).screen(g.ask.parse(req, java.time.LocalDate.now()))
+        messages = s?.messages.orEmpty()
+        Log.i("Kept", "genui demo: ${s?.source} ${s?.parts?.map { it.component }} ${s?.errors}")
         Log.i("Kept", "a2ui: compiled ${messages.size} messages for $name in ${"%.1f".format((System.nanoTime() - t0) / 1e6)} ms")
         messages.forEach { Log.i("KeptA2ui", it.take(900)) }
     }
