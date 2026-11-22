@@ -237,16 +237,17 @@
 
 - [ ] 38. Context graph data model
   - [x] 38.0 Build LadybugDB for Android arm64 (NDK r30, `scripts/build-ladybug-android.sh`), JNI via its Java API without Arrow; smoke test on device (create, insert, MATCH, shortest path) — **PASSED on realme GT 7 Pro: open 66 ms, sister lookup 26 ms, Tom→Rosa shortest path 26 ms, 2-hop 12 ms; 16 MB .so**
-  - [ ] 38.1 Graph schema in Cypher (Entity, Fact, Note; RELATED, INVOLVES, LINK, IN_NOTE) — design.md §4.4
-  - [ ] 38.2 `ContextGraph` interface + LadybugDB implementation: `subgraph()`, `currentRelations()`, `relationHistory()`, `pathBetween()`, `decisionChain()`; on-device tests; backfill from existing Room facts
+  - [x] 38.1 Graph schema in Cypher (Entity, Fact, Note; RELATED, INVOLVES, LINK, IN_NOTE) — design.md §4.4 — Entity, Fact, Note, Meta; RELATED, INVOLVES, LINK, IN_NOTE (`graph/GraphDb.kt`)
+  - [x] 38.2 `ContextGraph` interface + LadybugDB implementation: `subgraph()`, `currentRelations()`, `relationHistory()`, `pathBetween()`, `decisionChain()`; on-device tests; backfill from existing Room facts — `LadybugContextGraph`: sync per note, backfill (46 notes in 2.1 s), twoHopFacts (37 ms), relations, pathBetween; Ask graph signal now Cypher
   - [ ] 38.3 Relationship vocabulary + inverse table; unit tests
   - _Requirements: 25.1, 25.2, 25.8, 25.9_
 
 - [ ] 39. Relationship extraction
-  - [ ] 39.1 extract.v4: `relations[]` + `updates` in the `Extraction` schema; prompt with placeholder examples; B1 re-run on 10 notes (no regression)
-  - [ ] 39.2 Validator: ground relation quotes, closed vocabulary, resolve subject/object via EntityResolver; review state for low confidence
-  - [ ] 39.3 Writer: transactional relation writes per note (replace model edges from that note); provenance
-  - [ ] 39.4 Write `relations_expected.jsonl` (golden) and B10.1
+  - [x] 39.1 extract.v4: `relations[]` + `updates` in the `Extraction` schema; prompt with placeholder examples; B1 re-run on 10 notes (no regression) — `relations[]` (subject/predicate/qualifier/obj/quote), "me" = the user
+  - [x] 39.2 Validator: ground relation quotes, closed vocabulary, resolve subject/object via EntityResolver; review state for low confidence — synonym normalisation + inverse predicates; 6 tests
+  - [x] 39.3 Writer: transactional relation writes per note (replace model edges from that note); provenance — Room `Relation` table via auto-migration v1→v2 (user data kept) + "You" self entity; mirrored to LadybugDB `RELATED`
+  - [x] 39.4 Write `relations_expected.jsonl` (golden) and B10.1 — 23 gold relationships; B10.1 precision 93.3% ✅ / recall 60.9% ❌ (bench/results/context-graph/summary.md)
+  - [x] 39.5 Kept Life Ontology v1 (`graph/Ontology.kt`): classes, predicates with domain/range, symmetry, inverses, functional predicates, qualifiers, evidence cues, fact roles; LadybugDB schema generated from it (typed node + rel tables, DB refuses out-of-ontology edges — verified on device); Validator, RelationRules, queries and B10 read from it; `OntologyTest` keeps the prompt in step; docs/ontology.md + docs/extraction-pipeline.md
   - _Requirements: 25.1, 25.2 · Bench: B10.1_
 
 - [ ] 40. Time and supersession
@@ -302,6 +303,21 @@
   - [ ] 48.6 Scenario set (15) + B12 harness
   - _Requirements: 29.1–29.9, 25.7a · Bench: B12_
   - Note: tasks 45 (daily brief) and 46 (prep briefs) are implemented as agent outputs on top of 48.
+
+- [ ] 49. Generative UI via A2UI (R30)
+  - [ ] 49.1 Add `androidx.a2ui.compose` (pinned alpha); spike: render a static surface on device
+  - [ ] 49.2 Kept component catalog (PersonCard, PromiseList, FactList, PathView, MoneySummary, LifeAreaCard, ActionPreview, Timeline, AnswerText)
+  - [ ] 49.3 `ui.v1` surface-plan schema (on-device) + `SurfaceCompiler` (catalog check, named Cypher queries, data binding, citations, fallback)
+  - [ ] 49.4 Ask renders surfaces; home life-area cards; daily brief + prep brief as surfaces; surface events → agent validator
+  - [ ] 49.5 B13.1–B13.2 harness (20 structured questions)
+  - _Requirements: 30.1–30.8 · Bench: B13.1, B13.2_
+
+- [ ] 50. Device actions (R31)
+  - [ ] 50.1 Tools: set_alarm/timer, add_calendar_event (provider), calendar_invite (intent), call (dial), draft_message, directions; tiers fixed in code
+  - [ ] 50.2 Just-in-time permissions with explanation + intent fallback; previews with resolved details
+  - [ ] 50.3 Decision traces + undo (calendar event id, alarm) in the activity log
+  - [ ] 50.4 12 device-action requests + B13.3–B13.4 harness
+  - _Requirements: 31.1–31.6 · Bench: B13.3, B13.4_
 
 - [ ] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")
 
@@ -391,6 +407,8 @@
 | R27 Resurfacing | 45 |
 | R28 Prep briefs | 46 |
 | R29 Context-graph agent | 48 |
+| R30 Generative UI (A2UI) | 49 |
+| R31 Device actions | 50 |
 | R20 Delete all | 26.2 |
 | R21 Cloud agent (P2) | 32 |
 | R22 Stretch (P2) | 33–36 |

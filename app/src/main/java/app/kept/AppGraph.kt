@@ -34,12 +34,23 @@ class AppGraph private constructor(val context: Context) {
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
+    /** The context graph: embedded LadybugDB (Cypher) — design.md §4.4. */
+    val graphDb = app.kept.graph.GraphDb(context)
+    val contextGraph: app.kept.graph.ContextGraph =
+        app.kept.graph.LadybugContextGraph(graphDb, db, "${app.kept.ai.Prompts.EXTRACT_VERSION}|${app.kept.graph.Ontology.VERSION}")
+
+    /** Keeps the graph in step with Room after any change to a note's facts (at-least-once; failures are logged). */
+    fun syncGraph(noteId: Long) {
+        scope.launch { runCatching { contextGraph.syncNote(noteId) }.onFailure { app.kept.graph.GraphDb.warn("graph sync failed for note $noteId", it) } }
+    }
+
     val drainer: ForegroundDrainer by lazy {
-        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope)
+        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope,
+            onNoteWritten = { syncGraph(it) })
     }
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
-    val ranker = HybridRanker(db, embedder, vectorIndex)
+    val ranker = HybridRanker(db, embedder, vectorIndex, contextGraph = contextGraph)
     val ask = AskEngine(db, ai, ranker) { policy.current.askContextChars }
     val cloud = app.kept.privacy.CloudFeatures(db, ai)
     val reminders = app.kept.agent.ReminderScheduler(context)
@@ -53,6 +64,12 @@ class AppGraph private constructor(val context: Context) {
             launch(Dispatchers.Main) { policy.start() }
             launch { policy.policy.collect { ranker.weights = it.ranker } }
             reembedIfModelChanged()
+            launch {
+                runCatching {
+                    contextGraph.backfillIfNeeded()
+                    app.kept.extract.RelationMaintenance.runIfNeeded(context, db).forEach { contextGraph.syncNote(it) }
+                }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }
+            }
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }
             EmbedWorker.kick(context)
             app.kept.pipeline.OcrWorker.kick(context)
@@ -141,5 +158,11 @@ class NoteRepository(private val g: AppGraph) {
         g.db.notes().get(id)?.let { g.queue.enqueueExtract(it) }
     }
 
-    suspend fun trash(id: Long) = g.db.notes().trash(id, System.currentTimeMillis())
+    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id) }
+
+    /** Keep / Forget on a fact under review (R5.4) — mirrored into the context graph. */
+    suspend fun setFactState(factId: Long, state: String) {
+        g.db.graph().setFactState(factId, state)
+        g.db.retrieval().noteIdForFact(factId)?.let { g.syncGraph(it) }
+    }
 }

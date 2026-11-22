@@ -43,6 +43,8 @@ class ForegroundDrainer(
     private val writer: ExtractionWriter,
     private val embedModelId: () -> String,
     private val scope: CoroutineScope,
+    /** Mirrors a freshly written note into the context graph. */
+    private val onNoteWritten: suspend (Long) -> Unit = {},
 ) : DefaultLifecycleObserver {
 
     private val _status = MutableStateFlow(DrainerStatus())
@@ -92,6 +94,7 @@ class ForegroundDrainer(
                 db.notes().setStatus(note.id, Note.Status.PROCESSED)
             }
             queue.notifyEmbed()
+            onNoteWritten(note.id)
             consecutiveBusy = 0; pauses = 0
             Log.i(TAG, "note ${note.id}: ${s.facts} facts (${s.review} review), +${s.newEntities} entities, ${out.latencyMs} ms ${out.source}")
             _status.value = DrainerStatus()

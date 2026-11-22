@@ -151,6 +151,7 @@ interface GraphDao {
         """
         DELETE FROM Entity WHERE user_confirmed = 0
           AND id NOT IN (SELECT entity_id FROM FactEntity)
+          AND id NOT IN (SELECT subject_id FROM Relation) AND id NOT IN (SELECT object_id FROM Relation)
           AND id NOT IN (SELECT person_entity_id FROM Action WHERE person_entity_id IS NOT NULL)
         """
     )
@@ -197,6 +198,14 @@ interface GraphDao {
     suspend fun oneHopEntities(seeds: List<Long>): List<FactDepth>
 
     @Query("SELECT COUNT(*) FROM Fact WHERE state = 'accepted'") fun observeAcceptedFactCount(): Flow<Int>
+
+    // ---- relationships (R25) ----
+    @Insert suspend fun insertRelation(r: Relation): Long
+    @Query("DELETE FROM Relation WHERE note_id = :noteId AND source = 'model'") suspend fun deleteModelRelationsForNote(noteId: Long): Int
+    @Query("SELECT * FROM Relation WHERE note_id = :noteId") suspend fun relationsForNote(noteId: Long): List<Relation>
+    @Query("SELECT * FROM Relation WHERE state = 'accepted'") suspend fun allRelations(): List<Relation>
+    @Query("DELETE FROM Relation WHERE id = :id") suspend fun deleteRelation(id: Long)
+    @Query("SELECT * FROM Entity WHERE attributes_json LIKE '%\"self\":true%' LIMIT 1") suspend fun selfEntity(): GraphEntity?
 }
 
 @Dao
@@ -344,6 +353,8 @@ interface RetrievalDao {
         """
     )
     suspend fun factsInRange(start: String, end: String): List<FactSource>
+
+    @Query("SELECT note_id FROM Evidence WHERE fact_id = :factId LIMIT 1") suspend fun noteIdForFact(factId: Long): Long?
 
     @Query("SELECT COUNT(*) FROM Embedding WHERE model_id = :modelId") suspend fun embeddingCount(modelId: String): Int
     @Query("SELECT COUNT(*) FROM Embedding WHERE model_id != :modelId") suspend fun staleEmbeddingCount(modelId: String): Int

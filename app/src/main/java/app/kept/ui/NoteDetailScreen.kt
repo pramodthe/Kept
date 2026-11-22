@@ -111,8 +111,8 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                 FactCard(f, ents.filter { it.factId == f.id }, selected == f.id, suggestion,
                     onSuggest = { p -> scope.launch { graph.agent.execute(p) } },
                     onClick = { selected = if (selected == f.id) null else f.id },
-                    onAccept = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.ACCEPTED) } },
-                    onReject = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.REJECTED) } })
+                    onAccept = { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } },
+                    onReject = { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } })
             }
         }
     }

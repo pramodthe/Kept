@@ -15,6 +15,8 @@ data class Extraction(
     val entities: List<XEntity> = emptyList(),
     @Guide(description = "Facts stated in the note. Only include facts that are explicitly written.")
     val facts: List<XFact> = emptyList(),
+    @Guide(description = "Relationships between people, places and organisations that the note states. Use \"me\" for the writer.")
+    val relations: List<XRelation> = emptyList(),
 ) {
     companion object
 }
@@ -126,6 +128,23 @@ data class ReceiptFields(
     val category: String? = null,
     @Guide(description = "One short sentence describing what this is, e.g. 'Receipt for a desk lamp from Lighthouse Home Store'")
     val caption: String = "",
+) {
+    companion object
+}
+
+@Serializable
+@Generable(description = "A typed relationship stated in the note (context graph edge)")
+data class XRelation(
+    @Guide(description = "Who or what the relationship is about, exactly as written in the note, or \"me\" for the writer")
+    val subject: String,
+    @Guide(description = "One of: family_of, partner_of, ex_partner_of, friend_of, colleague_of, manages, works_at, client_of, lives_in, owns, located_in, part_of")
+    val predicate: String,
+    @Guide(description = "For family_of: the subject's role, e.g. sister, mother, aunt, cousin. Otherwise null.")
+    val qualifier: String? = null,
+    @Guide(description = "The other side, exactly as written in the note, or \"me\" for the writer")
+    val obj: String,
+    @Guide(description = "A short phrase copied EXACTLY from the note that states this relationship")
+    val quote: String,
 ) {
     companion object
 }

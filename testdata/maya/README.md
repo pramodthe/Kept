@@ -46,3 +46,31 @@ a reversed decision (n27, then n29), two near-identical Halcyon invoices with di
 
 q06 and q07 need two hops: the question names "Daniel's sister", but the answer is in a note
 that only names Rosa (n30, n31). n26 links Daniel to Rosa.
+
+## `relations_expected.jsonl` (23 lines)
+
+Golden typed relationships for the context-graph extractor: one relationship per line, tied
+to the note that states it.
+
+```json
+{"note":"n07","subject":"Daniel","predicate":"friend_of","qualifier":null,"object":"Priya","quote":"Her friend Daniel joined us"}
+```
+
+| Field | Meaning |
+|---|---|
+| `note` | Id of the note that states the relationship |
+| `subject`, `object` | Entity name as written in that note (canonical capitalisation, e.g. `Aunt Carol` for voice-note `aunt carol`; alias `Pri` kept in n22), or `me` for the writer |
+| `predicate` | One of `family_of`, `partner_of`, `ex_partner_of`, `friend_of`, `colleague_of`, `manages`, `works_at`, `client_of`, `lives_in`, `owns`, `located_in`, `part_of` |
+| `qualifier` | `family_of` only: the subject's role relative to the object (`Rosa` family_of `sister` `Daniel` = Rosa is Daniel's sister); `null` otherwise |
+| `quote` | Exact substring of the note text that states the relationship |
+
+Counts: `family_of` 12, `friend_of` 2, `lives_in` 2, `owns` 2, `ex_partner_of` 1,
+`works_at` 1, `client_of` 1, `part_of` 1, `located_in` 1 (`partner_of`, `colleague_of`,
+`manages` have no explicit instance).
+
+Rules: only what the note itself explicitly says, never inferred across notes; a fact stated
+in several notes is listed once per note (e.g. `Mum` family_of `mother` `me` appears in 7 notes).
+Precision over recall — deliberately excluded because they are only implied: Tom manages me,
+me works_at Northlight, Jonah lives_in Leeds (n33), Priya partner_of Sam (n28), Rosa owns the
+Kemp Town flat. Symmetric relations are listed in one direction only.
+Mirrored at `app/src/main/assets/spike/relations_expected.jsonl`.

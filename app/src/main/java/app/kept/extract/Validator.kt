@@ -1,5 +1,7 @@
 package app.kept.extract
 
+import app.kept.graph.Ontology
+
 import app.kept.ai.Extraction
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
@@ -21,6 +23,7 @@ object Validator {
         "afternoon", "evening", "night", "week", "weekend", "month", "year", "time", "day", "dose", "medication",
         "meds", "job", "money", "stress", "tired", "headache", "lunch", "dinner", "breakfast", "coffee", "walk",
         "meeting", "call", "email", "message", "text", "appointment", "note", "diary", "i", "me", "my", "we", "us",
+        "all my friends", "my friends", "friends", "everyone", "people", "family", "work", "the team", "team",
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
         "november", "december",
@@ -43,7 +46,32 @@ object Validator {
 
     data class ValidEntity(val name: String, val type: String, val relationship: String?)
 
-    data class Result(val facts: List<ValidFact>, val entities: List<ValidEntity>, val dropped: List<String>)
+    /** A grounded, vocabulary-checked relationship. [subject]/[obj] are note spellings or [ME]. */
+    data class ValidRelation(val subject: String, val predicate: String, val qualifier: String?, val obj: String,
+                             val quote: String, val span: Span)
+
+    data class Result(val facts: List<ValidFact>, val entities: List<ValidEntity>, val dropped: List<String>,
+                      val relations: List<ValidRelation> = emptyList())
+
+    const val ME = "me"
+
+    /** Relationship vocabulary, synonyms and inverses come from the ontology (graph/Ontology.kt). */
+    val PREDICATES = Ontology.PREDICATES
+
+    /** Maps model output to (predicate, qualifier, swapSubjectAndObject) or null when it isn't a relationship we keep. */
+    fun normalizePredicate(raw: String, qualifier: String?): Triple<String, String?, Boolean>? {
+        val p = raw.trim().lowercase().replace(Regex("[^a-z]+"), "_").trim('_')
+        val q = qualifier?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "null" }
+        fun qual(pred: String, value: String?) = if (Ontology.rel(pred)?.qualified == true) RelationRules.normalizeQualifier(value) else null
+        if (p in PREDICATES) return Triple(p, qual(p, q), false)
+        val role = p.removeSuffix("_of")
+        if (role in Ontology.FAMILY_ROLES) return Triple("family_of", RelationRules.normalizeQualifier(role), false)
+        Ontology.relations.firstOrNull { p in it.synonyms }?.let { return Triple(it.id, qual(it.id, q), false) }
+        Ontology.relations.firstOrNull { p in it.inverseSynonyms }?.let { return Triple(it.id, qual(it.id, q), true) }
+        return null
+    }
+
+    private fun isMe(s: String) = s.trim().lowercase() in setOf("me", "i", "myself", "the writer", "writer", "the user", "user", "maya_self")
 
     fun validate(noteText: String, noteDate: String, x: Extraction): Result {
         val dropped = mutableListOf<String>()
@@ -81,8 +109,49 @@ object Validator {
         val known = entities.map { norm(it.name) }.toMutableSet()
         val extra = facts.flatMap { it.entities }.filter { known.add(norm(it)) }
             .map { ValidEntity(it, normalizeEntityType(typeByName[norm(it)] ?: "thing"), null) }
-        return Result(facts, entities + extra, dropped)
+        // Relationships: grounded quote, known predicate, endpoints present in the note (or the writer).
+        val allEntities = (entities + extra).toMutableList()
+        val relSeen = HashSet<String>()
+        val relations = x.relations.mapNotNull { r ->
+            val (pred, qual, swap) = normalizePredicate(r.predicate, r.qualifier) ?: run { dropped += "relation(predicate):${r.predicate}"; return@mapNotNull null }
+            val span = locate(noteText, r.quote) ?: run { dropped += "relation(unlocatable):${r.quote}"; return@mapNotNull null }
+            fun endpoint(n: String): String? = when {
+                isMe(n) -> ME
+                keepEntity(n, noteText) -> n.trim().replace(Regex("[’']s$"), "")
+                else -> null
+            }
+            var s = endpoint(r.subject) ?: run { dropped += "relation(subject):${r.subject}"; return@mapNotNull null }
+            var o = endpoint(r.obj) ?: run { dropped += "relation(object):${r.obj}"; return@mapNotNull null }
+            if (swap) { val t = s; s = o; o = t }
+            if (norm(s) == norm(o)) return@mapNotNull null
+            if (!relSeen.add("${norm(s)}|$pred|${norm(o)}")) return@mapNotNull null
+            // Code checks what the model proposes: wording and endpoint types must support the predicate (B10.1).
+            fun typeOf(n: String) = if (n == ME) "person" else (x.entities.firstOrNull { norm(it.name) == norm(n) }?.type?.let { normalizeEntityType(it) }
+                ?: "unknown")
+            if (!RelationRules.supported(pred, noteText.substring(span.start, span.end), s, typeOf(s), o, typeOf(o))) {
+                dropped += "relation(unsupported):$s-$pred-$o"; return@mapNotNull null
+            }
+            // Make sure both endpoints exist as entities with a sensible type.
+            listOf(s to subjectType(pred), o to objectType(pred)).forEach { (name, type) ->
+                if (name != ME && allEntities.none { norm(it.name) == norm(name) }) allEntities += ValidEntity(name, type, null)
+            }
+            ValidRelation(s, pred, qual, o, noteText.substring(span.start, span.end), span)
+        }
+        // Deterministic rule relationships from the note text (high precision; complements the model).
+        val people = allEntities.filter { it.type == "person" }.map { it.name }
+        val ruled = RelationRules.extract(noteText, people)
+            .filter { r -> relations.none { norm(it.subject) == norm(r.subject) && it.predicate == r.predicate && norm(it.obj) == norm(r.obj) } }
+            .map { r ->
+                listOf(r.subject, r.obj).filter { it != ME && allEntities.none { e -> norm(e.name) == norm(it) } }
+                    .forEach { allEntities += ValidEntity(it, "person", null) }
+                ValidRelation(r.subject, r.predicate, r.qualifier, r.obj, r.quote, Span(r.start, r.end, true))
+            }
+        return Result(facts, allEntities, dropped, relations + ruled)
     }
+
+    /** rdfs:domain / rdfs:range entailment from the ontology. */
+    private fun subjectType(pred: String) = Ontology.inferClass(pred, asSubject = true).code
+    private fun objectType(pred: String) = Ontology.inferClass(pred, asSubject = false).code
 
     // ---------- grounding ----------
 
@@ -110,6 +179,8 @@ object Validator {
         }
         return sb.toString() to idx.toIntArray()
     }
+
+    fun isStopEntity(name: String) = norm(name) in ENTITY_STOPLIST
 
     private fun keepEntity(name: String, noteText: String): Boolean {
         val n = norm(name)

@@ -84,6 +84,8 @@ class HybridRanker(
     private val embedder: Embedder,
     private val index: VectorIndex,
     var weights: RankerWeights = RankerWeights(),
+    /** Graph signal source: Cypher on the context graph; Room's recursive CTE is only a fallback. */
+    private val contextGraph: app.kept.graph.ContextGraph? = null,
 ) {
     data class Signals(val vector: Boolean = true, val lexical: Boolean = true, val graph: Boolean = true)
 
@@ -102,7 +104,8 @@ class HybridRanker(
                 n.length >= 2 && (n in wanted || qNorm.contains(" $n "))
             }.forEach { seedNames[it.entityId] = it.canonicalName }
             if (seedNames.isNotEmpty()) {
-                val hops = db.graph().twoHopFacts(seedNames.keys.toList())
+                val hops = contextGraph?.let { cg -> runCatching { cg.twoHopFacts(seedNames.keys.toList()) }.getOrNull() }
+                    ?: db.graph().twoHopFacts(seedNames.keys.toList())
                 hops.forEach { depthOf[it.id] = it.depth }
                 val facts = db.retrieval().facts(hops.map { it.id }).associateBy { it.id }
                 // Mentions: chunks of notes whose text names a seed entity are depth-0 graph hits too

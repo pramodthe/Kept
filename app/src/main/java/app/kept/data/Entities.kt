@@ -250,3 +250,34 @@ data class LedgerItem(
     @ColumnInfo(name = "assertion_report_json") val assertionReportJson: String,
     val status: String,
 )
+
+/**
+ * Typed relationship between two entities (context graph edge, R25.1–25.2). The pipeline's record; mirrored into the
+ * LadybugDB graph as `RELATED` edges. `valid_to` null = true now; supersession sets it (R25.3).
+ */
+@Entity(
+    tableName = "Relation",
+    foreignKeys = [
+        ForeignKey(entity = GraphEntity::class, parentColumns = ["id"], childColumns = ["subject_id"], onDelete = CASCADE),
+        ForeignKey(entity = GraphEntity::class, parentColumns = ["id"], childColumns = ["object_id"], onDelete = CASCADE),
+        ForeignKey(entity = Note::class, parentColumns = ["id"], childColumns = ["note_id"], onDelete = CASCADE),
+    ],
+    indices = [Index("subject_id"), Index("object_id"), Index("note_id")],
+)
+data class Relation(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "subject_id") val subjectId: Long,
+    val predicate: String,
+    val qualifier: String? = null,
+    @ColumnInfo(name = "object_id") val objectId: Long,
+    @ColumnInfo(name = "note_id") val noteId: Long,
+    val quote: String,
+    val start: Int,
+    val end: Int,
+    @ColumnInfo(name = "valid_from") val validFrom: String,
+    @ColumnInfo(name = "valid_to") val validTo: String? = null,
+    val confidence: String = "medium",
+    val state: String = "accepted",
+    val source: String = "model",
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)

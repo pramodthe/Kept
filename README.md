@@ -48,12 +48,14 @@ flowchart LR
     Q --> STT[Speech-to-text<br/>on-device recognizer]
     Q --> OCR[ML Kit OCR]
     Q --> X[Gemini Nano<br/>ONLY_ON_DEVICE extraction]
-    X --> V[Validator<br/>exact-quote grounding]
-    V --> G[(Knowledge graph<br/>Room · FTS4 · vectors)]
+    X --> V[Validator + RelationRules<br/>exact quotes · ontology checks]
+    V --> G[(Room record · FTS4 · vectors)]
+    G --> CG[(Context graph<br/>LadybugDB · Cypher<br/>Kept Life Ontology)]
     Q --> E[EmbeddingGemma 300M<br/>256-d vectors]
     E --> G
     A[Ask / Agent] --> R[Hybrid ranker<br/>vector + FTS + 2-hop graph, RRF]
     R --> G
+    R --> CG
     R --> P[Redactor + leak assertions<br/>CloudPayload.seal]
     P --> L[(Ledger)]
   end
@@ -62,7 +64,8 @@ flowchart LR
 ```
 
 - **Pipeline:** notes are saved first, then processed by a durable Room job queue (survives process death; dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains extraction jobs then; embeddings and OCR run in WorkManager.
-- **Graph:** Room/SQLite tables for entities, aliases, facts, evidence spans; a recursive CTE for two-hop expansion; FTS4; brute-force cosine over 256-d vectors (10k vectors in 2.2 ms).
+- **Context graph:** an embedded **LadybugDB** (Cypher) graph built for Android arm64. Its schema is generated from the **Kept Life Ontology**: typed classes (Person, Organization, Place…) and one relationship table per predicate, so the database itself refuses edges the ontology forbids. Room stays the record (notes, facts, evidence spans, jobs) with FTS4 and brute-force cosine over 256-d vectors (10k vectors in 2.2 ms). See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
+- **Extraction:** Gemini Nano proposes facts, entities and typed relationships; code verifies every one (exact quote, ontology domain/range, evidence wording) and deterministic rules add obvious ones. Relationship precision 93.3% (B10.1).
 - **Retrieval:** weighted Reciprocal Rank Fusion of vector, keyword and graph signals (+ entity mentions one hop away), gentle recency; every result carries a trace (signals, ranks, entity path, quote).
 - **Agent:** the model only picks a tool and copies phrases; on-device code checks the allowlist, resolves dates in device time, finds targets, asks when ambiguous, shows a preview, executes in a transaction, writes an audit entry with an undo payload.
 

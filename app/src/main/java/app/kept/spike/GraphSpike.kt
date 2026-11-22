@@ -66,3 +66,35 @@ class GraphSpike(private val context: Context, private val log: (String) -> Unit
         } finally { r.close() }
     }
 }
+
+/** Task 38.2 check on the real memory: backfill, counts, Daniel's neighbourhood, and a Tom → Rosa path. */
+suspend fun GraphSpike.real(g: app.kept.AppGraph) {
+    val log = { m: String -> android.util.Log.i("Kept", m) }
+    val t0 = SystemClock.elapsedRealtime()
+    val n = g.contextGraph.backfillIfNeeded()
+    log("graph backfill: $n notes in ${SystemClock.elapsedRealtime() - t0} ms · ${g.contextGraph.stats()}")
+    val aliases = g.db.retrieval().aliases()
+    fun id(name: String) = aliases.firstOrNull { it.canonicalName.equals(name, true) || it.alias.equals(name, true) }?.entityId
+    val daniel = id("Daniel"); val tom = id("Tom"); val rosa = id("Rosa")
+    if (daniel != null) {
+        val t1 = System.nanoTime(); val hops = g.contextGraph.twoHopFacts(listOf(daniel))
+        log("two-hop facts from Daniel: ${hops.size} (${hops.count { it.depth == 0 }} direct) in ${"%.1f".format((System.nanoTime() - t1) / 1e6)} ms")
+    }
+    if (tom != null && rosa != null) {
+        val t2 = System.nanoTime(); val path = g.contextGraph.pathBetween(tom, rosa)
+        log("path Tom → Rosa (${"%.1f".format((System.nanoTime() - t2) / 1e6)} ms): " +
+            path.joinToString("  ") { (it.via?.let { v -> "-[$v]- " } ?: "") + it.label.take(60) })
+    }
+    // Ontology checks: typed relationships of "You", per-class counts, and the database refusing an edge the ontology forbids.
+    g.db.graph().selfEntity()?.let { me ->
+        log("You: " + g.contextGraph.relations(me.id).joinToString("; ") { r ->
+            if (r.outgoing) "You -${r.predicate}-> ${r.other}" else "${r.other} -${r.predicate}${r.qualifier?.let { q -> "($q)" } ?: ""}-> You" })
+    }
+    val counts = app.kept.graph.Ontology.Cls.entries.map { c -> "${c.table}=" + g.graphDb.rows("MATCH (e:${c.table}) RETURN count(e)").first().first() }
+    val edges = app.kept.graph.Ontology.relations.map { r -> r.table to g.graphDb.rows("MATCH ()-[x:${r.table}]->() RETURN count(x)").first().first() }
+        .filter { (it.second as Number).toLong() > 0 }
+    log("classes: ${counts.joinToString(", ")} · edges: ${edges.joinToString(", ") { "${it.first}=${it.second}" }}")
+    val refused = runCatching { g.graphDb.exec("MATCH (a:Organization), (b:Person) WITH a, b LIMIT 1 CREATE (a)-[:FRIEND_OF]->(b)") }
+    log("ontology enforcement: Organization -[FRIEND_OF]-> Person " +
+        if (refused.isFailure) "REFUSED by LadybugDB: ${refused.exceptionOrNull()?.message?.take(140)}" else "was ACCEPTED (schema not enforcing!)")
+}

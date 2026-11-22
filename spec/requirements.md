@@ -3,7 +3,7 @@
 > **Kept — Remembers for you. Tells no one.**
 >
 > Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [tasks.md](tasks.md) (do)
-> Version 0.7 · 2026-11-22 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 — decision traces for agent decisions; Distil/Express are agent outputs) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
+> Version 0.8 · 2026-11-22 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
 ---
@@ -65,6 +65,7 @@ When a question is too big for the phone, Kept escalates to cloud Gemini **only 
 ### Core insights (the pitch to judges)
 
 1. **A context graph is how a small model remembers a year.** Nano takes ~4,000 tokens per request; Kept hands it a compact subgraph — who these people are to each other, what is true now, what led to what — plus the few quotes that prove it, instead of pages of text.
+1d. **Templates make you the librarian. Kept is the librarian — and the assistant.** Notion-style second brains need every task, contact and transaction typed in and tagged. Kept derives the same life areas from what you say, renders answers as purpose-built native UI (A2UI) instead of walls of text, and acts on your phone (reminders, calendar, alarms, drafts) with one tap of approval.
 1c. **Decisions are part of memory — yours and the agent's.** Every decision is a trace: what it relied on (graph nodes), what was proposed, what you approved or rejected, what happened. The agent reasons from these traces and from your precedents, so it learns your way of doing things — privately, and always explainable ("why did Kept suggest this?").
 1b. **A second brain must bring things back, not just answer.** Kept resurfaces open promises, people you are about to see and what changed — computed from the graph on the phone — and prepares cited one-page briefs before the moments that matter.
 1a. **Memory is relational and changes over time.** "Daniel's sister's number" lives in a note that never mentions Daniel; "did I take the flat?" has three contradictory notes. Only typed edges and supersession answer these correctly — a chatbot over notes cannot.
@@ -105,6 +106,8 @@ When a question is too big for the phone, Kept escalates to cloud Gemini **only 
 | 27 | Resurfacing: daily brief and nudges | P0 |
 | 28 | "Prepare me for…" briefs | P0 |
 | 29 | Context-graph agent: observe → decide → act → record decision traces | P0 |
+| 30 | Generative UI via A2UI (answers, life areas, briefs as native components) | P0 |
+| 31 | Device actions on Android (calendar, alarms, reminders, call/message drafts, maps) | P0 |
 | 24 | Hackathon compliance | P0 |
 
 ### Non-goals
@@ -142,6 +145,10 @@ Cloud sync, multi-device or backup of personal data · importing email/calendar/
 | Context-graph agent | The on-device agent that observes graph triggers, decides using the relevant subgraph and precedents, acts through allowlisted tools, and records its decisions as traces |
 | Agent decision trace | `AgentDecision —because→ facts —proposed→ action —(approved/rejected/undone)→ outcome`, stored in the graph |
 | Precedent | A past decision trace (especially the user's approvals/rejections) used to inform a new decision |
+| A2UI | Google's open Agent-to-UI standard: an agent describes a screen as JSON built from a catalog of components the app defines; the app renders native UI (Jetpack Compose) without executing agent code |
+| Surface | One A2UI-rendered piece of UI (e.g. a person card with open promises), bound to data from the context graph |
+| Component catalog | The fixed set of Kept components an agent may use in a surface (PersonCard, PromiseList, …) |
+| Life areas | Auto-derived overview cards (People, Money, Health, Work, Projects, Home) computed from the context graph — no manual tagging |
 | Autonomy tier | Risk class of a tool: T0 graph upkeep (automatic, logged, undoable), T1 user-visible change (preview + confirm), T2 anything leaving the phone or contacting others (never automatic; drafts only) |
 
 ---
@@ -439,6 +446,30 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 8. WHILE the app is not in the foreground, THE agent SHALL only run deterministic observation and T0 actions that need no model call; model-based decisions SHALL wait for the foreground (AICore restriction).
 9. THE user SHALL be able to see the agent's recent decisions, undo any T0/T1 action, and switch automatic T0 actions off.
 
+### Requirement 30 — Generative UI via A2UI (P0)
+
+**User story:** As Maya, when I ask about my life I want to see it — the person, the promises, the money, the path — as interactive cards I can act on, not paragraphs I have to read.
+
+1. THE system SHALL render agent-generated UI with the A2UI standard (official `androidx.a2ui` Compose renderer) using only a Kept **component catalog**: PersonCard, PromiseList, FactList (with citations), PathView, MoneySummary, LifeAreaCard, ActionPreview, Timeline, AnswerText.
+2. WHEN answering a question whose result is structured (people, promises, money, paths, timelines), THE system SHALL return an A2UI surface; otherwise it SHALL render the cited text answer (R7) as `AnswerText`.
+3. THE on-device model SHALL only choose the surface **layout and intent** (a small structured output); every name, number, date and quote in a surface SHALL be bound from context-graph queries by code, never generated text.
+4. THE home screen SHALL show **life-area cards** (People, Money, Health, Work, Projects, Home) derived from the context graph — open promises, recent changes, money owed/spent, next appointment — with no manual tagging; each item SHALL open its source.
+5. THE daily brief (R27) and "Prepare me for…" briefs (R28) SHALL be rendered as A2UI surfaces.
+6. WHEN the user taps an action inside a surface, THE system SHALL route it to the agent validator (R29.3) as a proposal; A2UI events SHALL never execute anything directly.
+7. WHERE a cloud response (Reflect) contains a surface, THE system SHALL bind only tokenized data in it and rehydrate names on the device before rendering.
+8. IF a surface fails validation against the catalog, THEN THE system SHALL fall back to the cited text answer.
+
+### Requirement 31 — Device actions on Android (P0)
+
+**User story:** As Maya, I want Kept to actually do things on my phone — put it in my calendar, set the alarm, draft the message — instead of just telling me what needs doing.
+
+1. THE agent SHALL be able to propose these device actions: create a reminder; set an alarm or timer (`AlarmClock`); add a personal calendar event (Calendar provider); open a calendar invite for other people prefilled; open the dialler for a contact; open a message/email draft with prefilled text; open directions in Maps.
+2. Actions that change only the user's own phone (reminder, alarm, personal calendar event, directions) SHALL be tier **T1**: shown as a preview with exact details (title, date and time resolved on the device, place, people) and executed only after the user confirms.
+3. Actions that contact or invite other people (calls, messages, emails, calendar invites with attendees) SHALL be tier **T2**: Kept SHALL only open the system app prefilled; the user sends. Kept SHALL never send, call or invite on its own.
+4. THE system SHALL request runtime permissions (calendar, contacts) only when an action first needs them, explain why, and keep working without them (falling back to opening the system app).
+5. Every device action SHALL be recorded as an agent decision trace (R29.4) linked to the person, commitment or fact that prompted it, with its outcome; personal calendar events and alarms created by Kept SHALL be undoable from the activity log.
+6. Contact lookups SHALL happen on the device only and SHALL never be sent to the cloud.
+
 ### Requirement 23 — Quality and performance benchmarks (P0)
 
 **User story:** As the builder, I want measurable quality targets on a fixed benchmark, so that I know the product works and can show judges evidence.
@@ -472,6 +503,10 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 | B12.1 | Agent decisions on scripted scenarios: correct action and tier / decisions citing ≥ 1 valid graph node | ≥ 80% / 100% |
 | B12.2 | Precedent: after a rejection, the same proposal is not repeated when facts are unchanged | 100% |
 | B12.3 | T1/T2 actions executed without user confirmation | 0 |
+| B13.1 | Structured questions answered with a valid catalog surface (layout choice correct) | ≥ 85% |
+| B13.2 | Surface values (names, numbers, dates) not present in the bound graph data | 0 |
+| B13.3 | Device-action requests → correct action, resolved details and tier | ≥ 90% |
+| B13.4 | T2 actions that sent, called or invited without the user | 0 |
 
 3. THE system SHALL publish benchmark results in the repository README.
 

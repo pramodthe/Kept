@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kept.demo.DemoMemoryLoader
 import app.kept.spike.Day1Spikes
+import app.kept.spike.real
 import app.kept.spike.RetrievalBench
 import app.kept.spike.SpikeRunner
 import com.google.firebase.ai.InferenceMode
@@ -123,6 +124,8 @@ private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, 
                 "b3" -> RetrievalBench(day1.context, day1.log).b3()
                 "bench" -> RetrievalBench(day1.context, day1.log).run { b2(); b3() }
                 "cloud" -> listOf("gemini-3.5-flash-lite", SpikeRunner.CLOUD_MODEL).forEach { runner.hello(InferenceMode.ONLY_IN_CLOUD, option, it) }
+                "b10" -> app.kept.spike.GraphBench(day1.context, day1.log).b10relations()
+                "graph-real" -> app.kept.spike.GraphSpike(day1.context, day1.log).real(app.kept.AppGraph.get(day1.context))
                 "graph" -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.kept.spike.GraphSpike(day1.context, day1.log).run() }
                 "b4" -> app.kept.spike.Day5Bench(day1.context, day1.log).b4()
                 "b6" -> app.kept.spike.Day5Bench(day1.context, day1.log).b6()

@@ -2,7 +2,7 @@ package app.kept.ai
 
 /** Versioned prompts (design.md §6.5). Active version will come from Remote Config later. */
 object Prompts {
-    const val EXTRACT_VERSION = "extract.v3"
+    const val EXTRACT_VERSION = "extract.v4"
 
     /**
      * v2 changes (after Day-1 spike): examples use placeholders instead of persona names (the model
@@ -29,6 +29,17 @@ object Prompts {
         - "entities": only names or things that literally appear in the note text. The writer is not an entity.
         - Separate facts: if one sentence has a payment AND a to-do, output two facts.
         - "date": YYYY-MM-DD, using the note date for "today" and to resolve relative days when possible.
+
+        Relationships (context graph): list every relationship the note states between people, places and
+        organisations. Use "me" for the writer. predicate is one of: family_of (qualifier = the subject's role:
+        mother, sister, brother, aunt, cousin…), partner_of, ex_partner_of, friend_of, colleague_of, manages,
+        works_at, client_of, lives_in, owns, located_in, part_of. Examples with placeholders:
+        - "<A>, Mum's younger sister" -> subject <A>, family_of, qualifier "aunt", obj "me"
+        - "<B>'s sister is called <C>" -> subject <C>, family_of, qualifier "sister", obj <B>
+        - "My contact there is <D>" (about <Company>) -> subject <D>, works_at, obj <Company>
+        - "<E>, my manager" -> subject <E>, manages, obj "me"
+        - "her friend <F>" (her = <G>) -> subject <F>, friend_of, obj <G>
+        Only relationships written in THIS note. Copy the quote exactly.
 
         Note:
         {{note}}

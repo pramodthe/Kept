@@ -211,6 +211,7 @@ private fun StatusRow(label: String, value: String) {
 suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispatchers.IO) {
     WorkManager.getInstance(ctx).cancelAllWork()
     graph.db.clearAllTables()
+    graph.contextGraph.clear()
     listOf("audio", "photos").forEach { File(ctx.filesDir, it).deleteRecursively() }
     ctx.cacheDir.deleteRecursively()
 }
@@ -238,8 +239,8 @@ fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
                         FactLine(f) { onOpenNote(f.noteId) }
                         Row {
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.REJECTED) } }) { Text("Forget") }
-                            OutlinedButton(onClick = { scope.launch { graph.db.graph().setFactState(f.id, Fact.State.ACCEPTED) } }) { Text("Keep") }
+                            TextButton(onClick = { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } }) { Text("Forget") }
+                            OutlinedButton(onClick = { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } }) { Text("Keep") }
                         }
                     }
                 }

@@ -60,7 +60,7 @@ class Extractor(private val ai: AiClient) {
             latency += r.latencyMs
             if (r.source == Source.IN_CLOUD) source = Source.IN_CLOUD
             r.value
-        }.let { parts -> Extraction(parts.flatMap { it.entities }, parts.flatMap { it.facts }) }
+        }.let { parts -> Extraction(parts.flatMap { it.entities }, parts.flatMap { it.facts }, parts.flatMap { it.relations }) }
         return Output(Validator.validate(text, noteDate, merged), source, ai.onDeviceModelName(), latency)
     }
 }
@@ -127,6 +127,22 @@ class ExtractionWriter(private val db: KeptDatabase) {
                 links.distinctBy { it.first }.forEach { (eid, _) -> g.insertFactEntity(FactEntity(factId, eid)) }
                 g.insertEvidence(Evidence(factId = factId, noteId = noteId, start = f.span.start, end = f.span.end,
                     quote = f.quote, match = if (f.span.exact) Evidence.Match.EXACT else Evidence.Match.TOLERANT))
+            }
+            // Typed relationships (R25.1–25.2). "me" is the user's own protected entity ("You").
+            g.deleteModelRelationsForNote(noteId)
+            var selfId: Long? = null
+            suspend fun self(): Long = selfId ?: (g.selfEntity()?.id ?: g.insertEntity(GraphEntity(type = "person", canonicalName = "You",
+                attributesJson = """{"self":true}""", firstSeen = noteDate, lastSeen = noteDate, userConfirmed = true))
+                .also { g.insertAlias(EntityAlias(entityId = it, alias = "me", normalizedAlias = "me")) }).also { selfId = it }
+            for (r in v.relations) {
+                fun typeOf(n: String, asSubject: Boolean) = v.entities.firstOrNull { Validator.norm(it.name) == Validator.norm(n) }?.type
+                    ?: app.kept.graph.Ontology.inferClass(r.predicate, asSubject).code
+                val sid = if (r.subject == Validator.ME) self() else resolve(r.subject, typeOf(r.subject, true), null).first
+                val oid = if (r.obj == Validator.ME) self() else resolve(r.obj, typeOf(r.obj, false), null).first
+                if (sid == oid) continue
+                g.insertRelation(app.kept.data.Relation(subjectId = sid, predicate = r.predicate, qualifier = r.qualifier, objectId = oid,
+                    noteId = noteId, quote = r.quote, start = r.span.start, end = r.span.end, validFrom = noteDate,
+                    confidence = if (r.span.exact) "high" else "medium", createdAt = now))
             }
             g.deleteOrphanModelFacts(); g.deleteOrphanEntities(); g.deleteOrphanEmbeddings()
             afterWrite()
