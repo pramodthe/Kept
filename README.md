@@ -101,15 +101,27 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Memory · You**)
 
 ### Memory: the context graph
 
-<img src="docs/screenshots/graph-inspector.png" width="240" align="right" alt="Graph with a node selected and the inspector open">
+<img src="docs/screenshots/graph-inspector.png" width="240" align="right" alt="Exploring You, then Priya, then one of her memories">
 
-The graph screen works like the **Neo4j / FalkorDB browser**, on a phone:
+The graph screen is an **explorer that works like the Neo4j Browser**: you start from one node and walk the graph by expanding nodes.
 
-- **Overview**: the node labels (Person, Place, Organization, Project, HealthItem, Thing) and the relationship types ("friends", "sister of", "colleagues"…), each with its count. Tap one to hide or show it. *Mentioned together* toggles the dashed co-mention edges.
-- **Canvas**: each node is a filled circle coloured by its label, with its name inside, sized by how often it comes up. Typed relationships are solid lines with the label running along the line and an arrowhead (none for symmetric ones). Pinch or use the **+ / − / fit** buttons to zoom; drag to pan.
-- **Time**: a scrubber shows the graph as it was at the end of any month. Entities appear at their first mention, and relationships only while they were valid.
-- **Inspector**: tap a node and it, its neighbours and their edges stay bright while the rest fades. A card shows its label, memory count, first and last mention, and its relationships as sentences ("Daniel and Priya are friends"), with **Open** for the full page.
-- Tap an edge to see the sentence, your exact quote, since when it has held, and who found it (a rule, Gemini Nano checked on the phone, or you). **Remove — this is wrong** rejects it for good; re-extraction never adds it back.
+- **Start from** You, one of the people you mention most, or **Everyone** (every person, place or organisation with a typed relationship). An answer's "Show on graph" starts from the people in that answer.
+- **Three kinds of node**, so you can walk the whole context graph, not just a contact list:
+  - **people, places, organisations, projects, health items and things**, coloured by label;
+  - **memories** (facts), coloured by type: Decision, Event, Commitment, Purchase…;
+  - **notes** (grey squares), the original words.
+- **Tap a node** to select it. A grey ring appears around it with three actions, as in Neo4j: **expand** (top), **open** (right) and **hide** (left). A panel below shows its label and properties. **Double-tap** expands a node directly.
+- **Expanding** brings in the neighbours:
+  - a person, place or thing: its typed relationships ("friends", "sister of", "works at") and the six newest memories it appears in (the panel says how many more there are);
+  - a memory: who and what it involves, the memories it is linked to (**replaces**, **led to**, **because**, **fulfils**) and the note it came from;
+  - a note: every memory Kept took from it.
+
+  Expand again to **collapse**: neighbours that hang only off that node are removed.
+- **A live force layout** settles new nodes around their parent, and the camera glides to the node you expanded. **Drag** a node to move it; it stays pinned (small black dot). Pinch or use **+ / − / fit** to zoom, and drag the background to pan.
+- **Breadcrumb**: the nodes you expanded, in order (You › Priya › Bought a thank-you book). Tap one to fly back to it.
+- **Overview**: the node labels and relationship types on screen, with counts.
+- **Time** (clock button): a month scrubber shows the graph as it was then. Nodes appear from their first mention, and relationships only while they were valid.
+- Tap a relationship line to see the sentence, your exact quote, since when it has held, and who found it (a rule, Gemini Nano checked on the phone, or you). **Remove — this is wrong** rejects it for good; re-extraction never adds it back.
 - The list view (top-right button) groups people, places, organisations, projects, health items and things.
 
 <br clear="right">
@@ -339,7 +351,8 @@ app/src/main/java/app/kept/
   agent/                 tool allowlist, date resolution, execution, audit and undo
   privacy/               Redactor, PII scanner, CloudPayload.seal, ledger metric
   ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot), AskScreen (assistant),
-                         NoteDetailScreen, MemoryScreens (graph, person page), SettingsScreens (You), PrivacyScreens
+                         NoteDetailScreen, GraphExplorer (Neo4j-style explorer: nodes, expand, force layout, ring),
+                         MemoryScreens (graph screen, person page), SettingsScreens (You), PrivacyScreens
   ui/a2ui/KeptA2ui.kt    the 21-component A2UI catalog and the surface host
 docs/                    ontology, extraction pipeline, screenshots
 bench/results/           benchmark reports
@@ -353,7 +366,7 @@ testdata/maya/           the synthetic golden set
 |---|---|
 | Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
 | Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
-| UI v3: Home, Notes, note page, assistant, Neo4j-style graph with inspector and time scrubber, person page, You | Working on the reference device |
+| UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
 | Firebase: AI Logic (Gemini Developer API), App Check (Play Integrity + debug token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
 | Not done | An agent that acts on its own (observe → decide); brief notifications; "Show on graph" from an answer's trace; adding or re-typing an edge by hand |
@@ -368,7 +381,7 @@ testdata/maya/           the synthetic golden set
   - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization.
 - Font: Inter (SIL Open Font License 1.1), bundled in `app/src/main/res/font`.
 - The mascot artwork (`app/src/main/res/drawable-nodpi/mascot.png`) was provided by the project team.
-- Design references: the graph screen follows the Neo4j Browser and FalkorDB Browser conventions (label legend with counts, captioned nodes, labelled relationships, node inspector); the GenUI writer follows the "writer + gate" approach described by the OpenUI Sports project; the catalog started from the A2UI / Lynx GenUI catalogs.
+- Design references: the graph explorer follows the Neo4j Browser and FalkorDB Browser conventions (start from a node, expand neighbours, the ring of node actions, captioned nodes, labelled relationships, label overview with counts); the GenUI writer follows the "writer + gate" approach described by the OpenUI Sports project; the catalog started from the A2UI / Lynx GenUI catalogs.
 - All demo and benchmark data (Maya's notes, questions, receipts) is synthetic. Phone numbers use the UK reserved drama range (07700 900xxx); emails use `example.com`.
 
 ## License

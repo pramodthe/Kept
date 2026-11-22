@@ -100,7 +100,8 @@ class MainActivity : ComponentActivity() {
                             onDeleted = { screen = "timeline" })
                         "review" -> app.kept.ui.ReviewScreen(graph, onBack = { screen = "settings" }, onOpenNote = { noteId = it; screen = "detail" })
                         "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); screen = "timeline" },
-                            onOpenEntity = { entityId = it; screen = "entity" }, highlight = graphHighlight.value)
+                            onOpenEntity = { entityId = it; screen = "entity" }, highlight = graphHighlight.value,
+                            onOpenNote = { noteId = it; screen = "detail" })
                         "entity" -> app.kept.ui.EntityScreen(graph, entityId, onBack = { screen = "memory" },
                             onOpenNote = { noteId = it; screen = "detail" }, onOpenEntity = { entityId = it })
                         "reflect" -> ReflectScreen(graph, onBack = { screen = "timeline" }, onOpenNote = { noteId = it; screen = "detail" })

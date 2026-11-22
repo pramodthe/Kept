@@ -273,6 +273,7 @@
   - [x] 43.1 Graph view: typed, directed, labelled relationship edges (coloured by family, arrows unless symmetric) distinct from dashed co-mention; relationship graph by default, co-mention on demand; "as of" month slider (entities by first mention, relationships by validity)
   - [~] 43.2 Entity page: relationships as sentences with quotes; "what changed" chains (replaced facts struck through → current) and ended relationships; remove an edge from the graph (kept as a user rejection; re-extraction never re-adds it). Not yet: re-type / add an edge
   - [ ] 43.3 Trace sheet shows the graph path; "Show on graph" highlights it
+  - [x] 43.5 Graph explorer (`ui/GraphExplorer.kt`): start from a node (You, a person, Everyone, or an answer's people); entity, memory (fact) and note nodes; tap = select with a Neo4j ring (expand / open / hide), double-tap = expand, expand again = collapse; expansion walks typed relationships, INVOLVES, fact links (replaces / led to / because / fulfils) and IN_NOTE; live force layout, drag to pin, camera follows the expanded node, breadcrumb, fit, time scrubber
   - [x] 43.4 Neo4j-browser-style graph (UI v3): overview legend of node labels and relationship types with counts (tap to hide/show), captioned nodes coloured per label, edge labels along the line with arrowheads, pixel-space collision layout, zoom in/out/fit, month scrubber, node inspector (properties, relationships, open) with neighbourhood focus
   - _Requirements: 15.4a, 15.4b, 25.7, 26.6_
 

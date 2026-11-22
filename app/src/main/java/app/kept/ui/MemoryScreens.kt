@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.ViewList
@@ -109,96 +110,82 @@ fun typeColor(type: String, @Suppress("UNUSED_PARAMETER") dark: Boolean = false)
 }
 private fun Color.darker() = Color(red * 0.78f, green * 0.78f, blue * 0.78f, alpha)
 
-/** Memory: the context graph as a Neo4j-style browser (legend with counts, captioned nodes, typed edges, inspector), or a list. */
+/** Memory: the context graph explorer (Neo4j-Browser style), or a list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Unit, highlight: Set<Long> = emptySet()) {
+fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Unit, highlight: Set<Long> = emptySet(), onOpenNote: (Long) -> Unit = {}) {
     val t = LocalTokens.current
-    val stats by graph.db.memory().observeEntityStats().collectAsState(initial = emptyList())
-    val edges by graph.db.memory().observeEdges().collectAsState(initial = emptyList())
-    val relations by graph.db.graph().observeRelations().collectAsState(initial = emptyList())
+    val stats by graph.db.memory().observeEntityStats().collectAsState(initial = null)
+    val relations by graph.db.graph().observeRelations().collectAsState(initial = null)
     var graphMode by remember { mutableStateOf(true) }
+    var showTime by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
-    var pair by remember { mutableStateOf<Pair<EntityStat, EntityStat>?>(null) }
     var relSheet by remember { mutableStateOf<app.kept.data.Relation?>(null) }
-    var showMentions by remember { mutableStateOf(true) }
-    var hiddenLabels by remember { mutableStateOf(emptySet<String>()) }
-    var hiddenTypes by remember { mutableStateOf(emptySet<String>()) }
-    var selected by remember { mutableStateOf<Long?>(highlight.singleOrNull()) }
-    val extra by produceState(emptyList<EntityStat>(), relations, stats) {
-        val have = stats.map { it.id }.toSet()
-        value = relations.flatMap { listOf(it.subjectId, it.objectId) }.distinct().filter { it !in have }.mapNotNull { id ->
-            graph.db.memory().entity(id)?.let { e -> EntityStat(e.id, e.canonicalName, e.type, e.attributesJson, e.firstSeen, e.lastSeen, 0) }
-        }
-    }
+    var start by remember { mutableStateOf<StartPoint>(StartPoint.Entities(highlight.toList())) }
+    var labelCounts by remember { mutableStateOf(emptyList<Triple<String, Color, Int>>()) }
+    var relCounts by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
+    var onScreen by remember { mutableStateOf(0 to 0) }
     val months = remember(stats) {
-        val first = stats.minOfOrNull { it.firstSeen.take(7) } ?: java.time.LocalDate.now().toString().take(7)
-        val start = java.time.YearMonth.parse(first); val now = java.time.YearMonth.now()
-        generateSequence(start) { it.plusMonths(1) }.takeWhile { !it.isAfter(now) }.toList()
+        val first = stats?.minOfOrNull { it.firstSeen.take(7) } ?: java.time.LocalDate.now().toString().take(7)
+        val s0 = java.time.YearMonth.parse(first); val now = java.time.YearMonth.now()
+        generateSequence(s0) { it.plusMonths(1) }.takeWhile { !it.isAfter(now) }.toList()
     }
     var monthIdx by remember(months) { mutableFloatStateOf((months.size - 1).coerceAtLeast(0).toFloat()) }
-    val asOf = months.getOrNull(monthIdx.toInt())?.atEndOfMonth()?.toString() ?: "9999-12-31"
     val isNow = monthIdx.toInt() >= months.size - 1
-
-    val all = (stats + extra).filter { it.firstSeen.take(10) <= asOf }
-    val relsAsOf = relations.filter { (it.validFrom ?: "").take(10) <= asOf && (it.validTo == null || it.validTo!!.take(10) > asOf) }
-    val nodes = all.filter { labelOf(it.type) !in hiddenLabels }
-    val rels = relsAsOf.filter { relationLabel(it) !in hiddenTypes }
-    val byId = (stats + extra).associateBy { it.id }
+    val asOf = if (!showTime || isNow) "9999-12-31" else months.getOrNull(monthIdx.toInt())?.atEndOfMonth()?.toString() ?: "9999-12-31"
+    val people = remember(stats) { stats.orEmpty().filter { it.type == "person" }.sortedByDescending { it.facts }.take(6) }
 
     Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Memory", style = MaterialTheme.typography.displaySmall)
-                Text("${all.size} nodes, ${relsAsOf.distinctBy { Triple(it.subjectId, it.predicate, it.objectId) }.size} relationships, on this phone",
+                Text(if (graphMode) "${onScreen.first} nodes and ${onScreen.second} relationships on screen" else "${stats.orEmpty().size} people, places and things",
                     style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
+            if (graphMode) { RoundButton(Icons.Outlined.Schedule, if (showTime) "Hide time" else "Go back in time") { showTime = !showTime }; Spacer(Modifier.width(8.dp)) }
             RoundButton(if (graphMode) Icons.Outlined.ViewList else Icons.Outlined.Hub, if (graphMode) "Show as a list" else "Show as a graph") { graphMode = !graphMode }
         }
         if (graphMode) {
-            // Overview, as in the Neo4j browser: node labels and relationship types with counts. Tap to hide or show.
+            // Start from: like typing MATCH (n {name: …}) in the Neo4j Browser.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                all.groupingBy { it.type }.eachCount().entries.sortedByDescending { it.value }.forEach { (type, n) ->
-                    val label = labelOf(type); val off = label in hiddenLabels
-                    Row(Modifier.clip(RoundedCornerShape(50)).background(if (off) t.fill2 else typeColor(type)).clickable {
-                        hiddenLabels = if (off) hiddenLabels - label else hiddenLabels + label
-                    }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = if (off) t.muted else Color.White)
-                    }
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Start from", style = MaterialTheme.typography.labelLarge, color = t.muted)
+                StartChip("You", start == StartPoint.Entities(emptyList())) { start = StartPoint.Entities(emptyList()) }
+                people.forEach { p -> StartChip(p.name, start == StartPoint.Entities(listOf(p.id)), typeColor(p.type)) { start = StartPoint.Entities(listOf(p.id)) } }
+                StartChip("Everyone", start == StartPoint.Everyone) { start = StartPoint.Everyone }
+            }
+            // Overview of what is on the canvas: node labels and relationship types with counts.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                labelCounts.forEach { (label, color, n) ->
+                    Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = Color.White,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(color).padding(horizontal = 10.dp, vertical = 5.dp))
+                }
+                relCounts.forEach { (label, n) ->
+                    Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = t.text,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(t.fill2).padding(horizontal = 8.dp, vertical = 5.dp))
                 }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                relsAsOf.distinctBy { listOf(minOf(it.subjectId, it.objectId), it.predicate, maxOf(it.subjectId, it.objectId)) }.groupingBy { relationLabel(it) }.eachCount().entries.sortedByDescending { it.value }.forEach { (type, n) ->
-                    val off = type in hiddenTypes
-                    Text("$type ($n)", style = MaterialTheme.typography.labelMedium, color = if (off) t.faint else t.text,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.card).border(1.dp, if (off) t.line else t.fill2, RoundedCornerShape(50))
-                            .clickable { hiddenTypes = if (off) hiddenTypes - type else hiddenTypes + type }.padding(horizontal = 12.dp, vertical = 7.dp))
-                }
-                Text("Mentioned together", style = MaterialTheme.typography.labelMedium, color = if (showMentions) t.inkLabel else t.text,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (showMentions) t.ink else t.card)
-                        .clickable { showMentions = !showMentions }.padding(horizontal = 12.dp, vertical = 7.dp))
-            }
-            if (months.size > 1) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showTime && months.size > 1) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (isNow) "Now" else months[monthIdx.toInt()].format(java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.UK)),
                     style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(78.dp))
                 Scrubber(monthIdx, months.size, Modifier.weight(1f)) { monthIdx = it }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp).softCard(t)) {
-                MemoryGraph(nodes, if (showMentions) edges else emptyList(), rels, highlight, selected,
-                    onNode = { selected = if (selected == it) null else it }, onBackground = { selected = null },
-                    onEdge = { a, b -> pair = a to b }, onRelation = { relSheet = it })
-                selected?.let { id -> byId[id] }?.let { e ->
-                    Inspector(graph, e, relsAsOf, byId, Modifier.align(Alignment.BottomCenter).padding(10.dp),
-                        onOpen = { onOpenEntity(e.id) }, onClose = { selected = null }, onRelation = { relSheet = it })
-                }
+                val st = stats; val rl = relations
+                if (st == null || rl == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else GraphExplorer(graph, rl, st, start, asOf, onOpenEntity = onOpenEntity, onOpenNote = onOpenNote, onRelation = { relSheet = it },
+                    onSummary = { ex ->
+                        labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, ns.first().color, ns.size) }.sortedByDescending { it.third }
+                        relCounts = ex.edges.values.groupingBy { it.label }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+                        onScreen = ex.nodes.size to ex.edges.size
+                    })
             }
         } else {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TABS.forEachIndexed { i, (type, label) ->
-                    val n = stats.count { it.type == type }
+                    val n = stats.orEmpty().count { it.type == type }
                     Text("$label $n", style = MaterialTheme.typography.labelLarge, color = if (tab == i) t.inkLabel else t.text,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (tab == i) t.ink else t.card).clickable { tab = i }
                             .padding(horizontal = 16.dp, vertical = 10.dp))
@@ -206,7 +193,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
             }
             val type = TABS[tab].first
             LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val list = stats.filter { it.type == type }
+                val list = stats.orEmpty().filter { it.type == type }
                 if (list.isEmpty()) item { Text("Nothing here yet.", color = t.muted) }
                 items(list, key = { it.id }) { e -> EntityRow(e) { onOpenEntity(e.id) } }
             }
@@ -221,7 +208,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                 Text(app.kept.retrieval.ContextPacket.sentence(names.first, r.predicate, r.qualifier, names.second), style = MaterialTheme.typography.headlineSmall)
                 Text(r.quote, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(t.highlight).padding(12.dp))
                 Text(buildString {
-                    append("Since ${dayLabel(r.validFrom ?: "")}"); r.validTo?.let { append(", until ${dayLabel(it)}") }
+                    append("Since ${dayLabel(r.validFrom)}"); r.validTo?.let { append(", until ${dayLabel(it)}") }
                     append(". ${when (r.source) { "rule" -> "Found by a rule"; "user" -> "Added by you"; else -> "Found by Gemini Nano, checked on this phone" }}.")
                 }, style = MaterialTheme.typography.bodySmall, color = t.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -235,15 +222,16 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
             }
         }
     }
-    pair?.let { (a, b) ->
-        val facts by produceState(emptyList<FactSource>(), a.id, b.id) { value = graph.db.memory().factsForPair(a.id, b.id) }
-        ModalBottomSheet(onDismissRequest = { pair = null }, containerColor = t.card) {
-            Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${a.name} and ${b.name}", style = MaterialTheme.typography.headlineSmall)
-                Text("Mentioned together in ${facts.size} ${if (facts.size == 1) "memory" else "memories"}", style = MaterialTheme.typography.bodySmall, color = t.muted)
-                facts.forEach { FactLine(it) }
-            }
-        }
+}
+
+@Composable
+private fun StartChip(label: String, selected: Boolean, dot: Color? = null, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(onClick = onClick)
+        .padding(start = if (dot != null) 6.dp else 14.dp, end = 14.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (dot != null) { Box(Modifier.size(18.dp).clip(CircleShape).background(dot), contentAlignment = Alignment.Center) {
+            Text(label.take(1), style = MaterialTheme.typography.labelSmall, color = Color.White) }; Spacer(Modifier.width(6.dp)) }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) t.inkLabel else t.text)
     }
 }
 
@@ -266,51 +254,6 @@ private fun Scrubber(value: Float, count: Int, modifier: Modifier, onChange: (Fl
     }
 }
 
-/** The node inspector: label, properties and relationships of the tapped node. */
-@Composable
-private fun Inspector(graph: AppGraph, e: EntityStat, rels: List<app.kept.data.Relation>, byId: Map<Long, EntityStat>, modifier: Modifier,
-                      onOpen: () -> Unit, onClose: () -> Unit, onRelation: (app.kept.data.Relation) -> Unit) {
-    val t = LocalTokens.current
-    val mine = rels.filter { it.subjectId == e.id || it.objectId == e.id }
-        .distinctBy { listOf(minOf(it.subjectId, it.objectId), it.predicate, maxOf(it.subjectId, it.objectId)) }
-    Column(modifier.fillMaxWidth().shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x22000000), spotColor = Color(0x3316181D))
-        .clip(RoundedCornerShape(24.dp)).background(t.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(typeColor(e.type)), contentAlignment = Alignment.Center) {
-                Text(e.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = Color.White)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(listOfNotNull(labelOf(e.type), relationshipOf(e.attributesJson)).joinToString(", "), style = MaterialTheme.typography.bodySmall, color = t.muted)
-            }
-            Box(Modifier.size(36.dp).clip(CircleShape).background(t.fill).clickable(onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Close, "Close", tint = t.text, modifier = Modifier.size(18.dp))
-            }
-        }
-        val short = { d: String -> runCatching { java.time.LocalDate.parse(d.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.UK)) }.getOrDefault(d) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill("${e.facts} memories", t.fill, t.text)
-            if (e.firstSeen.isNotBlank()) Pill("since ${short(e.firstSeen)}", t.fill, t.text)
-            Pill("last ${short(e.lastSeen)}", t.fill, t.text)
-        }
-        mine.take(3).forEach { r ->
-            val other = byId[if (r.subjectId == e.id) r.objectId else r.subjectId]?.name ?: "?"
-            val sName = byId[r.subjectId]?.name ?: "?"; val oName = byId[r.objectId]?.name ?: "?"
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onRelation(r) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(relationColor(r.predicate)))
-                Spacer(Modifier.width(8.dp))
-                Text(app.kept.retrieval.ContextPacket.sentence(sName, r.predicate, r.qualifier, oName), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (other.isNotEmpty()) Icon(Icons.Outlined.ChevronRight, null, tint = t.faint, modifier = Modifier.size(18.dp))
-            }
-        }
-        if (mine.size > 3) Text("and ${mine.size - 3} more", style = MaterialTheme.typography.bodySmall, color = t.muted)
-        Text("Open ${e.name}", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink).clickable(onClick = onOpen).padding(vertical = 12.dp))
-    }
-}
-
 @Composable
 private fun EntityRow(e: EntityStat, onClick: () -> Unit) {
     val t = LocalTokens.current
@@ -328,167 +271,6 @@ private fun EntityRow(e: EntityStat, onClick: () -> Unit) {
 }
 
 fun relationshipOf(json: String) = Regex("\"relationship\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1)
-
-private fun nodeRadius(facts: Int, density: Float, scale: Float) =
-    (20f + 2.4f * sqrt(facts.coerceAtMost(25).toFloat())) * density * scale.coerceIn(0.6f, 1.8f)
-
-@Composable
-private fun MemoryGraph(stats: List<EntityStat>, edges0: List<EntityEdge>, relations: List<app.kept.data.Relation>, highlight: Set<Long>, selected: Long?,
-                        onNode: (Long) -> Unit, onBackground: () -> Unit, onEdge: (EntityStat, EntityStat) -> Unit, onRelation: (app.kept.data.Relation) -> Unit) {
-    val t = LocalTokens.current
-    val ids = remember(stats) { stats.map { it.id }.toSet() }
-    val edges = remember(edges0, ids) { edges0.filter { it.a in ids && it.b in ids } }
-    val rels = remember(relations, ids) {
-        relations.filter { it.subjectId in ids && it.objectId in ids }.distinctBy {
-            if (it.predicate in app.kept.graph.Ontology.SYMMETRIC) listOf(minOf(it.subjectId, it.objectId), it.predicate, maxOf(it.subjectId, it.objectId))
-            else listOf(it.subjectId, it.predicate, it.objectId)
-        }
-    }
-    val connected = remember(edges, rels) { (edges.flatMap { listOf(it.a, it.b) } + rels.flatMap { listOf(it.subjectId, it.objectId) }).toSet() }
-    val shown = remember(stats, connected) { stats.filter { it.id in connected } }
-    val byId = remember(shown) { shown.associateBy { it.id } }
-    val positions by produceState<Map<Long, GraphLayout.Pos>?>(null, shown, edges, rels) {
-        value = withContext(Dispatchers.Default) {
-            GraphLayout.layout(shown.map { it.id }, edges.filter { it.a in byId && it.b in byId }.map { Triple(it.a, it.b, it.weight) } +
-                rels.map { Triple(it.subjectId, it.objectId, 4) })
-        }
-    }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    val measurer = rememberTextMeasurer()
-    var canvas by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val dens = androidx.compose.ui.platform.LocalDensity.current.density
-    // Pixel positions at scale 1 (relative to the centre): stretched to the canvas per axis, then nodes pushed apart by their real radii.
-    val px = remember(positions, canvas, shown) {
-        val p0 = positions ?: return@remember null
-        if (canvas.width == 0) return@remember null
-        val hw = canvas.width / 2f; val hh = canvas.height / 2f
-        val ids = shown.map { it.id }.filter { it in p0 }
-        val mx = ids.maxOfOrNull { kotlin.math.abs(p0.getValue(it).x) }?.coerceAtLeast(0.05f) ?: 1f
-        val my = ids.maxOfOrNull { kotlin.math.abs(p0.getValue(it).y) }?.coerceAtLeast(0.05f) ?: 1f
-        val x = FloatArray(ids.size) { p0.getValue(ids[it]).x / mx * (hw - 50f * dens) }
-        val y = FloatArray(ids.size) { p0.getValue(ids[it]).y / my * (hh - 50f * dens) }
-        val r = FloatArray(ids.size) { nodeRadius(byId[ids[it]]?.facts ?: 0, dens, 1f) }
-        val gap = 18f * dens
-        repeat(120) {
-            for (i in ids.indices) for (j in i + 1 until ids.size) {
-                val dx = x[i] - x[j]; val dy = y[i] - y[j]; val d = sqrt(dx * dx + dy * dy); val need = r[i] + r[j] + gap
-                if (d < need) {
-                    val push = (need - d) / 2f / kotlin.math.max(d, 0.01f)
-                    val ox = if (d < 0.01f) (i - j).toFloat() else dx; val oy = if (d < 0.01f) 1f else dy
-                    x[i] += ox * push; y[i] += oy * push; x[j] -= ox * push; y[j] -= oy * push
-                }
-            }
-            val m = 6f * dens
-            for (i in ids.indices) { x[i] = x[i].coerceIn(-hw + r[i] + m, hw - r[i] - 54f * dens); y[i] = y[i].coerceIn(-hh + r[i] + m, hh - r[i] - m) }
-        }
-        ids.withIndex().associate { (i, id) -> id to Offset(x[i], y[i]) }
-    }
-    val pos = px ?: return Box(Modifier.fillMaxSize().onSizeChanged { canvas = it }, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-    if (shown.isEmpty()) return Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text("No relationships yet. Mention people together in a note and Kept links them here.", style = MaterialTheme.typography.bodyLarge, color = t.muted,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
-    // Focus: the selected node (or the nodes an answer used) and their neighbours stay bright.
-    val focus = remember(selected, highlight, rels, edges) {
-        val seed = selected?.let { setOf(it) } ?: highlight
-        if (seed.isEmpty()) emptySet() else seed + rels.filter { it.subjectId in seed || it.objectId in seed }.flatMap { listOf(it.subjectId, it.objectId) }
-    }
-    val edgeGrey = Color(0xFFA5ABB6)
-
-    Box(Modifier.fillMaxSize().onSizeChanged { canvas = it }) {
-        Canvas(
-            Modifier.fillMaxSize()
-                .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(0.4f, 4f); offset += pan } }
-                .pointerInput(pos, scale, offset, shown) {
-                    detectTapGestures { tap ->
-                        val w = size.width.toFloat(); val h = size.height.toFloat()
-                        fun screen(p: Offset) = Offset(w / 2 + p.x * scale + offset.x, h / 2 + p.y * scale + offset.y)
-                        val node = shown.filter { it.id in pos }.minByOrNull { (screen(pos.getValue(it.id)) - tap).getDistance() }
-                        if (node != null && (screen(pos.getValue(node.id)) - tap).getDistance() < nodeRadius(node.facts, density, scale) + 8f) {
-                            onNode(node.id); return@detectTapGestures
-                        }
-                        rels.filter { it.subjectId in pos && it.objectId in pos }.minByOrNull { segDist(tap, screen(pos.getValue(it.subjectId)), screen(pos.getValue(it.objectId))) }
-                            ?.takeIf { segDist(tap, screen(pos.getValue(it.subjectId)), screen(pos.getValue(it.objectId))) < 30f }
-                            ?.let { onRelation(it); return@detectTapGestures }
-                        edges.filter { it.a in pos && it.b in pos }.minByOrNull { segDist(tap, screen(pos.getValue(it.a)), screen(pos.getValue(it.b))) }
-                            ?.takeIf { segDist(tap, screen(pos.getValue(it.a)), screen(pos.getValue(it.b))) < 24f }
-                            ?.let { onEdge(byId.getValue(it.a), byId.getValue(it.b)); return@detectTapGestures }
-                        onBackground()
-                    }
-                },
-        ) {
-            val w = size.width; val h = size.height
-            // Dot grid, like a canvas
-            val step = 22.dp.toPx(); var gx = (offset.x % step + step) % step
-            while (gx < w) { var gy = (offset.y % step + step) % step; while (gy < h) { drawCircle(Color(0xFFE3E6EA), 1.4f, Offset(gx, gy)); gy += step }; gx += step }
-            fun screen(p: Offset) = Offset(w / 2 + p.x * scale + offset.x, h / 2 + p.y * scale + offset.y)
-            fun rad(id: Long) = nodeRadius(byId[id]?.facts ?: 0, density, scale)
-            fun dim(id: Long) = focus.isNotEmpty() && id !in focus
-            edges.forEach { e ->
-                val a = pos[e.a] ?: return@forEach; val b = pos[e.b] ?: return@forEach
-                drawLine(edgeGrey.copy(alpha = if (dim(e.a) || dim(e.b)) 0.12f else 0.45f), screen(a), screen(b), strokeWidth = 1.5f * density,
-                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f)))
-            }
-            rels.forEach { r ->
-                val a = pos[r.subjectId] ?: return@forEach; val b = pos[r.objectId] ?: return@forEach
-                val faded = dim(r.subjectId) || dim(r.objectId)
-                val pa = screen(a); val pb = screen(b); val d = pb - pa; val len = d.getDistance()
-                if (len < 1f) return@forEach
-                val u = d / len
-                val start = pa + u * rad(r.subjectId); val end = pb - u * rad(r.objectId)
-                val col = (if (focus.isNotEmpty() && !faded) relationColor(r.predicate).darker() else edgeGrey).copy(alpha = if (faded) 0.25f else 1f)
-                drawLine(col, start, end, strokeWidth = 1.8f * density)
-                if (r.predicate !in app.kept.graph.Ontology.SYMMETRIC) {
-                    val nrm = Offset(-u.y, u.x); val al = 9f * density; val aw = 4.5f * density
-                    drawPath(androidx.compose.ui.graphics.Path().apply {
-                        moveTo(end.x, end.y); lineTo(end.x - u.x * al + nrm.x * aw, end.y - u.y * al + nrm.y * aw)
-                        lineTo(end.x - u.x * al - nrm.x * aw, end.y - u.y * al - nrm.y * aw); close()
-                    }, col)
-                }
-                // Label along the edge, kept upright, on a canvas-coloured gap.
-                if ((end - start).getDistance() > 70f * density * 0.6f) {
-                    val lab = measurer.measure(relationLabel(r), TextStyle(color = col, fontSize = 10.sp, fontFamily = Inter, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
-                    var deg = Math.toDegrees(kotlin.math.atan2(d.y, d.x).toDouble()).toFloat()
-                    if (deg > 90f) deg -= 180f; if (deg < -90f) deg += 180f
-                    val mid = (start + end) / 2f
-                    rotate(deg, mid) {
-                        drawRoundRect(Color.White, topLeft = mid - Offset(lab.size.width / 2f + 4f, lab.size.height / 2f),
-                            size = androidx.compose.ui.geometry.Size(lab.size.width + 8f, lab.size.height.toFloat()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f))
-                        drawText(lab, topLeft = mid - Offset(lab.size.width / 2f, lab.size.height / 2f))
-                    }
-                }
-            }
-            shown.forEach { s ->
-                val p = pos[s.id] ?: return@forEach
-                val c = screen(p); val r = rad(s.id); val faded = dim(s.id)
-                val fill = typeColor(s.type).copy(alpha = if (faded) 0.25f else 1f)
-                if (s.id == selected || (selected == null && s.id in highlight)) drawCircle(t.link.copy(alpha = 0.22f), r + 9f * density, c)
-                drawCircle(fill, r, c)
-                drawCircle(typeColor(s.type).darker().copy(alpha = if (faded) 0.25f else 1f), r, c, style = Stroke(1.5f * density))
-                val cap = measurer.measure(s.name, TextStyle(color = Color.White.copy(alpha = if (faded) 0.5f else 1f), fontSize = (9.5f * scale.coerceIn(0.8f, 1.6f)).sp,
-                    fontFamily = Inter, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, maxLines = if (' ' in s.name.trim()) 2 else 1, softWrap = ' ' in s.name.trim(),
-                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = (r * 1.85f).toInt().coerceAtLeast(1)))
-                drawText(cap, topLeft = c - Offset(cap.size.width / 2f, cap.size.height / 2f))
-            }
-        }
-        // Zoom controls
-        Column(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ZoomButton(Icons.Outlined.Add, "Zoom in") { scale = (scale * 1.25f).coerceAtMost(4f) }
-            ZoomButton(Icons.Outlined.Remove, "Zoom out") { scale = (scale / 1.25f).coerceAtLeast(0.4f) }
-            ZoomButton(Icons.Outlined.CenterFocusStrong, "Fit") { scale = 1f; offset = Offset.Zero }
-        }
-    }
-}
-
-@Composable
-private fun ZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    val t = LocalTokens.current
-    Box(Modifier.size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(t.card).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = t.text, modifier = Modifier.size(18.dp))
-    }
-}
 
 /** Colour by family of relationship: family warm, partner pink, friends green, work blue, places and things gold. */
 fun relationColor(predicate: String): Color = when (predicate) {
@@ -510,7 +292,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.label(m: TextMeasur
     drawText(m, text, at, style = TextStyle(color = color, fontSize = 13.sp), softWrap = false, maxLines = 1)
 }
 
-private fun segDist(p: Offset, a: Offset, b: Offset): Float {
+internal fun segDist(p: Offset, a: Offset, b: Offset): Float {
     val ab = b - a; val len2 = ab.x * ab.x + ab.y * ab.y
     if (len2 == 0f) return (p - a).getDistance()
     val t = (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).coerceIn(0f, 1f)
