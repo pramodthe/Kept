@@ -309,7 +309,7 @@
   - [~] 49.2 Kept component catalog — done: PersonCard, PathView, PromiseList, Timeline, MoneySummary (+ Column, Text, Card, Button). Not yet: LifeAreaCard, ActionPreview (agent previews still use the native ActionCard), AnswerText (cited answer stays the native OutcomeCard)
   - [x] 49.3 Surface plan + `SurfaceCompiler`. Deviation from design: no separate `ui.v1` Nano call — `SurfacePlanner` reuses the on-device parse.v1 result (intent + entities + time range) that Ask already makes, because Nano's burst rate limit (~10 calls) makes a third call per question costly. Values are bound from graph/Room queries; money excludes income and dedupes the same purchase recorded twice
   - [~] 49.4 Done: Ask renders cards above the cited answer (person, path, promises, money, timeline; "Prepare me for X" = person + open promises); events: prepare → prep question, remind → agent preview (T1, confirm first), open_note → note. Not yet: home life-area cards, daily brief; the text answer to a path question is not yet grounded in the path (needs the context packet, task 42)
-  - [ ] 49.5 B13.1–B13.2 harness (20 structured questions)
+  - [x] 49.5 B13 GenUI benchmark (20 requests): valid 100%, relevant 95%, value leaks 0, p50 2.0 s / p90 10.3 s — bench/results/genui/summary.md
   - [x] 49.6 GenUI writer pipeline (`genui/`): Gatherer → cloud writer (`genui.v1`, shape-only payload) → Gate (catalog contract, one repair, coverage, fallback) → A2UI compile; 19-component catalog incl. ReminderForm, EventForm, NoteForm, ExpenseForm; form submit → agent / calendar intent / note; `GateTest`
   - _Requirements: 30.1–30.8 · Bench: B13.1, B13.2_
 

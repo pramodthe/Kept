@@ -134,6 +134,7 @@ private fun runSpike(scope: CoroutineScope, spike: String, runner: SpikeRunner, 
                 "bench" -> RetrievalBench(day1.context, day1.log).run { b2(); b3() }
                 "cloud" -> listOf("gemini-3.5-flash-lite", SpikeRunner.CLOUD_MODEL).forEach { runner.hello(InferenceMode.ONLY_IN_CLOUD, option, it) }
                 "b10" -> app.kept.spike.GraphBench(day1.context, day1.log).b10relations()
+                "b13" -> app.kept.spike.GenUiBench(day1.context, day1.log).b13()
                 "graph-real" -> app.kept.spike.GraphSpike(day1.context, day1.log).real(app.kept.AppGraph.get(day1.context))
                 "graph" -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.kept.spike.GraphSpike(day1.context, day1.log).run() }
                 "b4" -> app.kept.spike.Day5Bench(day1.context, day1.log).b4()

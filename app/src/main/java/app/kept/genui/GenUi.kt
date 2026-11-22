@@ -98,13 +98,13 @@ class GenUiEngine(private val g: AppGraph) {
         val hasForm get() = parts.any { GenCatalog.byName[it.component]?.form == true }
     }
 
-    suspend fun screen(q: Query, preview: AgentOutcome.Preview? = null): Screen? {
+    suspend fun screen(q: Query, preview: AgentOutcome.Preview? = null, useCloud: Boolean = true): Screen? {
         val t0 = System.currentTimeMillis()
         val (d, sig) = Gatherer(g).gather(q, preview)
         if (d.records().isEmpty()) return null
         var source = "fallback"; var repaired = false; var errors = emptyList<String>()
         var parts: List<Part> = emptyList()
-        if (g.ai.isCloudConfigured) runCatching {
+        if (useCloud && g.ai.isCloudConfigured) runCatching {
             val scope = Redactor.scopeFrom(g.db.retrieval().aliases())
             val first = write(q.text, d, scope, null)
             var r = Gate.check(first, d)

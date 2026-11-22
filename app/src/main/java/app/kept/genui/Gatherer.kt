@@ -252,7 +252,7 @@ class Gatherer(private val g: AppGraph) {
 
     companion object {
         private val MONEY = Regex("\\b(spend|spent|spending|cost|paid|money|bought|budget)\\b")
-        private val PROMISES = Regex("\\b(need to do|to-?dos?|promised|promise|owe|said i would|open loops|commitments?|what do i need)\\b")
+        private val PROMISES = Regex("\\b(need to do|to-?dos?|promis(e|es|ed)|owe|owed|said i would|said i'd|open loops|commitments?|what do i need|still (holding|owe|need))\\b")
         private val PREPARE = Regex("\\b(prepare me|prep me|before i (see|meet)|catch me up on)\\b")
         private val PEOPLE = Regex("\\b(people in my life|who do i know|my people|everyone i know|list (the )?people|who are the people)\\b")
         private val TIMELINE = Regex("\\b(what happened|summari[sz]e|recap|timeline|what did i do)\\b")

@@ -118,7 +118,15 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             // Questions: the screen is written in parallel with the text answer, from the same on-device parse.
             outcome = try {
                 graph.ask.ask(q, onParsed = { pq ->
-                    scope.launch { screen = runCatching { genui.screen(pq) }.onFailure { android.util.Log.w("KeptGenUI", "screen failed", it) }.getOrNull() }
+                    // Progressive: the on-device default screen appears at once (~0.7 s); the cloud-written screen
+                    // replaces it when it arrives (p50 ~2 s, slow tail ~10 s on the free tier) — B13.
+                    scope.launch {
+                        runCatching { genui.screen(pq, useCloud = false) }.getOrNull()?.let { if (screen == null && asked == q) screen = it }
+                    }
+                    scope.launch {
+                        runCatching { genui.screen(pq) }.onFailure { android.util.Log.w("KeptGenUI", "screen failed", it) }.getOrNull()
+                            ?.takeIf { it.source == "cloud" && asked == q }?.let { screen = it }
+                    }
                 })
             } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }
             busy = false
