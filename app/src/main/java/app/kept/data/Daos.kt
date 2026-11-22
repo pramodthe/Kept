@@ -223,6 +223,17 @@ interface GraphDao {
               (SELECT note_id FROM Evidence WHERE fact_id = l.from_fact_id LIMIT 1) AS newerNote
               FROM FactLink l WHERE l.relation = 'supersedes'""")
     suspend fun supersedePairs(): List<SupersedePair>
+
+    @Query("SELECT reason FROM Fact WHERE id = :id") suspend fun factReason(id: Long): String?
+
+    /** Targets of a link kind → date of the linking fact (e.g. kept promises → when they were kept). */
+    @Query("""SELECT l.to_fact_id AS factId, COALESCE(f.fact_date, n.note_date) AS changedOn FROM FactLink l
+              JOIN Fact f ON f.id = l.from_fact_id JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id
+              WHERE l.relation = :kind GROUP BY l.to_fact_id""")
+    suspend fun linkTargets(kind: String): List<Superseded>
+
+    @Query("SELECT * FROM FactLink WHERE relation = :kind AND from_fact_id = :fromId") suspend fun linksFrom(kind: String, fromId: Long): List<FactLink>
+    @Query("SELECT * FROM FactLink WHERE relation = :kind AND to_fact_id = :toId") suspend fun linksTo(kind: String, toId: Long): List<FactLink>
     @Query("SELECT * FROM Entity WHERE attributes_json LIKE '%\"self\":true%' LIMIT 1") suspend fun selfEntity(): GraphEntity?
 }
 

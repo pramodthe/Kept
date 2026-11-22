@@ -112,6 +112,27 @@ class MainActivity : ComponentActivity() {
                                 onSettings = { screen = "settings" },
                                 photoButton = { app.kept.ui.PhotoButton(graph) { id -> noteId = id; screen = "detail" } },
                                 reflectEnabled = graph.policy.policy.collectAsState().value.reflectEnabled,
+                                brief = {
+                                    // Daily brief (R27): deterministic, from the context graph; refreshed when notes or facts change.
+                                    val briefer = remember { app.kept.genui.Brief(graph, applicationContext) }
+                                    var msgs by remember { mutableStateOf<List<String>>(emptyList()) }
+                                    var version by remember { mutableStateOf(0) }
+                                    androidx.compose.runtime.LaunchedEffect(notes.size, facts, version) { msgs = runCatching { briefer.messages() }.getOrDefault(emptyList()) }
+                                    if (msgs.isNotEmpty()) androidx.compose.runtime.key(msgs) {
+                                        app.kept.ui.a2ui.KeptSurfaceHost(msgs, onEvent = { e ->
+                                            val c = e.context
+                                            when (e.type) {
+                                                "brief" -> { briefer.mark("${c["key"]}", "${c["action"]}"); version++ }
+                                                "open_note" -> (c["noteId"] as? Number)?.toLong()?.let { noteId = it; screen = "detail" }
+                                                "open_entity" -> scope.launch {
+                                                    (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { en ->
+                                                        askRequest.value = "Who is ${en.canonicalName}?"; screen = "ask"
+                                                    }
+                                                }
+                                            }
+                                        })
+                                    }
+                                },
                             )
                         }
                     }

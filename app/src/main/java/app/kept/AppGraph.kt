@@ -40,12 +40,24 @@ class AppGraph private constructor(val context: Context) {
         app.kept.graph.LadybugContextGraph(graphDb, db, "${app.kept.ai.Prompts.EXTRACT_VERSION}|${app.kept.graph.Ontology.VERSION}")
 
     /** Keeps the graph in step with Room after any change to a note's facts (at-least-once; failures are logged). */
+    /** Decision traces (task 41): recompute links, resync changed notes, close to-dos created from promises now kept. */
+    private suspend fun runTraces(skip: Long? = null) {
+        val (changed, kept) = app.kept.extract.Traces.run(db)
+        (changed - setOfNotNull(skip)).forEach { contextGraph.syncNote(it) }
+        kept.forEach { factId ->
+            val a = db.actions().forFact(factId)?.takeIf { it.status == "open" } ?: return@forEach
+            agent.execute(app.kept.agent.AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), app.kept.agent.Tool.COMPLETE_ACTION,
+                app.kept.agent.PlanArgs(actionId = a.id), "Done: ${a.text}", "Kept — a later note says it was done", "fulfils"))
+        }
+    }
+
     fun syncGraph(noteId: Long) {
         scope.launch {
             runCatching {
                 contextGraph.syncNote(noteId)
                 // A new note can replace earlier facts (R25.3): recompute supersession and resync what changed.
                 (app.kept.extract.Supersession.run(db) - noteId).forEach { contextGraph.syncNote(it) }
+                runTraces(skip = noteId)
             }.onFailure { app.kept.graph.GraphDb.warn("graph sync failed for note $noteId", it) }
         }
     }
@@ -75,6 +87,7 @@ class AppGraph private constructor(val context: Context) {
                     contextGraph.backfillIfNeeded()
                     app.kept.extract.RelationMaintenance.runIfNeeded(context, db).forEach { contextGraph.syncNote(it) }
                     app.kept.extract.Supersession.run(db).forEach { contextGraph.syncNote(it) }
+                    runTraces()
                 }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }
             }
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }

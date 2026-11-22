@@ -123,7 +123,19 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val cited = CITE.findAll(text).map { it.groupValues[1].toInt() }.filter { it in valid }.toSet()
         // An answer without a single valid citation is not grounded in the notes (R7.3): show the refusal instead.
         if (cited.isEmpty()) return AskOutcome.NotFound(citations, t)
-        val clean = CITE.replace(text) { m -> if (m.groupValues[1].toInt() in valid) m.value else "" }.replace(Regex("\\s{2,}"), " ").trim()
+        var clean = CITE.replace(text) { m -> if (m.groupValues[1].toInt() in valid) m.value else "" }.replace(Regex("\\s{2,}"), " ").trim()
+        // Kept-promise check (R25.6): a sentence that presents something as still to do, citing only sources that show it
+        // was done ("Paid Priya back £40"), is dropped — small models misread completions as open tasks.
+        val doneCites = citations.filter { c -> c.result.fact?.let { f -> db.graph().linksFrom(app.kept.extract.Traces.FULFILS, f.id).isNotEmpty() } == true }.map { it.n }.toSet()
+        if (doneCites.isNotEmpty()) {
+            val sentences = clean.split(Regex("(?<=[.!?])\\s+"))
+            val kept = sentences.filterNot { sent ->
+                val cs = CITE.findAll(sent).map { it.groupValues[1].toInt() }.toSet()
+                cs.isNotEmpty() && cs.all { it in doneCites } && TODO.containsMatchIn(sent)
+            }
+            if (kept.size < sentences.size) { Log.i(TAG, "dropped ${sentences.size - kept.size} sentence(s) listing a kept promise as open"); clean = kept.joinToString(" ").replaceFirst(Regex("^(You|you) also "), "You ") }
+            if (clean.isBlank()) return AskOutcome.NotFound(citations, t)
+        }
         val evidence = citations.associate { c -> c.n to (c.result.fact?.let { "${it.factDate ?: it.noteDate} ${it.summary} ${it.quote}" } ?: c.line) }
         return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence))
     }
@@ -135,11 +147,12 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
      */
     private suspend fun changes(cites: List<Citation>, startAt: Int): Pair<List<Citation>, String> {
         val pairs = runCatching { db.graph().supersedePairs() }.getOrDefault(emptyList())
-        if (pairs.isEmpty()) return emptyList<Citation>() to ""
         val citedFacts = cites.mapNotNull { it.result.fact?.id }.toSet()
+        val traceLines = traceLines(cites, citedFacts)
+        if (pairs.isEmpty()) return emptyList<Citation>() to traceLines
         val citedNotes = cites.map { it.result.noteId }.toSet()
         val relevant = pairs.filter { it.olderId in citedFacts || it.newerId in citedFacts || it.olderNote in citedNotes || it.newerNote in citedNotes }
-        if (relevant.isEmpty()) return emptyList<Citation>() to ""
+        if (relevant.isEmpty()) return emptyList<Citation>() to traceLines
         val extra = mutableListOf<Citation>()
         fun citeFor(f: app.kept.data.FactSource): Int {
             cites.firstOrNull { it.result.fact?.id == f.id }?.let { return it.n }
@@ -156,8 +169,50 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             val od = (older.factDate ?: older.noteDate).take(10); val nd = (newer.factDate ?: newer.noteDate).take(10)
             "- On $od: ${older.summary.trimEnd('.')} [${citeFor(older)}]. CHANGED on $nd to: ${newer.summary.trimEnd('.')} [${citeFor(newer)}] — this is what is true now."
         }
-        if (lines.isEmpty()) return emptyList<Citation>() to ""
-        return extra to "CHANGES (from the user's notes; the newer statement replaces the older one):\n" + lines.joinToString("\n") + "\n"
+        if (lines.isEmpty()) return emptyList<Citation>() to traceLines
+        return extra to "CHANGES (from the user's notes; the newer statement replaces the older one):\n" + lines.joinToString("\n") + "\n" + traceLines
+    }
+
+    /** WHY (decision → recorded reason, consequences) and KEPT (promise → the later note that did it) for cited facts. */
+    private suspend fun traceLines(cites: List<Citation>, citedFacts: Set<Long>): String {
+        val g = db.graph()
+        val n = cites.filter { it.result.fact != null }.associate { it.result.fact!!.id to it.n }
+        val out = mutableListOf<String>()
+        for (c in cites) {
+            val f = c.result.fact ?: continue
+            when (f.type) {
+                "Decision" -> {
+                    val reason = g.factReason(f.id)?.takeIf { it.isNotBlank() }
+                    val led = g.linksFrom(app.kept.extract.Traces.LED_TO, f.id).mapNotNull { l -> db.retrieval().facts(listOf(l.toFactId)).firstOrNull()?.let { it.summary.trimEnd('.') + (n[it.id]?.let { k -> " [$k]" } ?: "") } }
+                    if (reason != null || led.isNotEmpty()) out += "- WHY [${c.n}] ${f.summary.trimEnd('.')}" + (reason?.let { " — reason the user gave: \"$it\"" } ?: "") +
+                        (if (led.isNotEmpty()) "; led to: ${led.joinToString("; ")}" else "")
+                }
+                "Commitment" -> g.linksTo(app.kept.extract.Traces.FULFILS, f.id).firstOrNull()?.let { l ->
+                    db.retrieval().facts(listOf(l.fromFactId)).firstOrNull()?.let { done ->
+                        out += "- KEPT [${c.n}] ${f.summary.trimEnd('.')} — done on ${(done.factDate ?: done.noteDate).take(10)}: ${done.summary.trimEnd('.')}" + (n[done.id]?.let { " [$it]" } ?: "")
+                    }
+                }
+            }
+        }
+        // A cited fact that *completed* a promise ("Paid Priya back £40") — small models read it as still to do.
+        for (c in cites) {
+            val f = c.result.fact ?: continue
+            g.linksFrom(app.kept.extract.Traces.FULFILS, f.id).firstOrNull()?.let { l -> db.retrieval().facts(listOf(l.toFactId)).firstOrNull() }?.let { promise ->
+                out += "- KEPT [${c.n}] the promise \"${promise.summary.trimEnd('.')}\" is already done (${(f.factDate ?: f.noteDate).take(10)}): do not list it as something to do"
+            }
+        }
+        // A raw chunk of a note that holds a kept promise gets the KEPT line too (the chunk itself carries no mark).
+        val keptFacts = runCatching { g.linkTargets(app.kept.extract.Traces.FULFILS).map { it.factId } }.getOrDefault(emptyList())
+        if (keptFacts.isNotEmpty()) {
+            val citedNotes = cites.filter { it.result.fact == null }.associate { it.result.noteId to it.n }
+            db.retrieval().facts(keptFacts).filter { it.noteId in citedNotes && it.id !in citedFacts }.forEach { f ->
+                g.linksTo(app.kept.extract.Traces.FULFILS, f.id).firstOrNull()?.let { l -> db.retrieval().facts(listOf(l.fromFactId)).firstOrNull() }?.let { done ->
+                    out += "- KEPT [${citedNotes[f.noteId]}] ${f.summary.trimEnd('.')} — already done on ${(done.factDate ?: done.noteDate).take(10)}: ${done.summary.trimEnd('.')}" +
+                        (n[done.id]?.let { " [$it]" } ?: "")
+                }
+            }
+        }
+        return if (out.isEmpty()) "" else "TRACES (from the user's notes):\n" + out.take(6).joinToString("\n") + "\n"
     }
 
     /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */
@@ -194,6 +249,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
     companion object {
         const val TAG = "KeptAsk"
         private val CITE = Regex("\\[(\\d{1,2})]")
+        private val TODO = Regex("(?i)\\b(need to|needs to|have to|has to|should|must|still (owe|need|have)|you owe|is due|to do)\\b")
         private val FIND = Regex("^\\s*(find|show me|show|where'?s|where is|open|look up|pull up)\\b", RegexOption.IGNORE_CASE)
         /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */
         private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")

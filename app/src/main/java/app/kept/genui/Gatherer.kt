@@ -58,6 +58,7 @@ class Gatherer(private val g: AppGraph) {
             if (sig.wantsPeople) put("people", people(self?.id))
             if (sig.wantsTimeline) put("timeline", timeline(q.start!!, q.end ?: q.start, ids.firstOrNull()))
             drafts(q, preview, ids, now)?.let { put("draft", it) }
+            if (WHY.containsMatchIn(t)) decision(q.text)?.let { put("decision", it) }
         }
         return Dataset(root) to sig
     }
@@ -107,11 +108,14 @@ class Gatherer(private val g: AppGraph) {
     }
 
     private suspend fun promises(personId: Long?): JsonObject? {
-        val facts = if (personId != null) g.db.memory().factsForEntity(personId).filter { it.type == "Commitment" }
-            else g.db.retrieval().factsOfType("Commitment", 8)
+        val all = if (personId != null) g.db.memory().factsForEntity(personId).filter { it.type == "Commitment" }
+            else g.db.retrieval().factsOfType("Commitment", 20)
+        // Open = not kept by a later note (fulfils) and not replaced by a newer promise (supersedes).
+        val kept = runCatching { g.db.graph().linkTargets(app.kept.extract.Traces.FULFILS).map { it.factId }.toSet() }.getOrDefault(emptySet())
+        val facts = all.filter { it.id !in kept && it.id !in changed }
         val who = personId?.let { g.db.memory().entity(it)?.canonicalName }
-        if (personId != null && facts.isEmpty()) return null
-        return record("promises", who ?: "you", facts.take(8).map { f -> factRow(f) })
+        if (personId != null && all.isEmpty()) return null
+        return record("promises", who ?: "you", facts.take(8).map { f -> factRow(f) }, extra = { put("kept", all.count { it.id in kept }) })
     }
 
     private suspend fun money(start: LocalDate?, end: LocalDate?, today: LocalDate): JsonObject {
@@ -209,6 +213,36 @@ class Gatherer(private val g: AppGraph) {
         return out.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * The decision a "why" question is about: the Decision whose summary + recorded reason share the most words with
+     * the question; "first / initially / originally" picks the earliest, otherwise the current (not replaced) one.
+     */
+    private suspend fun decision(question: String): JsonObject? {
+        val qw = app.kept.extract.Supersession.words(question)
+        val decisions = g.db.retrieval().factsOfType("Decision", 200)
+        val scored = decisions.map { d -> d to (qw intersect app.kept.extract.Supersession.words(d.summary + " " + (g.db.graph().factReason(d.id) ?: ""))).size }
+            .filter { it.second > 0 }
+        if (scored.isEmpty()) return null
+        val best = scored.maxOf { it.second }
+        val top = scored.filter { it.second == best }.map { it.first }
+        val d = if (FIRST.containsMatchIn(question)) top.minBy { it.factDate ?: it.noteDate } else top.firstOrNull { it.id !in changed } ?: top.maxBy { it.factDate ?: it.noteDate }
+        val gd = g.db.graph()
+        suspend fun facts(ids: List<Long>) = if (ids.isEmpty()) emptyList() else g.db.retrieval().facts(ids)
+        val because = facts(gd.linksFrom(app.kept.extract.Traces.BECAUSE, d.id).map { it.toFactId })
+        val ledTo = facts(gd.linksFrom(app.kept.extract.Traces.LED_TO, d.id).map { it.toFactId })
+        val replacedBy = facts(gd.linksTo(app.kept.extract.Supersession.LINK, d.id).map { it.fromFactId })
+        val replaces = facts(gd.linksFrom(app.kept.extract.Supersession.LINK, d.id).map { it.toFactId })
+        return buildJsonObject {
+            put("kind", "decision"); put("about", d.summary.take(60)); put("id", d.id)
+            put("date", day(d.factDate ?: d.noteDate)); put("text", d.summary.trimEnd('.')); put("note", d.noteId); put("quote", d.quote)
+            gd.factReason(d.id)?.takeIf { it.isNotBlank() }?.let { put("reason", it.trim().trimEnd('.')) }
+            put("because", JsonArray(because.map(::factRow)))
+            put("ledTo", JsonArray(ledTo.map(::factRow)))
+            put("replacedBy", JsonArray(replacedBy.map(::factRow)))
+            put("replaces", JsonArray(replaces.map(::factRow)))
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** A list that shows a replaced fact also shows what replaced it (what is true now), even if extraction didn't link it. */
@@ -272,6 +306,8 @@ class Gatherer(private val g: AppGraph) {
         private val PREPARE = Regex("\\b(prepare me|prep me|before i (see|meet)|catch me up on)\\b")
         private val PEOPLE = Regex("\\b(people in my life|who do i know|my people|everyone i know|list (the )?people|who are the people)\\b")
         private val TIMELINE = Regex("\\b(what happened|summari[sz]e|recap|timeline|what did i do)\\b")
+        private val WHY = Regex("(?i)\\b(why|reason|what made me|how come|what led)\\b")
+        private val FIRST = Regex("(?i)\\b(first|initially|originally|at first|to begin with)\\b")
         private val REMIND = Regex("(?i)\\b(remind me|reminder|don'?t let me forget)\\b")
         private val REMIND_LEAD = Regex("(?i)^\\s*(please )?(remind me( to)?|set (a )?reminder( to)?|add (a )?reminder( to)?|don'?t let me forget( to)?)\\s*")
         private val EVENT = Regex("(?i)\\b(plan|book|schedule|meet( up)?|dinner|lunch|coffee|drinks|invite|catch up|party|visit)\\b")

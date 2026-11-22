@@ -38,6 +38,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AltRoute
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Snooze
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
@@ -385,6 +390,94 @@ object KeptCatalog {
         }
     }
 
+    /** Why: the decision, the reason in the user's words, what it led to, and whether it changed (decision trace). */
+    private object DecisionCardC : RecordComponent("DecisionCard", "A decision with its reasons and consequences") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val dec = obj(d); val text = s(dec, "text") ?: return
+            val c = MaterialTheme.colorScheme
+            val replacedBy = list(dec["replacedBy"]); val replaces = list(dec["replaces"])
+            Shell(modifier) {
+                Header(Icons.Outlined.AltRoute, title ?: "Why you decided", s(dec, "date"), c.tertiary)
+                Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    color = if (replacedBy.isNotEmpty()) K.muted() else c.onSurface,
+                    textDecoration = if (replacedBy.isNotEmpty()) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                val reasons = listOfNotNull(s(dec, "reason")) + list(dec["because"]).mapNotNull { s(it, "text") }
+                if (reasons.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("Because")
+                    reasons.forEach { r ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable { dispatchAction(event("open_note", mapOf("noteId" to dec["note"]))) }) {
+                            Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(c.tertiary.copy(alpha = 0.6f)))
+                            Spacer(Modifier.width(12.dp))
+                            Text("“$r”", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
+                        }
+                    }
+                }
+                list(dec["ledTo"]).takeIf { it.isNotEmpty() }?.let { led ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionLabel("Led to")
+                        led.forEach { r -> DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) }
+                    }
+                }
+                if (replaces.isNotEmpty() || replacedBy.isNotEmpty()) {
+                    Hairline()
+                    replaces.forEach { r -> DatedRow("${r["date"]}", "Before: ${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }, changed = "replaced by this") }
+                    replacedBy.forEach { r ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SectionLabel("Later you changed your mind")
+                            DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** The daily brief: up to five things Kept brings to you, each with why, and Done / Later. */
+    private object DailyBriefC : RecordComponent("DailyBrief", "Today's brief") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val rs = list(d); val c = MaterialTheme.colorScheme
+            Shell(modifier) {
+                Header(Icons.Outlined.WbSunny, title ?: "Your day", s(obj(d), "date"), c.secondary)
+                Column {
+                    rs.forEachIndexed { i, r ->
+                        if (i > 0) Hairline()
+                        val kind = s(r, "kind") ?: ""
+                        val (icon, tint) = when (kind) {
+                            "overdue" -> Icons.Outlined.ErrorOutline to c.error
+                            "today", "soon" -> Icons.Outlined.Schedule to c.secondary
+                            "week" -> Icons.Outlined.CalendarMonth to c.primary
+                            "changed" -> Icons.Outlined.AltRoute to c.tertiary
+                            "kept" -> Icons.Outlined.TaskAlt to c.primary
+                            "quiet" -> Icons.Outlined.People to K.muted()
+                            else -> Icons.Outlined.RadioButtonUnchecked to K.muted()
+                        }
+                        Row(Modifier.fillMaxWidth().clickable {
+                            (r["entity"] as? Number)?.let { dispatchAction(event("open_entity", mapOf("entityId" to it))) }
+                                ?: dispatchAction(event("open_note", mapOf("noteId" to r["note"])))
+                        }.padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                                Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("${r["title"]}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Text("${r["reason"]}", style = MaterialTheme.typography.bodySmall, color = if (kind == "overdue") c.error else K.muted())
+                            }
+                            if (kind != "kept") {
+                                Box(Modifier.clip(CircleShape).clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "later"))) }.padding(6.dp)) {
+                                    Icon(Icons.Outlined.Snooze, "Later", tint = K.muted(), modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Box(Modifier.clip(CircleShape).clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "done"))) }.padding(6.dp)) {
+                                Icon(Icons.Outlined.Check, "Done", tint = c.primary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ memories
     private object StatTilesC : RecordComponent("StatTiles", "Headline numbers as tiles") {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
@@ -463,7 +556,9 @@ object KeptCatalog {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val rs = list(d); val who = s(obj(d), "about")
             Shell(modifier) {
-                Header(Icons.Outlined.TaskAlt, title ?: if (who != null && who != "you") "Open with $who" else "You said you'd…", "${rs.size} open", MaterialTheme.colorScheme.secondary)
+                val kept = (obj(d)["kept"] as? Number)?.toInt() ?: 0
+                Header(Icons.Outlined.TaskAlt, title ?: if (who != null && who != "you") "Open with $who" else "You said you'd…",
+                    "${rs.size} open" + if (kept > 0) " · $kept kept" else "", MaterialTheme.colorScheme.secondary)
                 if (rs.isEmpty()) Text("Nothing open — you're clear.", style = MaterialTheme.typography.bodyMedium, color = K.muted())
                 Column {
                     rs.forEachIndexed { i, r ->
@@ -661,7 +756,7 @@ object KeptCatalog {
 
     val components: List<A2uiComponent> = listOf(
         ColumnC, HeadingC, PersonCardC, PersonHeaderC, RelationChipsC, PeopleTableC, PathViewC, StatTilesC, FactListC, TimelineC,
-        QuoteCardC, PromiseListC, MoneySummaryC, PurchaseListC, BarChartC, ReminderFormC, EventFormC, NoteFormC, ExpenseFormC,
+        QuoteCardC, PromiseListC, DecisionCardC, DailyBriefC, MoneySummaryC, PurchaseListC, BarChartC, ReminderFormC, EventFormC, NoteFormC, ExpenseFormC,
     )
 
     fun catalog(): A2uiCatalog = androidx.a2ui.compose.ui.A2uiCatalog(ID, components, emptyList(), null, false)

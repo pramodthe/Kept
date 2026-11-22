@@ -257,14 +257,14 @@
   - [x] 40.4 Unit tests (flat: declined → reconsidered → taken; deck rescheduled; 4 negative cases from device) — bench/results/context-graph/supersession.md
   - _Requirements: 25.3, 25.4 · Bench: B10.2_
 
-- [ ] 41. Decision traces
-  - [ ] 41.1 In-note `because` / `led_to` links from `reason` and cue words
-  - [ ] 41.2 Cross-note `fulfils`: Event ↔ open Commitment; close linked to-do (audited, undoable)
+- [x] 41. Decision traces
+  - [x] 41.1 In-note `because` / `led_to` links from `reason` and cue words; cross-note `led_to` (≤ 21 days, back-reference cue) — `extract/Traces.kt`, `TracesTest`
+  - [x] 41.2 Cross-note `fulfils` (promise verb → completed form); kept promises leave open lists; linked to-dos closed via the agent (audited, undoable); kept-promise answer check — bench/results/context-graph/decision-traces.md
   - _Requirements: 25.5, 25.6 · Bench: B10.3_
 
 - [ ] 42. Graph-grounded context
   - [~] 42.1 Context packet (`retrieval/ContextPacket.kt`) + answer.v3 — done: WHO (typed relationships of named entities as numbered sources quoting the note that states them, ≤ 20% of budget) and CONNECTION; the user's own node stays readable as "You" (not redacted). Not yet: NOW / CHANGED / WHY (need tasks 40, 41)
-  - [~] 42.2 Done: "How is X connected to Y" is answered directly from the cited typed path (no model call; each step cites its quote). Not yet: "why" questions over decision chains (task 41)
+  - [x] 42.2 "How is X connected to Y" answered from the cited typed path (no model call); "why" questions get WHY lines (recorded reason + consequences) and a DecisionCard; CHANGES and KEPT lines (answer.v5)
   - [ ] 42.3 Agent target resolution via the graph; created actions linked to person + source fact
   - [ ] 42.4 Reflect outline from the redacted subgraph (relations, changes, chains by week)
   - _Requirements: 26.1–26.6_
@@ -280,9 +280,9 @@
   - [ ] 44.2 B10 harness: relation P/R; graph questions with context packet vs snippet list at equal budget; write `bench/results/context-graph/`
   - _Requirements: 23 · Bench: B10_
 
-- [ ] 45. Resurfacing: daily brief and nudges (second brain · Distil/Express)
-  - [ ] 45.1 Candidate queries on the graph (due/overdue promises, open promises per person, quiet relationships, recent changes, reminders today) — deterministic, unit-tested with a fixed "today"
-  - [ ] 45.2 Daily brief card on the timeline (≤ 5 items, reason + citation, dismiss / snooze / done, remembered)
+- [~] 45. Resurfacing: daily brief and nudges (second brain · Distil/Express)
+  - [x] 45.1 Candidates (`genui/Brief.kt`): due/overdue promises (due date resolved from the promise text relative to when it was written; overdue > 14 days and undated > 30 days are stale and skipped), open promises per person, changes and kept promises this week, quiet relationships; duplicates merged; `BriefRulesTest` with a fixed today
+  - [x] 45.2 Daily brief card at the top of the home timeline (A2UI `DailyBrief`, ≤ 5 items with reason; Done / Later remembered on device; tap opens the note or person)
   - [ ] 45.3 Optional on-device phrasing (`brief.v1`, foreground only) with template fallback
   - [ ] 45.4 Daily WorkManager job + one local notification (opt-in; name + short phrase only)
   - _Requirements: 27.1–27.6 · Bench: B11.1_
@@ -320,7 +320,7 @@
   - [ ] 50.4 12 device-action requests + B13.3–B13.4 harness
   - _Requirements: 31.1–31.6 · Bench: B13.3, B13.4_
 
-- [ ] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")
+- [x] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")
 
 - [ ] **Checkpoint CG** — "How is Tom connected to Rosa?", "Did I take the Kemp Town flat?" (current state + change), "Why did I decline Leeds?" (chain), "What's Daniel's sister's number?" all answered on-device with graph paths shown; B10 targets met or gaps documented.
 

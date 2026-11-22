@@ -76,6 +76,7 @@ fun TimelineScreen(
     onSettings: () -> Unit = {},
     photoButton: @Composable () -> Unit = {},
     reflectEnabled: Boolean = true,
+    brief: @Composable () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     Scaffold(
@@ -128,6 +129,7 @@ fun TimelineScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 180.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item(key = "brief") { brief() }
                 var lastDate: String? = null
                 notes.forEach { n ->
                     if (n.noteDate != lastDate) {

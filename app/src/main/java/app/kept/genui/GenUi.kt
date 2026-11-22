@@ -37,6 +37,7 @@ object GenCatalog {
         Spec("Timeline", setOf("facts"), "dated memories on a vertical timeline; use for 'what happened' over a period"),
         Spec("QuoteCard", setOf("quotes"), "the user's own words from their notes, as evidence; use for 'why', 'what did I say', 'how do I know'"),
         Spec("PathView", setOf("path"), "how two people are connected, step by step"),
+        Spec("DecisionCard", setOf("decision"), "a decision with the reason the user recorded, what it led to, and whether it later changed; use for 'why did I…', 'what made me…'"),
         Spec("PromiseList", setOf("promises"), "open promises / to-dos, each with a remind button"),
         Spec("MoneySummary", setOf("money"), "total spent with stats, weekly chart and the purchases"),
         Spec("BarChart", setOf("series"), "a bar chart of a series"),
@@ -173,6 +174,7 @@ class GenUiEngine(private val g: AppGraph) {
         when {
             form != null -> { add("PersonHeader", "d.person"); add(form.second, form.first) }
             sig.wantsPath -> add("PathView", "d.path")
+            has("d.decision") -> add("DecisionCard", "d.decision")
             sig.prepare -> { add("PersonCard", "d.person"); add("PromiseList", "d.promises"); add("QuoteCard", "d.person.quotes") }
             sig.wantsMoney -> add("MoneySummary", "d.money")
             sig.wantsPeople -> add("PeopleTable", "d.people")
@@ -183,28 +185,29 @@ class GenUiEngine(private val g: AppGraph) {
         return out
     }
 
-    /** Step 4: A2UI v0.9 — createSurface, the dataset as the data model (before components), then one component per part. */
-    private fun compile(parts: List<Part>, d: Dataset): List<String> {
-        val sid = "genui-${System.nanoTime()}"
-        val comps = mutableListOf<JsonObject>(buildJsonObject {
-            put("id", "root"); put("component", "Column"); put("children", JsonArray(parts.map { JsonPrimitive(it.id) }))
-        })
-        parts.forEach { p ->
-            comps += buildJsonObject {
-                put("id", p.id); put("component", p.component)
-                p.path?.let { put("data", buildJsonObject { put("path", "/" + it.removePrefix("d.").replace('.', '/')) }) }
-                p.title?.let { put("title", it) }
-            }
-        }
-        fun msg(kind: String, body: JsonObject) = buildJsonObject { put("version", "v0.9"); put(kind, body) }.toString()
-        return listOf(
-            msg("createSurface", buildJsonObject { put("surfaceId", sid); put("catalogId", app.kept.ui.a2ui.KeptCatalog.ID) }),
-            msg("updateDataModel", buildJsonObject { put("surfaceId", sid); put("value", d.root) }),
-            msg("updateComponents", buildJsonObject { put("surfaceId", sid); put("components", JsonArray(comps)) }),
-        )
-    }
-
     companion object {
+        /** Step 4: A2UI v0.9 — createSurface, the dataset as the data model (before components), then one component per part. */
+        fun compile(parts: List<Part>, d: Dataset): List<String> {
+            val sid = "genui-${System.nanoTime()}"
+            val comps = mutableListOf<JsonObject>(buildJsonObject {
+                put("id", "root"); put("component", "Column"); put("children", JsonArray(parts.map { JsonPrimitive(it.id) }))
+            })
+            parts.forEach { p ->
+                comps += buildJsonObject {
+                    put("id", p.id); put("component", p.component)
+                    p.path?.let { put("data", buildJsonObject { put("path", "/" + it.removePrefix("d.").replace('.', '/')) }) }
+                    p.title?.let { put("title", it) }
+                }
+            }
+            fun msg(kind: String, body: JsonObject) = buildJsonObject { put("version", "v0.9"); put(kind, body) }.toString()
+            return listOf(
+                msg("createSurface", buildJsonObject { put("surfaceId", sid); put("catalogId", app.kept.ui.a2ui.KeptCatalog.ID) }),
+                msg("updateDataModel", buildJsonObject { put("surfaceId", sid); put("value", d.root) }),
+                msg("updateComponents", buildJsonObject { put("surfaceId", sid); put("components", JsonArray(comps)) }),
+            )
+        }
+
+
         const val TAG = "KeptGenUI"
         const val VERSION = "genui.v1"
 

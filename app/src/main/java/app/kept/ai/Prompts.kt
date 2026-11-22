@@ -55,7 +55,7 @@ object Prompts {
         Question: {{question}}
     """, "question" to question)
 
-    const val ANSWER_VERSION = "answer.v4"
+    const val ANSWER_VERSION = "answer.v5"
     const val NOT_FOUND = "NOT_FOUND"
 
     /**
@@ -74,6 +74,8 @@ object Prompts {
           citing the source number written after each step (like [2]).
         - A source marked "changed on DATE", or the older side of a CHANGES line, was later replaced. Say what is true
           now first (the newer statement), then what changed and when, citing both.
+        - A WHY line gives the reason the user recorded for a decision: use it to answer "why". A KEPT line means a
+          promise was already done: never list it as still open.
         - Answer in 1 to 4 short sentences, addressed to the user as "you".
         - If the sources do not answer the question, reply exactly: $NOT_FOUND
 
