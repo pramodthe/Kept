@@ -5,7 +5,7 @@ import app.kept.ai.AiClient
 import app.kept.data.KeptDatabase
 
 /** Which agent handles a turn (spec/agent-architecture.md §3.1). */
-enum class Intent { DEVICE, KEPT_ACTION, MEMORY, GENERAL }
+enum class Intent { DEVICE, KEPT_ACTION, MEMORY, GENERAL, HEALTH }
 
 /**
  * The router's deterministic part: decides most turns without a model call (Nano has a burst limit, and every call
@@ -23,12 +23,17 @@ object RouterRules {
     fun quick(text: String, names: Collection<String>): Intent? {
         val raw = text.lowercase().replace('’', '\'').trim()
         if (GREETING.containsMatchIn(raw) && raw.split(Regex("\\s+")).size <= 6) return Intent.GENERAL
+        // Food, weight and questions about calories or steps: the health agent answers from the user's own logs.
+        if (app.kept.health.HealthRules.parse(text) != null) return Intent.HEALTH
         if (DeviceRules.parse(text) != null) return Intent.DEVICE
         // Retrieving something Kept stored (a receipt, a letter, a photo) is a memory request, never a phone command.
         if (DeviceRules.isRetrieval(text)) return Intent.MEMORY
         if (Agent.looksLikeAction(text)) return Intent.KEPT_ACTION
         if (DeviceRules.looksLikeDevice(text)) return Intent.DEVICE
         val n = DeviceRules.norm(text)
+        // Food, diet, weight, steps or exercise, about the user and naming nobody: the health agent, with the health log.
+        if (app.kept.health.HealthRules.isHealthTopic(text) && names.none { it.length >= 3 && Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(n) })
+            return Intent.HEALTH
         if (STRONG_GENERAL.containsMatchIn(n)) return Intent.GENERAL
         val personal = FIRST_PERSON.containsMatchIn(n.replace(HELPER_ME, " "))
         val named = names.any { it.length >= 3 && Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(n) }
@@ -48,7 +53,7 @@ class Router(private val db: KeptDatabase, private val ai: AiClient) {
         val names = db.retrieval().aliases().filter { it.type != "thing" }.map { it.alias.lowercase() }.distinct()
         RouterRules.quick(text, names)?.let { return Decision(it, "rules") }
         val r = runCatching { ai.route(text) }.getOrNull() ?: return Decision(Intent.MEMORY, "default")
-        val intent = when (r.value.intent.trim().lowercase()) { "device" -> Intent.DEVICE; "general" -> Intent.GENERAL; else -> Intent.MEMORY }
+        val intent = when (r.value.intent.trim().lowercase()) { "device" -> Intent.DEVICE; "general" -> Intent.GENERAL; "health" -> Intent.HEALTH; else -> Intent.MEMORY }
         return Decision(intent, "nano")
     }
 }

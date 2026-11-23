@@ -332,6 +332,14 @@
   - [x] 51.7 Validator script check: a summary or reason in a writing system the note never uses falls back to the user's quote (`SummaryRepair` fixes stored facts at start-up)
   - [x] 51.8 Ledger metric counts identifying names only (people, places, organisations, health items) plus PII patterns
 
+- [x] 54. Health: meals, movement and goals (Nov 23)
+  - [x] 54.1 `HealthProfile`, `FoodEntry`, `WeightEntry`, `ActivityDay` (DB v4, auto-migration keeps data); Delete everything also removes meal photos and stored PDFs
+  - [x] 54.2 `HealthMath`: Mifflin-St Jeor resting energy, activity factor, goal ± weekly rate, safe floor (1,200 / 1,500 kcal), steps → kcal, BMI
+  - [x] 54.3 Meal photo → Gemini in the cloud (`food.v1`, `FoodAnalysis`, photo only, ledgered), Nano fallback; typed meals sealed; `FoodCheck` verifies totals, macros and ranges; portion and meal chosen before logging
+  - [x] 54.4 Health Connect (steps, active calories, exercise, weight; read only) + phone step counter fallback; permission rationale screen
+  - [x] 54.5 Health screen: today ring, macros, burned, meals, 7-day chart, movement, weight trend, profile and goals sheet
+  - [x] 54.6 Health agent: `HealthRules` (log food, log weight, questions → answers computed in code), router `HEALTH` intent, open questions → Nano over `HealthContext` (`health.v2`, on the phone)
+  - [ ] 54.7 B17: meal-photo estimates on real photos against labelled calories
 - [x] 53. Documents and photos: keep, type, retrieve
   - [x] 53.1 Capture: share images and PDFs (one or several), "Add a document" (PDF or scan), PDF pages rendered (PdfRenderer) and read with on-device OCR; private storage
   - [x] 53.2 `NoteDoc` table (DB v3, auto-migration keeps data): type (receipt, medical, prescription, ticket, invoice, warranty, letter, ID, photo, other), title, printed date, merchant, total, appointment

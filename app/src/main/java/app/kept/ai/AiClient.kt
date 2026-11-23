@@ -233,6 +233,40 @@ class AiClient(
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
 
+    /**
+     * Meal photo → nutrition (task 54). The user chose to send food photos to the cloud: a plate identifies no one.
+     * Only the downscaled photo and a fixed prompt go; never the profile, weight, goals or food history.
+     */
+    suspend fun foodCloud(photo: android.graphics.Bitmap, hint: String?): AiResult<FoodAnalysis> {
+        requireCloud()
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val prompt = com.google.firebase.ai.type.content { image(photo); text(Prompts.food(hint)) }
+            val r = cloudCall { it.generateObject(FoodAnalysis.firebaseAISchema(), prompt) }
+            return AiResult(r.getObject() ?: FoodAnalysis(isFood = false), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
+    }
+
+    /** A typed meal in the cloud, over a sealed payload (names redacted, like every other cloud call). */
+    suspend fun foodTextCloud(payload: CloudPayload): AiResult<FoodAnalysis> {
+        requireCloud()
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val r = cloudCall { it.generateObject(FoodAnalysis.firebaseAISchema(), payload.text) }
+            return AiResult(r.getObject() ?: FoodAnalysis(isFood = false), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
+    }
+
+    /** The fallback when the cloud is unavailable: Gemini Nano on the phone, with the photo when there is one. */
+    suspend fun foodOnDevice(photo: android.graphics.Bitmap?, prompt: String): AiResult<FoodAnalysis> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry {
+            val c = com.google.firebase.ai.type.content { if (photo != null) image(photo); text(prompt) }
+            val r = onDevice.generateObject(FoodAnalysis.firebaseAISchema(), c)
+            AiResult(r.getObject() ?: FoodAnalysis(isFood = false), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
     // ---- on-device model lifecycle (R11) ----
     suspend fun modelStatus(): String = runCatching { onDevice.onDeviceExtension?.checkStatus()?.toString() ?: "UNAVAILABLE" }
         .getOrElse { "ERROR: ${it.message?.take(80)}" }

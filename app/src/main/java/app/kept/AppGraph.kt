@@ -78,6 +78,8 @@ class AppGraph private constructor(val context: Context) {
     /** One front door, separate agents (spec/agent-architecture.md): the router picks device, Kept action, memory or general. */
     val router = app.kept.agent.Router(db, ai)
     val general = app.kept.agent.GeneralAgent(db, ai)
+    /** Health (task 54): profile, food, weight and movement on the phone; meal photos analysed by Gemini in the cloud. */
+    val health = app.kept.health.Health(context, db, ai, cloudConfigured)
     val device = app.kept.agent.device.DeviceAgent(context, db, ai, agent, cloudConfigured).also { d -> agent.deviceUndo = { d.undo(it) } }
 
     private fun start() {

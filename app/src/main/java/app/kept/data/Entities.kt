@@ -316,3 +316,82 @@ data class Relation(
     val source: String = "model",
     @ColumnInfo(name = "created_at") val createdAt: Long,
 )
+
+// ---------------------------------------------------------------- Health (task 54): stays on the phone
+
+/** The user's own health profile and goals: one row (id = 1). Never sent anywhere. */
+@Entity(tableName = "HealthProfile")
+data class HealthProfile(
+    @PrimaryKey val id: Long = 1,
+    @ColumnInfo(name = "height_cm") val heightCm: Double? = null,
+    @ColumnInfo(name = "weight_kg") val weightKg: Double? = null,
+    @ColumnInfo(name = "birth_year") val birthYear: Int? = null,
+    /** female | male | other */
+    val sex: String? = null,
+    /** sedentary | light | moderate | active | very_active */
+    val activity: String = "light",
+    /** lose | maintain | gain */
+    val goal: String = "maintain",
+    @ColumnInfo(name = "target_weight_kg") val targetWeightKg: Double? = null,
+    /** kg per week for lose/gain: 0.25, 0.5 or 0.75 */
+    @ColumnInfo(name = "weekly_rate_kg") val weeklyRateKg: Double = 0.5,
+    @ColumnInfo(name = "step_goal") val stepGoal: Int = 8000,
+    /** A target the user typed themselves; null means "work it out from my profile". */
+    @ColumnInfo(name = "calorie_target") val calorieTarget: Int? = null,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
+)
+
+/** One meal or snack. Nutrition comes from the photo (cloud Gemini or Gemini Nano) or a typed description. */
+@Entity(tableName = "FoodEntry", indices = [Index("day")])
+data class FoodEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long,
+    /** yyyy-MM-dd */
+    val day: String,
+    /** breakfast | lunch | dinner | snack */
+    val meal: String,
+    val title: String,
+    val kcal: Int,
+    @ColumnInfo(name = "kcal_low") val kcalLow: Int,
+    @ColumnInfo(name = "kcal_high") val kcalHigh: Int,
+    @ColumnInfo(name = "protein_g") val proteinG: Double = 0.0,
+    @ColumnInfo(name = "carbs_g") val carbsG: Double = 0.0,
+    @ColumnInfo(name = "fat_g") val fatG: Double = 0.0,
+    @ColumnInfo(name = "fiber_g") val fiberG: Double = 0.0,
+    @ColumnInfo(name = "sugar_g") val sugarG: Double = 0.0,
+    @ColumnInfo(name = "sodium_mg") val sodiumMg: Int = 0,
+    /** The items as JSON: [{name, portion, grams, kcal}] */
+    @ColumnInfo(name = "items_json") val itemsJson: String = "[]",
+    /** How much of the analysed plate was eaten (0.5 = half). Nutrition above is already scaled. */
+    val portion: Double = 1.0,
+    @ColumnInfo(name = "photo_path") val photoPath: String? = null,
+    /** cloud | on_device | typed */
+    val source: String,
+    val model: String = "",
+    val confidence: String = "medium",
+    /** One neutral line about the meal (not advice). */
+    val note: String? = null,
+)
+
+/** Weight over time: typed by the user, or read from Health Connect. */
+@Entity(tableName = "WeightEntry", indices = [Index("day")])
+data class WeightEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val day: String,
+    val kg: Double,
+    /** you | health_connect */
+    val source: String,
+    val at: Long,
+)
+
+/** Movement for one day, cached from Health Connect or the phone's step counter, so answers work offline. */
+@Entity(tableName = "ActivityDay")
+data class ActivityDay(
+    @PrimaryKey val day: String,
+    val steps: Int = 0,
+    @ColumnInfo(name = "active_kcal") val activeKcal: Int? = null,
+    @ColumnInfo(name = "exercise_min") val exerciseMin: Int = 0,
+    /** health_connect | step_counter */
+    val source: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)

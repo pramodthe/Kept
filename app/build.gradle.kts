@@ -71,6 +71,8 @@ dependencies {
     implementation("com.google.mediapipe:tasks-text:1.2.3")
     // FunctionGemma (on-device function calling for phone actions) runs on LiteRT-LM; the model file is optional.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+    // Health (task 54): steps, active calories, workouts and weight from Health Connect, read on the phone
+    implementation("androidx.health.connect:connect-client:1.1.0")
     // Photos: bundled on-device OCR (no model download, no AICore)
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // Policy + install identity (active only when google-services.json is present)

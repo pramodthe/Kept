@@ -109,6 +109,7 @@ class Turn(val question: String, val at: Long = System.currentTimeMillis()) {
     /** Set when the router sent this turn to the device agent or the general agent. */
     var device by mutableStateOf<DeviceTurn?>(null)
     var general by mutableStateOf<GeneralTurn?>(null)
+    var health by mutableStateOf<HealthTurn?>(null)
 }
 
 /** The conversation lives for the app's lifetime, so switching tabs never loses it. */
@@ -121,7 +122,8 @@ object Conversation { val turns = mutableStateListOf<Turn>() }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit = {},
-              onShowGraph: (Set<Long>) -> Unit = {}, onCapture: () -> Unit = {}, onSpeak: () -> Unit = {}) {
+              onShowGraph: (Set<Long>) -> Unit = {}, onCapture: () -> Unit = {}, onSpeak: () -> Unit = {},
+              onOpenHealth: () -> Unit = {}, onLedger: () -> Unit = {}) {
     val t = LocalTokens.current
     val turns = Conversation.turns
     var draft by remember { mutableStateOf("") }
@@ -177,7 +179,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             mapOf("title" to title, "datetime" to at.toString()), app.kept.agent.device.Engine.RULES)))
     }
     fun history(before: Turn) = turns.takeWhile { it !== before }.takeLast(2).mapNotNull { tr ->
-        ((tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text)?.let { tr.question to it }
+        ((tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text ?: tr.health?.text)?.let { tr.question to it }
     }
 
     fun ask(q: String, force: app.kept.agent.Intent? = null) {
@@ -202,6 +204,29 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     turn.status = "Understanding the request on this phone"
                     val d = DeviceTurn(request); turn.device = d
                     showDevice(d, graph.device.understand(request))
+                    turn.busy = false; return@launch
+                }
+                app.kept.agent.Intent.HEALTH -> {
+                    val req = app.kept.health.HealthRules.parse(question) ?: app.kept.health.HealthRequest.Ask(question)
+                    if (req is app.kept.health.HealthRequest.Open) { turn.busy = false; onOpenHealth(); return@launch }
+                    val h = HealthTurn(req); turn.health = h
+                    when (req) {
+                        is app.kept.health.HealthRequest.Query -> { turn.status = "Adding up your logs on this phone"; h.text = graph.health.answer(req) }
+                        is app.kept.health.HealthRequest.Ask -> {
+                            turn.status = "Reading your health log on this phone"
+                            h.byModel = true; h.text = graph.health.chat(question, history(turn))
+                        }
+                        is app.kept.health.HealthRequest.LogWeight -> {
+                            h.weightId = graph.health.logWeight(req.kg)
+                            h.text = "Logged ${app.kept.health.HealthMath.fmt(req.kg)} kg for today."
+                        }
+                        is app.kept.health.HealthRequest.LogFood -> {
+                            turn.status = "Working out the calories"
+                            h.day = graph.health.day()
+                            h.outcome = graph.health.analyzeText(req.food, req.meal)
+                        }
+                        else -> {}
+                    }
                     turn.busy = false; return@launch
                 }
                 app.kept.agent.Intent.GENERAL -> {
@@ -288,6 +313,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                                 onSearchNotes = { ask(turn.question, app.kept.agent.Intent.MEMORY) })
                         }
                     }
+                    turn.health?.let { h -> Box(Modifier.padding(top = 8.dp)) { HealthCard(h, graph, onOpenHealth, onLedger) } }
                     KeptSide(graph, turn, onCite = { c -> trace = turn to c }, onOpenNote = onOpenNote, onOpenActions = onOpenActions,
                         onAsk = { ask(it) }, notif = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
                         onCalendar = { d -> addToCalendar(d) })

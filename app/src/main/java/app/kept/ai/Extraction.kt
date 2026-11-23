@@ -152,7 +152,7 @@ data class XRelation(
 @Serializable
 @Generable(description = "Which helper should handle the user's message")
 data class RouteDecision(
-    @Guide(description = "One of: device, memory, general")
+    @Guide(description = "One of: device, memory, health, general")
     val intent: String,
 )
 
@@ -201,6 +201,47 @@ data class DocFields(
     val appointment: String? = null,
     @Guide(description = "One short sentence saying what this is, e.g. 'Receipt for a kettle from Argos' or 'Clinic letter about a blood test'")
     val caption: String = "",
+) {
+    companion object
+}
+
+/** A meal photo (or a typed meal), analysed by Gemini: what's on the plate and its nutrition (task 54). */
+@Serializable
+@Generable(description = "The food in a photo of a meal, with estimated nutrition")
+data class FoodAnalysis(
+    @Guide(description = "true if the photo shows food or drink someone is about to eat; false otherwise")
+    val isFood: Boolean = true,
+    @Guide(description = "A short name for the meal, e.g. 'Pepperoni pizza, 2 slices' or 'Porridge with banana'")
+    val dish: String = "",
+    @Guide(description = "Each food or drink visible, with its estimated portion and nutrition")
+    val items: List<FoodItem> = emptyList(),
+    @Guide(description = "Total energy in kcal for everything in the photo")
+    val kcal: Int = 0,
+    @Guide(description = "A realistic lower bound for the total kcal, allowing for hidden oil, sauces and portion size")
+    val kcalLow: Int = 0,
+    @Guide(description = "A realistic upper bound for the total kcal")
+    val kcalHigh: Int = 0,
+    @Guide(description = "Total protein in grams") val proteinG: Double = 0.0,
+    @Guide(description = "Total carbohydrate in grams") val carbsG: Double = 0.0,
+    @Guide(description = "Total fat in grams") val fatG: Double = 0.0,
+    @Guide(description = "Total fibre in grams") val fiberG: Double = 0.0,
+    @Guide(description = "Total sugars in grams") val sugarG: Double = 0.0,
+    @Guide(description = "Total sodium in milligrams") val sodiumMg: Int = 0,
+    @Guide(description = "high, medium or low: how sure the estimate is, given what the photo shows")
+    val confidence: String = "medium",
+    @Guide(description = "One short, neutral sentence about this meal's nutrition, e.g. 'High in protein; most of the fat is from the cheese.' No advice about weight or medical conditions.")
+    val note: String = "",
+) {
+    companion object
+}
+
+@Serializable
+@Generable(description = "One food or drink in the meal")
+data class FoodItem(
+    @Guide(description = "Food name, e.g. 'pepperoni pizza'") val name: String,
+    @Guide(description = "The portion in everyday words, e.g. '2 slices', '1 cup', '1 medium'") val portion: String = "",
+    @Guide(description = "Estimated weight in grams") val grams: Int = 0,
+    @Guide(description = "Estimated energy in kcal") val kcal: Int = 0,
 ) {
     companion object
 }

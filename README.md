@@ -10,9 +10,11 @@ Every fact is backed by an exact quote from your own note.
 
 Kept then brings things back to you. A daily brief surfaces what's due and what changed. Ask anything and get a cited answer, plus a screen that **cloud Gemini composes for that question** from the *shape* of your data, never from its content. When you want something done (a reminder, a calendar event, a note, an expense), the screen becomes a form you edit and confirm.
 
-Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, or general questions.
+Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, **health**, or general questions.
 
-Raw text never leaves the phone. The cloud only ever sees redacted text, or no content at all.
+It also keeps a **private health log**: snap a meal and Gemini estimates its calories and nutrition; steps and active calories come from Health Connect; your profile, goals and history stay on the phone.
+
+Raw text never leaves the phone. The cloud only ever sees redacted text, or no content at all. The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
 
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
@@ -29,7 +31,8 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
 - [Why](#why)
 - [A tour of the app](#a-tour-of-the-app)
-- [Talking to Kept: four agents, one assistant](#talking-to-kept-four-agents-one-assistant)
+- [Talking to Kept: five agents, one assistant](#talking-to-kept-five-agents-one-assistant)
+- [Health: meals, movement and goals](#health-meals-movement-and-goals)
 - [Generative UI: the component catalog](#generative-ui-the-component-catalog)
 - [How Firebase AI Logic hybrid inference is used](#how-firebase-ai-logic-hybrid-inference-is-used)
 - [Architecture](#architecture)
@@ -95,7 +98,7 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Memory · You**)
   <img src="docs/screenshots/answer-promises.png" width="200" alt="What do I need to do this week? A promise list">
 </p>
 
-### Talking to Kept: four agents, one assistant
+### Talking to Kept: five agents, one assistant
 
 <p>
   <img src="docs/screenshots/agent-flashlight.png" width="200" alt="Turn on the flashlight: done, with Undo">
@@ -111,6 +114,7 @@ Every message first goes to a **router** on the phone. Rules decide most message
 | **Device** | Doing things on the phone | "Turn on the flashlight", "Set an alarm for 6:30", "Text Daniel I'm running late" | Rules, FunctionGemma or Gemini Nano on the phone; cloud Gemini only if you tap for it |
 | **Kept actions** | Notes and to-dos | "Remind me to call Daniel tomorrow at 6", "Note that the boiler was serviced" | Gemini Nano on the phone |
 | **Memory** | Questions about your own life | "Why did I turn down the Leeds job?" | The context graph + Gemini Nano (as above) |
+| **Health** | Your food, calories, weight, steps and exercise | "I had two slices of pizza for lunch", "How many calories today?", "What should I have for dinner?" | Rules + your health log on the phone; Gemini Nano for open questions; meal estimates by Gemini in the cloud ([below](#health-meals-movement-and-goals)) |
 | **General** | Everything else | "What's the capital of Peru?", "Translate good morning into Spanish" | Gemini Nano on the phone; cloud Gemini only if you tap "Ask Gemini in the cloud". It never sees your notes. |
 
 **What the device agent can do: 20 phone tools.**
@@ -191,6 +195,43 @@ Within the filter, items are ranked by the content words, by Kept's hybrid searc
 - **Routing:** find / show me / where's / I need / do I have plus a receipt, letter, scan, photo and similar always go to memory, never to a phone action.
 
 Video isn't supported yet. Gemini Nano on the phone takes a single image, so there's no on-device video understanding; a later version could keep a video with its audio transcript and the text from a few frames.
+
+### Health: meals, movement and goals
+
+Kept keeps a private health log next to your memory, and the assistant can talk about it.
+
+**What it tracks**
+- **Profile and goals:** height, weight, age, activity level; lose, keep or gain weight (¼, ½ or ¾ kg a week), a target weight and a daily step goal.
+  - The daily calorie target is computed in code: resting energy (Mifflin-St Jeor) × activity, ± the weekly rate.
+  - It never goes below 1,200 kcal (1,500 for men), whatever the goal, and the screen says why.
+  - You can type your own target instead.
+- **Meals:** snap a photo, pick one, type it ("two eggs on toast and a latte"), or tell the assistant ("I had porridge with a banana for breakfast").
+- **Movement:** steps, active calories, workouts and weight from **Health Connect** (read only). If Health Connect has no steps, the phone's own step counter is used.
+- **Weight:** log it ("I weigh 68 kg" works in the assistant, with Undo) and see the trend.
+- **The day:** eaten vs target, a calorie range, protein, carbs and fat; burned = resting energy + movement; the last 7 days as a chart.
+
+**How a meal photo is estimated**
+1. The photo is shrunk to 1,024 px. Re-encoding it drops the location and camera data.
+2. **Gemini in the cloud** (Firebase AI Logic, `ONLY_IN_CLOUD`, structured output `FoodAnalysis`) names each food, estimates portions and returns kcal with a low–high range, protein, carbs, fat, fibre, sugars, sodium and a one-line note.
+   - Only the photo and a fixed prompt are sent: never your profile, weight, goals or history.
+   - Every request is in the privacy ledger.
+3. **Gemini Nano on the phone** is the fallback when the cloud isn't reachable.
+4. **Code checks the estimate** before you see it:
+   - the total must match the items;
+   - protein, carbs and fat must add up to the calories (if not, the estimate is marked low confidence);
+   - the range must contain the estimate;
+   - absurd values are clamped.
+5. You choose how much you ate (¼ to 2×) and which meal, then tap **Log**. Nothing is logged before that. The card also says how the meal fits your day ("After this, about 640 kcal left").
+
+**Talking about it**
+- **Logging and totals are answered by code** from your log: "How many calories have I had today?", "Did I hit my step goal this week?", "How much protein yesterday?", "Have I lost any weight?".
+- **Open questions go to Gemini Nano on the phone** with a health context built from your log: "What should I have for dinner?", "How's my diet this week?".
+  - The context holds your profile, target, today's meals and macros, the last 7 days, steps and the weight trend. Every number is computed in code.
+  - It never goes to the cloud.
+  - The prompt rules out medical advice, diagnoses and extreme diets.
+- Questions that name a person ("What did Priya eat at the party?") or ask about your past ("When did I last go to the gym?") stay with the memory agent.
+
+Estimates are for everyday tracking, not medical advice. Photo estimates can be 20–40% off, which is why every meal shows a range.
 
 ### Memory: the context graph
 
@@ -283,11 +324,14 @@ Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-on
 | Structure a receipt photo | OCR text + **bitmap** | `ONLY_ON_DEVICE` | `ReceiptFields` |
 | Parse a question | raw question | `ONLY_ON_DEVICE` | `ParsedQuery` |
 | Propose an action | raw request | `ONLY_ON_DEVICE` | `AgentCall` → validated on-device |
-| **Route a message** (only when rules can't) | raw message | `ONLY_ON_DEVICE` | `RouteDecision`: device / memory / general |
+| **Route a message** (only when rules can't) | raw message | `ONLY_ON_DEVICE` | `RouteDecision`: device / memory / health / general |
 | **Understand a phone command** | raw request | `ONLY_ON_DEVICE` | `DeviceIntent` (structured output stands in for function calling, which isn't supported on-device) → validated on-device |
 | **General question** | raw message (+ the last two exchanges) | `ONLY_ON_DEVICE` | text |
 | **Phone command, cloud fallback** (on tap) | **redacted** request + 20 `FunctionDeclaration`s | `ONLY_IN_CLOUD` | a native function call, arguments restored and validated on the phone |
 | **General question, cloud** (on tap) | **redacted** message | `ONLY_IN_CLOUD` | text, names restored on the phone |
+| **Estimate a meal photo** | the **photo only** (downscaled, no location data) + a fixed prompt | `ONLY_IN_CLOUD`, Nano `ONLY_ON_DEVICE` as fallback | `FoodAnalysis` (items, kcal range, macros) → checked on the phone |
+| **Estimate a typed meal** | **redacted** description | `ONLY_IN_CLOUD`, Nano as fallback | `FoodAnalysis` |
+| **Health question** | your health log, summarised in code | `ONLY_ON_DEVICE` | text |
 | Answer a question | **redacted** context packet (typed relationships, CHANGES, WHY, numbered quotes) | `PREFER_ON_DEVICE` | text with `[n]` citations |
 | **Compose the screen (GenUI writer)** | **redacted** request + the **shape** of the gathered data (paths, kinds, counts, never values) | `ONLY_IN_CLOUD` | statements like `plan = EventForm(d.draft.event)` |
 | Reflect across weeks | **redacted**, quote-free outline | `ONLY_IN_CLOUD` | `Reflection` (claims → fact ids) |
@@ -321,6 +365,7 @@ flowchart LR
     RT -->|device| DV[Device agent<br/>rules · FunctionGemma · Nano<br/>validator · tiers · undo]
     DV --> OS[Android<br/>torch · clock · calendar · intents]
     RT -->|general| GN[General agent<br/>Nano on the phone]
+    RT -->|health| HL[Health agent<br/>log · Health Connect · targets in code<br/>Nano over the health log]
     R --> CP[Context packet<br/>WHO · CHANGES · WHY · KEPT]
     CP --> N[Answer · PREFER_ON_DEVICE]
     A --> GA[GenUI gather<br/>dataset d]
@@ -333,6 +378,7 @@ flowchart LR
   end
   DV -. "on tap, redacted" .-> P
   GN -. "on tap, redacted" .-> P
+  HL -- "meal photo only" --> F
   P -- "redacted text, or data shape only" --> F[Firebase AI Logic<br/>cloud Gemini]
   F -- "screen statements" --> GT
   F -. "App Check" .- P
@@ -406,7 +452,10 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
   - Reflect's quote-free outline, with names as tokens;
   - one Deep-look item;
   - answer fallback over redacted sources;
-  - the GenUI writer's request, with names as tokens, plus the data **shape** (no values).
+  - the GenUI writer's request, with names as tokens, plus the data **shape** (no values);
+  - a **meal photo** when you log a meal from a photo (your choice, no consent step: a plate identifies no one). Only the photo goes, never your profile, weight, goals or food history;
+  - a typed meal description, redacted.
+- **Never leaves the phone:** your health profile, goals, food log, weight, steps and Health Connect data. Health questions are answered by code or by Gemini Nano on the phone.
 - **Checkable:** the [privacy ledger](#the-privacy-ledger) shows every payload, exactly as sent.
 - **What we don't claim:** anonymity of topic. The cloud can learn that *someone* asked about spending. Redaction relies on names Kept knows.
 - **Free-tier quota:** the cloud writer can hit the Gemini API's per-minute limit. Kept then keeps its on-device screen.
@@ -440,7 +489,8 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 123 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 146 JVM tests:
+   - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
    - validator (including the script check), ontology, relation rules, supersession, traces, brief;
@@ -471,12 +521,15 @@ app/src/main/java/app/kept/
   genui/                 Gatherer (dataset), GenUiEngine (writer + gate + compile), daily Brief
   agent/                 Router, GeneralAgent; Kept-action agent (allowlist, dates, audit, undo)
   agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor, DeviceAgent
+  health/                Health (meals, weight, answers), HealthMath (targets, energy), FoodCheck (estimate checks),
+                         HealthRules (health messages), HealthContext (the log for Nano), ActivitySource (Health Connect, step counter)
   privacy/               Redactor, PII scanner, CloudPayload.seal, ledger metric
   ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot), AskScreen (assistant),
                          NoteDetailScreen, GraphExplorer (Neo4j-style explorer: nodes, expand, force layout, ring),
                          MemoryScreens (graph screen, person page), SettingsScreens (You), PrivacyScreens
   ui/a2ui/KeptA2ui.kt    the 21-component A2UI catalog and the surface host
   ui/AgentCards.kt       device-action and general-answer cards, live voice input
+  ui/HealthScreens.kt    the Health screen, the meal card, the health answer card
 docs/                    ontology, extraction pipeline, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks
@@ -490,6 +543,7 @@ testdata/maya/           the synthetic golden set
 | Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
 | Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
 | Router + device agent (20 phone tools, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
+| Health: profile and goals, meals from a photo (Gemini in the cloud, Nano fallback) or words, Health Connect + step counter, weight, health agent | Working on the reference device; photo estimates not yet benchmarked |
 | UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
 | Firebase: AI Logic (Gemini Developer API), App Check (Play Integrity + debug token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |

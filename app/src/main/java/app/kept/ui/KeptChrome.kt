@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -69,7 +70,7 @@ val TABS_MAIN = listOf("timeline", "notes", "memory", "settings")
 /** Capture: one place for the three ways in. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, onWrite: () -> Unit, onPhoto: (Long) -> Unit) {
+fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, onWrite: () -> Unit, onPhoto: (Long) -> Unit, onMeal: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<File?>(null) }
@@ -97,6 +98,7 @@ fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, on
             CaptureRow(Icons.Outlined.PhotoLibrary, "Choose a photo", "From your gallery") {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
+            CaptureRow(Icons.Outlined.Restaurant, "Log a meal", "Snap your plate; Gemini estimates the calories") { onMeal() }
             CaptureRow(Icons.Outlined.Description, "Add a document", "A PDF or a scan: a letter, a bill, a ticket") {
                 docPicker.launch(arrayOf("application/pdf", "image/*"))
             }

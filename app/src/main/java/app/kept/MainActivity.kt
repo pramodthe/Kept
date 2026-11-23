@@ -82,9 +82,11 @@ class MainActivity : ComponentActivity() {
                     val scope = rememberCoroutineScope()
                     BackHandler(enabled = screen != "timeline") { screen = "timeline" }
                     var capture by remember { mutableStateOf(false) }
+                    var healthStart by remember { mutableStateOf<String?>(null) }
                     val tabbed = screen in app.kept.ui.TABS_MAIN || screen == "entity" || screen == "detail"
                     if (capture) app.kept.ui.CaptureSheet(graph, onDismiss = { capture = false }, onSpeak = { screen = "voice" }, onWrite = { screen = "write" },
-                        onPhoto = { id -> capture = false; noteId = id; screen = "detail" })
+                        onPhoto = { id -> capture = false; noteId = id; screen = "detail" },
+                        onMeal = { capture = false; healthStart = "camera"; screen = "health" })
                     androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).let {
                         if (tabbed) it.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.Companion.navigationBars) else it
@@ -94,10 +96,13 @@ class MainActivity : ComponentActivity() {
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "detail" -> NoteDetailScreen(graph, noteId) { screen = "timeline" }
                         "ledger" -> LedgerScreen(graph) { screen = "timeline" }
+                        "health" -> androidx.compose.runtime.key(healthStart) {
+                            app.kept.ui.HealthScreen(graph, onBack = { healthStart = null; screen = "timeline" }, onLedger = { screen = "ledger" }, startWith = healthStart)
+                        }
                         "actions" -> ActionsScreen(graph) { screen = "timeline" }
                         "onboarding" -> app.kept.ui.OnboardingScreen(graph) { screen = "timeline" }
                         "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
-                            onDeleted = { screen = "timeline" })
+                            onDeleted = { screen = "timeline" }, onHealth = { healthStart = null; screen = "health" })
                         "review" -> app.kept.ui.ReviewScreen(graph, onBack = { screen = "settings" }, onOpenNote = { noteId = it; screen = "detail" })
                         "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); screen = "timeline" },
                             onOpenEntity = { entityId = it; screen = "entity" }, highlight = graphHighlight.value,
@@ -109,7 +114,8 @@ class MainActivity : ComponentActivity() {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; screen = "timeline" },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
                                 onShowGraph = { graphHighlight.value = it; screen = "memory" },
-                                onCapture = { capture = true }, onSpeak = { screen = "voice" })
+                                onCapture = { capture = true }, onSpeak = { screen = "voice" },
+                                onOpenHealth = { healthStart = null; screen = "health" }, onLedger = { screen = "ledger" })
                         }
                         "lab" -> SpikeLab(remember { SpikeRunner(applicationContext, log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
                         else -> {
@@ -128,6 +134,7 @@ class MainActivity : ComponentActivity() {
                                 onSpeak = { screen = "voice" }, onWrite = { screen = "write" }, onPhoto = { capture = true },
                                 onAllNotes = { screen = "notes" }, onLedger = { screen = "ledger" },
                                 onMenu = buildMap {
+                                    put("Health") { healthStart = null; screen = "health" }
                                     put("To-dos and activity") { screen = "actions" }
                                     if (reflectOn) put("Reflect across weeks") { screen = "reflect" }
                                     put("What left this phone") { screen = "ledger" }

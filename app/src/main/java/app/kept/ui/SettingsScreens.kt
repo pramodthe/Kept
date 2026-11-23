@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -161,7 +162,7 @@ private fun StepCard(title: String, done: Boolean, status: String, progress: Flo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}) {
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}, onHealth: () -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -189,6 +190,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
             }
         }
         YouGroup {
+            YouRow(Icons.Outlined.Favorite, t.danger, "Health", "Meals, movement, weight and your goals", onHealth)
             YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger)
             YouRow(Icons.Outlined.TaskAlt, t.amber, "To-dos and activity", "Reminders Kept set, and what it did", onActions)
             YouRow(Icons.Outlined.HelpOutline, t.violet, "Review uncertain memories", "Kept wasn't sure; you decide", onReview, last = true)
@@ -280,7 +282,7 @@ suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispat
     WorkManager.getInstance(ctx).cancelAllWork()
     graph.db.clearAllTables()
     graph.contextGraph.clear()
-    listOf("audio", "photos").forEach { File(ctx.filesDir, it).deleteRecursively() }
+    listOf("audio", "photos", "docs", "food").forEach { File(ctx.filesDir, it).deleteRecursively() }
     ctx.cacheDir.deleteRecursively()
 }
 

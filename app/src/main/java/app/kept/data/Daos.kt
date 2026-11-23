@@ -574,3 +574,31 @@ interface DocDao {
     """)
     suspend fun stored(): List<DocRow>
 }
+
+@Dao
+interface HealthDao {
+    @Query("SELECT * FROM HealthProfile WHERE id = 1") suspend fun profile(): HealthProfile?
+    @Query("SELECT * FROM HealthProfile WHERE id = 1") fun observeProfile(): Flow<HealthProfile?>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveProfile(p: HealthProfile)
+
+    @Insert suspend fun insertFood(f: FoodEntry): Long
+    @Update suspend fun updateFood(f: FoodEntry)
+    @Query("DELETE FROM FoodEntry WHERE id = :id") suspend fun deleteFood(id: Long)
+    @Query("SELECT * FROM FoodEntry WHERE id = :id") suspend fun food(id: Long): FoodEntry?
+    @Query("SELECT * FROM FoodEntry WHERE day = :day ORDER BY at") suspend fun foodOn(day: String): List<FoodEntry>
+    @Query("SELECT * FROM FoodEntry WHERE day = :day ORDER BY at") fun observeFoodOn(day: String): Flow<List<FoodEntry>>
+    @Query("SELECT * FROM FoodEntry WHERE day BETWEEN :from AND :to ORDER BY at") suspend fun foodBetween(from: String, to: String): List<FoodEntry>
+    @Query("SELECT * FROM FoodEntry WHERE day BETWEEN :from AND :to ORDER BY at") fun observeFoodBetween(from: String, to: String): Flow<List<FoodEntry>>
+
+    @Insert suspend fun insertWeight(w: WeightEntry): Long
+    @Query("DELETE FROM WeightEntry WHERE id = :id") suspend fun deleteWeight(id: Long)
+    @Query("SELECT * FROM WeightEntry ORDER BY day DESC, at DESC") fun observeWeights(): Flow<List<WeightEntry>>
+    @Query("SELECT * FROM WeightEntry ORDER BY day DESC, at DESC") suspend fun weights(): List<WeightEntry>
+    @Query("SELECT * FROM WeightEntry WHERE source = :source AND day = :day LIMIT 1") suspend fun weightOn(source: String, day: String): WeightEntry?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveActivity(a: ActivityDay)
+    @Query("SELECT * FROM ActivityDay WHERE day = :day") suspend fun activity(day: String): ActivityDay?
+    @Query("SELECT * FROM ActivityDay WHERE day = :day") fun observeActivity(day: String): Flow<ActivityDay?>
+    @Query("SELECT * FROM ActivityDay WHERE day BETWEEN :from AND :to ORDER BY day") suspend fun activityBetween(from: String, to: String): List<ActivityDay>
+    @Query("SELECT * FROM ActivityDay WHERE day BETWEEN :from AND :to ORDER BY day") fun observeActivityBetween(from: String, to: String): Flow<List<ActivityDay>>
+}

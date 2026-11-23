@@ -159,14 +159,34 @@ object Prompts {
         {{ocr}}
     """, "ocr" to ocrText.take(3_000))
 
+    const val FOOD_VERSION = "food.v1"
+
+    /** A meal photo. The same prompt is used in the cloud and, as a fallback, by Gemini Nano on the phone. */
+    fun food(hint: String?): String = fill("""
+        This is a photo of a meal or snack the user is about to eat. Identify each food and drink, estimate the portion
+        from what is visible (plate size, slices, utensils) and estimate its nutrition from standard food composition data.
+        Include oil, butter, sauces and dressings you can see. If something is partly hidden, estimate conservatively and
+        widen the kcal range. If it is not food, set isFood to false.
+        {{hint}}
+    """, "hint" to (hint?.takeIf { it.isNotBlank() }?.let { "The user says: $it" } ?: ""))
+
+    /** A meal described in words ("two eggs and toast") instead of a photo. */
+    fun foodText(description: String): String = fill("""
+        The user ate this. Estimate each item's typical portion (use the amounts they give, if any) and its nutrition
+        from standard food composition data.
+
+        Meal: {{meal}}
+    """, "meal" to description)
+
     /** Trims the template's indentation first, then inserts user content verbatim (multi-line safe). */
-    const val ROUTE_VERSION = "route.v1"
+    const val ROUTE_VERSION = "route.v2"
 
     /** Router (spec/agent-architecture.md §3.1): only for messages the rules could not place. */
     fun route(message: String): String = fill("""
         Kept is a private assistant on the user's phone. Decide which helper should handle this message.
         - device: the user wants the phone to DO something now: alarm, timer, flashlight, calendar, call, text, email, maps, directions, settings, music, volume, open an app, take a photo.
         - memory: the user asks about their OWN life: their notes, people they know, what they did, said, decided, bought or promised, or plans they made.
+        - health: the user's own food, calories, diet, weight, steps, exercise or fitness.
         - general: anything else: facts about the world, explanations, advice, writing help, maths, jokes, chit-chat.
 
         Message: {{message}}
@@ -216,6 +236,26 @@ object Prompts {
         User: {{message}}
         Kept:
     """, "message" to message, "today" to today, "history" to history)
+
+    const val HEALTH_VERSION = "health.v2"
+
+    /** The health agent's free-form answers: Gemini Nano on the phone, over the user's own health log (computed in code). */
+    fun healthChat(question: String, context: String, today: String, history: String): String = fill("""
+        You are Kept, a friendly assistant on the user's phone. Today is {{today}}. Below is the user's own health log,
+        kept privately on this phone. Use only these numbers when talking about what they ate, burned, walked or weigh;
+        never invent meals or numbers. Start from today's numbers when they matter (what they've eaten, what's left of the
+        target, their steps) and name the meals they logged. If the log doesn't have what's needed, say so and suggest logging it.
+        You may suggest everyday ideas (meals, snacks, walks) that fit their goal and what's left today, with rough kcal.
+        No medical advice: no diagnoses, no medication advice, no extreme diets; suggest a doctor for medical questions.
+        Be warm and brief: at most 120 words, plain sentences, no headings.
+
+        HEALTH LOG
+        {{context}}
+
+        {{history}}
+        User: {{question}}
+        Kept:
+    """, "question" to question, "context" to context, "today" to today, "history" to history)
 
     /** The cloud fallback for device commands: native function calling over a redacted request. */
     fun deviceCloudSystem(today: String) = "You control the user's Android phone through the given functions. Today is $today. " +
