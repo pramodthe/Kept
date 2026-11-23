@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kept's mark: a bookmark (keeping your place) with a four-point sparkle cut out (the mascot's star eyes). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M44,30 H64 Q70,30 70,36 V79 Q70,81.5 67.8,80.4 L54,70 L40.2,80.4 Q38,81.5 38,79 V36 Q38,30 44,30 Z M54,38 Q55.6,45.4 63,47 Q55.6,48.6 54,56 Q52.4,48.6 45,47 Q52.4,45.4 54,38 Z" />
+</vector>

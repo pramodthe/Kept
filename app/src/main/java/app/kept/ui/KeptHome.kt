@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -167,18 +168,17 @@ fun noteTitle(text: String): Pair<String, String> {
     return title to t.drop(end).trimStart('.', '!', '?', ' ', '\n')
 }
 
-private fun kindTint(kind: String, t: KeptTokens) = when (kind) {
-    Note.Kind.VOICE -> t.violet; Note.Kind.PHOTO -> t.amber; Note.Kind.SHARED -> t.mint; else -> t.link
-}
 
 // ---------------------------------------------------------------- home
 
-/** Home: greeting, the assistant card, quick capture, today's brief, recent notes. */
+/** Home: what matters today. A short header, the assistant, four ways to capture, today's health and brief, recent notes. */
 @Composable
 fun HomeScreen(
     notes: List<NoteRow>, outstanding: Int, drainer: DrainerStatus, factCount: Int, spans: Map<Long, List<IntRange>>,
     onOpen: (Long) -> Unit, onAssistant: () -> Unit, onSpeak: () -> Unit, onWrite: () -> Unit, onPhoto: () -> Unit,
     onAllNotes: () -> Unit, onLedger: () -> Unit, onMenu: Map<String, () -> Unit>, brief: @Composable () -> Unit,
+    docs: Map<Long, app.kept.data.DocTitle> = emptyMap(), health: app.kept.health.HealthMath.Day? = null,
+    onHealth: () -> Unit = {}, onMeal: () -> Unit = {},
 ) {
     val t = LocalTokens.current
     var menu by remember { mutableStateOf(false) }
@@ -187,11 +187,12 @@ fun HomeScreen(
     LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(46.dp, glow = false) }
+                Image(painterResource(R.drawable.kept_logo), "Kept", modifier = Modifier.size(40.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(greet, style = MaterialTheme.typography.bodyMedium, color = t.muted)
-                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.UK)), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)), style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 RoundButton(Icons.Outlined.Lock, "What left this phone", onLedger)
                 Spacer(Modifier.width(8.dp))
@@ -202,39 +203,33 @@ fun HomeScreen(
                     }
                 }
             }
-            // Two-tone headline, the way the references carry weight.
-            Text(buildAnnotatedString {
-                append("Your life, ")
-                withStyle(SpanStyle(color = t.faint)) { append("remembered and ") }
-                append("kept private.")
-            }, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 26.dp, bottom = 22.dp))
-
-            // The assistant card: tap to talk, mic to speak a note.
-            Row(Modifier.fillMaxWidth().softCard(t).border(BorderStroke(1.5.dp, Brush.linearGradient(listOf(Color(0x663D6BFF), Color(0x558B5CF6), Color(0x2210B981)))), CardRadius)
-                .clickable(onClick = onAssistant).padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Mascot(64.dp)
-                Spacer(Modifier.width(10.dp))
+            // The assistant: one bar, like a search field that also listens.
+            Row(Modifier.padding(top = 20.dp).fillMaxWidth().softCard(t)
+                .border(BorderStroke(1.5.dp, Brush.linearGradient(listOf(Color(0x663D6BFF), Color(0x558B5CF6), Color(0x2210B981)))), CardRadius)
+                .clickable(onClick = onAssistant).padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Ask Kept", style = MaterialTheme.typography.titleMedium)
-                    Text(if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"}…" else "Find, remind, plan. $factCount memories on this phone.",
-                        style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 2)
+                    Text("Ask or tell Kept anything", style = MaterialTheme.typography.bodyLarge)
+                    Text(if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"} on this phone…" else "$factCount memories, private on this phone",
+                        style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1)
                 }
-                Box(Modifier.size(52.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF3D6BFF))))
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF3D6BFF))))
                     .clickable(onClickLabel = "Speak a note", onClick = onSpeak), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, "Speak a note", tint = Color.White, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Outlined.Mic, "Speak a note", tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
-            // Quick capture
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickChip(Icons.Outlined.Edit, "Write a note", t.link, onWrite)
-                QuickChip(Icons.Outlined.PhotoCamera, "Add a photo", t.amber, onPhoto)
-                QuickChip(Icons.Outlined.Mic, "Speak", t.violet, onSpeak)
+            // Four ways in, equal width: no sideways scrolling.
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CaptureTile(Icons.Outlined.Edit, "Write", t.link, Modifier.weight(1f), onWrite)
+                CaptureTile(Icons.Outlined.Mic, "Speak", t.violet, Modifier.weight(1f), onSpeak)
+                CaptureTile(Icons.Outlined.PhotoCamera, "Photo", t.amber, Modifier.weight(1f), onPhoto)
+                CaptureTile(Icons.Outlined.Restaurant, "Meal", t.mint, Modifier.weight(1f), onMeal)
             }
         }
+        item { TodayStrip(health, onHealth) }
         item { brief() }
         if (notes.isNotEmpty()) {
             item { SectionHeader("Recent notes", "View all", onAllNotes) }
-            notes.take(3).forEach { n -> item(key = n.id) { NoteCard(n, spans[n.id].orEmpty(), Modifier.padding(bottom = 12.dp)) { onOpen(n.id) } } }
+            item { app.kept.ui.NoteGroup(notes.take(4), docs, onOpen) }
         } else item {
             Column(Modifier.fillMaxWidth().padding(top = 20.dp).softCard(t).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Say or write anything", style = MaterialTheme.typography.titleLarge)
@@ -246,12 +241,46 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickChip(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+private fun CaptureTile(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(onClick = onClick).padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+    Column(modifier.clip(RoundedCornerShape(22.dp)).background(t.card).clickable(onClickLabel = label, onClick = onClick).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        IconDisc(icon, tint, 38.dp)
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Today's body numbers at a glance: calories against the target, and steps against the goal. Tap for Health. */
+@Composable
+private fun TodayStrip(d: app.kept.health.HealthMath.Day?, onHealth: () -> Unit) {
+    val t = LocalTokens.current
+    val day = d ?: return
+    Row(Modifier.padding(top = 14.dp).fillMaxWidth().softCard(t).clickable(onClickLabel = "Open Health", onClick = onHealth).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconDisc(icon, tint, 34.dp); Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        val frac = day.target?.let { (day.eaten.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
+        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val sw = 6.dp.toPx(); val inset = sw / 2
+                val arc = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
+                drawArc(t.fill2, -90f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                drawArc(if (day.left != null && day.left!! < 0) t.amber else t.mint, -90f, 360f * frac, false, androidx.compose.ui.geometry.Offset(inset, inset), arc,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+            Icon(Icons.Outlined.Restaurant, null, tint = t.text, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("%,d kcal today".format(day.eaten), style = MaterialTheme.typography.titleMedium)
+            Text(when {
+                day.target == null -> "Set a goal in Health"
+                day.left!! >= 0 -> "%,d left of %,d".format(day.left, day.target)
+                else -> "%,d over %,d".format(-day.left!!, day.target)
+            }, style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text("%,d".format(day.steps), style = MaterialTheme.typography.titleMedium)
+            Text("of %,d steps".format(day.stepGoal), style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
     }
 }
 
@@ -292,24 +321,3 @@ fun Pill(text: String, bg: Color, fg: Color) {
     Text(text, style = MaterialTheme.typography.labelMedium, color = fg, modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 12.dp, vertical = 6.dp))
 }
 
-// ---------------------------------------------------------------- notes
-
-@Composable
-fun NotesScreen(notes: List<NoteRow>, spans: Map<Long, List<IntRange>>, onOpen: (Long) -> Unit, onWrite: () -> Unit) {
-    val t = LocalTokens.current
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Notes", style = MaterialTheme.typography.displaySmall)
-                    Text("${notes.size} notes, organised on this phone", style = MaterialTheme.typography.bodyMedium, color = t.muted)
-                }
-                RoundButton(Icons.Outlined.Edit, "Write a note", onWrite)
-            }
-        }
-        notes.groupBy { it.noteDate }.forEach { (date, day) ->
-            item(key = "h-$date") { SectionHeader(dayLabel(date)) }
-            day.forEach { n -> item(key = n.id) { NoteCard(n, spans[n.id].orEmpty(), Modifier.padding(bottom = 12.dp)) { onOpen(n.id) } } }
-        }
-    }
-}

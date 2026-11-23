@@ -139,7 +139,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Memory", style = MaterialTheme.typography.displaySmall)
-                Text(if (graphMode) "${onScreen.first} nodes and ${onScreen.second} relationships on screen" else "${stats.orEmpty().size} people, places and things",
+                Text(if (graphMode) "${onScreen.first} nodes · ${onScreen.second} relationships" else "${stats.orEmpty().size} people, places and things",
                     style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
             if (graphMode) { RoundButton(Icons.Outlined.Schedule, if (showTime) "Hide time" else "Go back in time") { showTime = !showTime }; Spacer(Modifier.width(8.dp)) }
@@ -176,7 +176,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                 if (st == null || rl == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
                 else GraphExplorer(graph, rl, st, start, asOf, onOpenEntity = onOpenEntity, onOpenNote = onOpenNote, onRelation = { relSheet = it },
                     onSummary = { ex ->
-                        labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, ns.first().color, ns.size) }.sortedByDescending { it.third }
+                        labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, (ns.firstOrNull { it.caption != "You" } ?: ns.first()).color, ns.size) }.sortedByDescending { it.third }
                         relCounts = ex.edges.values.groupingBy { it.label }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
                         onScreen = ex.nodes.size to ex.edges.size
                     })

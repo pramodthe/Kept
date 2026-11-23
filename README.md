@@ -1,3 +1,5 @@
+<img src="docs/logo/kept-logo.svg" width="88" alt="Kept logo: a white bookmark with a sparkle, on a blue-to-violet tile">
+
 # Kept — Remembers for you. Tells no one.
 
 **Kept is a private second brain for Android: it decides with you, and shows why.** Speak, type, share or photograph anything, with no titles, folders or tags. Gemini Nano, running on the phone through **Firebase AI Logic hybrid inference**, organises it into a **context graph** stored only on the device. That graph holds:
@@ -559,6 +561,7 @@ testdata/maya/           the synthetic golden set
   - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization;
   - LiteRT-LM (`com.google.ai.edge.litertlm`) for FunctionGemma. The model itself is not bundled: it is subject to the Gemma Terms of Use and added by the user.
 - Font: Inter (SIL Open Font License 1.1), bundled in `app/src/main/res/font`.
+- The logo and app icon (a bookmark with a sparkle; `docs/logo/kept-logo.svg`, `app/src/main/res/drawable/ic_launcher_*.xml`) are vector drawings made for this project with the AI coding assistant.
 - The mascot (`app/src/main/res/drawable-nodpi/mascot.png`) was created by the author with an AI image generator. The source files are kept out of the repository.
 - Design references: the graph explorer follows the Neo4j Browser and FalkorDB Browser conventions (start from a node, expand neighbours, the ring of node actions, captioned nodes, labelled relationships, label overview with counts); the GenUI writer follows the "writer + gate" approach described by the OpenUI Sports project; the catalog started from the A2UI / Lynx GenUI catalogs.
 - All demo and benchmark data (Maya's notes, questions, receipts) is synthetic. Phone numbers use the UK reserved drama range (07700 900xxx); emails use `example.com`.

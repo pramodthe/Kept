@@ -573,7 +573,12 @@ interface DocDao {
         ORDER BY n.note_date DESC, n.id DESC
     """)
     suspend fun stored(): List<DocRow>
+
+    /** What each photo or document is, for titles in note lists. */
+    @Query("SELECT note_id, type, title FROM NoteDoc") fun observeTitles(): Flow<List<DocTitle>>
 }
+
+data class DocTitle(@ColumnInfo(name = "note_id") val noteId: Long, val type: String, val title: String)
 
 @Dao
 interface HealthDao {

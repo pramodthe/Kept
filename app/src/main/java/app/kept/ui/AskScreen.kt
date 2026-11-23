@@ -45,6 +45,9 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -139,8 +142,9 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
 
     LaunchedEffect(Unit) {
         val people = graph.db.retrieval().recentPeople(2)
-        starters = people.map { "Who is $it?" } + listOf("What do I need to do this week?", "What did I spend money on recently?",
-            "Plan dinner with ${people.firstOrNull() ?: "a friend"} next Friday")
+        // One suggestion per kind of help, so each agent is discoverable: memory, documents, health, the phone, plans.
+        starters = listOfNotNull(people.firstOrNull()?.let { "Who is $it?" }, "What do I need to do this week?", "Find my latest receipt",
+            "How many calories have I had today?", "Set a timer for 10 minutes", "Plan dinner with ${people.firstOrNull() ?: "a friend"} next Friday")
     }
 
     // ---- device agent: run a plan, ask for permissions just in time, undo
@@ -371,7 +375,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
 private fun Welcome(starters: List<String>, onPick: (String) -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Mascot(170.dp, Modifier.align(Alignment.CenterHorizontally))
+        Mascot(120.dp, Modifier.align(Alignment.CenterHorizontally))
         Text("Hi there,", style = MaterialTheme.typography.titleMedium, color = t.muted, modifier = Modifier.padding(top = 4.dp))
         Text(androidx.compose.ui.text.buildAnnotatedString {
             append("What should we ")
@@ -383,6 +387,9 @@ private fun Welcome(starters: List<String>, onPick: (String) -> Unit) {
                 .padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val (ic, tn) = when {
                     s.startsWith("Who") -> Icons.Outlined.Person to t.violet
+                    "receipt" in s -> Icons.Outlined.Description to t.danger
+                    "calories" in s -> Icons.Outlined.Restaurant to t.mint
+                    "timer" in s -> Icons.Outlined.Timer to t.link
                     "spend" in s || "money" in s -> Icons.Outlined.Payments to t.mint
                     s.startsWith("Plan") || "week" in s -> Icons.Outlined.CalendarMonth to t.amber
                     else -> Icons.Outlined.TaskAlt to t.link

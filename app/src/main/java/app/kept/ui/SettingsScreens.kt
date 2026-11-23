@@ -185,7 +185,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text("Kept lives on this phone", style = MaterialTheme.typography.titleMedium)
-                Text("Your notes stay in this app's private storage. Backups are off. Only redacted requests can reach the cloud.",
+                Text("Your notes and health log stay in this app's private storage. Backups are off. Only redacted requests, and meal photos you log, reach the cloud.",
                     style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
         }

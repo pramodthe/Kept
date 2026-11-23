@@ -126,13 +126,27 @@ class MainActivity : ComponentActivity() {
                             val spans by graph.db.graph().observeEvidenceSpans().collectAsState(initial = emptyList())
                             val spanMap = remember(spans) { spans.groupBy({ it.noteId }, { it.start..it.end }) }
                             val reflectOn = graph.policy.policy.collectAsState().value.reflectEnabled
-                            if (screen == "notes") app.kept.ui.NotesScreen(notes, spanMap, onOpen = { noteId = it; screen = "detail" }, onWrite = { screen = "write" })
+                            val docTitles by graph.db.docs().observeTitles().collectAsState(initial = emptyList())
+                            val docMap = remember(docTitles) { docTitles.associateBy { it.noteId } }
+                            if (screen == "notes") app.kept.ui.NotesScreen(notes, docMap, onOpen = { noteId = it; screen = "detail" }, onWrite = { screen = "write" })
                             else app.kept.ui.HomeScreen(
                                 notes, outstanding, drainer, facts, spanMap,
                                 onOpen = { noteId = it; screen = "detail" },
                                 onAssistant = { askRequest.value = null; screen = "ask" },
                                 onSpeak = { screen = "voice" }, onWrite = { screen = "write" }, onPhoto = { capture = true },
                                 onAllNotes = { screen = "notes" }, onLedger = { screen = "ledger" },
+                                docs = docMap,
+                                health = run {
+                                    val today = remember { LocalDate.now().toString() }
+                                    val prof by graph.db.health().observeProfile().collectAsState(initial = null)
+                                    val meals by graph.db.health().observeFoodOn(today).collectAsState(initial = emptyList())
+                                    val act by graph.db.health().observeActivity(today).collectAsState(initial = null)
+                                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.health.activity.refresh() } }
+                                    }
+                                    app.kept.health.HealthMath.day(LocalDate.parse(today), prof, meals, act)
+                                },
+                                onHealth = { healthStart = null; screen = "health" }, onMeal = { healthStart = "camera"; screen = "health" },
                                 onMenu = buildMap {
                                     put("Health") { healthStart = null; screen = "health" }
                                     put("To-dos and activity") { screen = "actions" }

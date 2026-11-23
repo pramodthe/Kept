@@ -141,7 +141,7 @@ internal class Explorer(val density: Float) {
     fun clear() { nodes.clear(); edges.clear(); pos.clear(); vel.clear(); pinned.clear(); expanded.clear(); more.clear(); selected = null; version++ }
 
     fun radius(n: XNode) = when (n.kind) {
-        XNode.Kind.ENTITY -> (24f + 2.2f * sqrt(n.weight.coerceAtMost(30).toFloat())) * density
+        XNode.Kind.ENTITY -> (20f + 2.2f * sqrt(n.weight.coerceAtMost(30).toFloat())) * density
         XNode.Kind.FACT -> 25f * density
         XNode.Kind.NOTE -> 19f * density
     }
@@ -236,7 +236,7 @@ internal class ExplorerData(private val g: AppGraph) {
         val e = g.db.memory().entity(id) ?: return null
         val self = e.attributesJson.contains("\"self\":true")
         val n = stats[id]?.facts ?: 0
-        return XNode("e:$id", XNode.Kind.ENTITY, id, labelOf(e.type), if (self) "You" else e.canonicalName, typeColor(e.type), e.firstSeen.take(10),
+        return XNode("e:$id", XNode.Kind.ENTITY, id, labelOf(e.type), if (self) "You" else e.canonicalName, if (self) androidx.compose.ui.graphics.Color(0xFF16181D) else typeColor(e.type), e.firstSeen.take(10),
             listOfNotNull("$n memories", relationshipOf(e.attributesJson), "since ${short(e.firstSeen)}", "last ${short(e.lastSeen)}"), weight = n)
     }
 

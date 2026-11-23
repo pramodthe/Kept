@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="216" height="216" role="img" aria-label="Kept">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B8CFF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs>
+  <rect width="108" height="108" rx="30" fill="url(#g)"/>
+  <g transform="translate(54 54) scale(1.25) translate(-54 -54)"><path fill="#fff" fill-rule="evenodd" d="M44,30 H64 Q70,30 70,36 V79 Q70,81.5 67.8,80.4 L54,70 L40.2,80.4 Q38,81.5 38,79 V36 Q38,30 44,30 Z M54,38 Q55.6,45.4 63,47 Q55.6,48.6 54,56 Q52.4,48.6 45,47 Q52.4,45.4 54,38 Z"/></g>
+</svg>
