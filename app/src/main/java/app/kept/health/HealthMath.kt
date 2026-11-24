@@ -22,6 +22,14 @@ object HealthMath {
 
     fun age(p: HealthProfile, today: LocalDate = LocalDate.now()): Int? = p.birthYear?.let { today.year - it }?.takeIf { it in 10..110 }
 
+    /** What the profile still needs before a calorie target can be worked out ("age", "height"…). */
+    fun missing(p: HealthProfile?): List<String> = listOfNotNull(
+        "height".takeIf { p?.heightCm == null }, "weight".takeIf { p?.weightKg == null }, "age".takeIf { p?.birthYear == null })
+
+    /** "Add your age for a daily target" (or null when nothing is missing). */
+    fun missingHint(p: HealthProfile?): String? = missing(p).takeIf { it.isNotEmpty() }?.let { m ->
+        "Add your " + (if (m.size == 1) m[0] else m.dropLast(1).joinToString(", ") + " and " + m.last()) + " for a daily target" }
+
     /** Resting energy per day (Mifflin-St Jeor). Null until height, weight and age are known. */
     fun bmr(p: HealthProfile, today: LocalDate = LocalDate.now()): Int? {
         val w = p.weightKg ?: return null; val h = p.heightCm ?: return null; val a = age(p, today) ?: return null

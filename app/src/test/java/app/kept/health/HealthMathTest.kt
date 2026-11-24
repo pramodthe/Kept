@@ -55,4 +55,11 @@ class HealthMathTest {
     @Test fun bmi() {
         assertEquals(22.8, HealthMath.bmi(maya)!!, 0.05)
     }
+
+    @Test fun saysExactlyWhatTheTargetNeeds() {
+        assertEquals("Add your age for a daily target", HealthMath.missingHint(maya.copy(birthYear = null)))
+        assertEquals("Add your height, weight and age for a daily target", HealthMath.missingHint(HealthProfile()))
+        assertNull(HealthMath.missingHint(maya))
+        assertNull(HealthMath.target(maya.copy(birthYear = null), today))
+    }
 }

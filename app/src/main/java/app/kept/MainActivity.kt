@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
                     BackHandler(enabled = screen != "timeline") { back() }
                     var capture by remember { mutableStateOf(false) }
                     var healthStart by remember { mutableStateOf<String?>(null) }
-                    val tabbed = screen in app.kept.ui.TABS_MAIN || screen == "entity" || screen == "detail"
+                    val tabbed = screen in app.kept.ui.TABS_MAIN || screen == "detail"
                     if (capture) app.kept.ui.CaptureSheet(graph, onDismiss = { capture = false }, onSpeak = { screen = "voice" }, onWrite = { screen = "write" },
                         onPhoto = { id -> capture = false; noteId = id; screen = "detail" },
                         onMeal = { capture = false; healthStart = "camera"; screen = "health" })
@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                         "detail" -> NoteDetailScreen(graph, noteId) { back() }
                         "ledger" -> LedgerScreen(graph) { back() }
                         "health" -> androidx.compose.runtime.key(healthStart) {
-                            app.kept.ui.HealthScreen(graph, onBack = { healthStart = null; back() }, onLedger = { screen = "ledger" }, startWith = healthStart)
+                            app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart)
                         }
                         "actions" -> ActionsScreen(graph) { back() }
                         "documents" -> app.kept.ui.DocumentsScreen(graph, onBack = { back() }, onOpen = { noteId = it; screen = "detail" })
@@ -117,12 +117,14 @@ class MainActivity : ComponentActivity() {
                         "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
                             onDeleted = { screen = "timeline" }, onHealth = { healthStart = null; screen = "health" },
                             onReflect = if (graph.policy.policy.collectAsState().value.reflectEnabled) ({ screen = "reflect" }) else null,
-                            onDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } }, onLab = { screen = "lab" })
+                            onDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } }, onLab = { screen = "lab" },
+                            onGraph = { graphHighlight.value = emptySet(); screen = "memory" },
+                            toCheck = graph.db.graph().observeReview().collectAsState(initial = emptyList()).value.size)
                         "review" -> app.kept.ui.ReviewScreen(graph, onBack = { back() }, onOpenNote = { noteId = it; screen = "detail" })
-                        "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); screen = "timeline" },
+                        "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); back() },
                             onOpenEntity = { entityId = it; screen = "entity" }, highlight = graphHighlight.value,
                             onOpenNote = { noteId = it; screen = "detail" })
-                        "entity" -> app.kept.ui.EntityScreen(graph, entityId, onBack = { screen = "memory" },
+                        "entity" -> app.kept.ui.EntityScreen(graph, entityId, onBack = { back() },
                             onOpenNote = { noteId = it; screen = "detail" }, onOpenEntity = { entityId = it })
                         "reflect" -> ReflectScreen(graph, onBack = { back() }, onOpenNote = { noteId = it; screen = "detail" })
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
@@ -153,23 +155,50 @@ class MainActivity : ComponentActivity() {
                                     val actions by graph.db.actions().observeAll().collectAsState(initial = emptyList())
                                     val review by graph.db.graph().observeReview().collectAsState(initial = emptyList())
                                     val docs by graph.db.docs().observeDocuments().collectAsState(initial = emptyList())
+                                    val stats by graph.db.memory().observeEntityStats().collectAsState(initial = emptyList())
                                     androidx.compose.runtime.LaunchedEffect(Unit) {
                                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.health.activity.refresh() } }
                                     }
-                                    val open = actions.filter { it.status != "done" }
+                                    val clock = java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.UK)
+                                    val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)
+                                    val nowT = java.time.LocalDateTime.now()
                                     val dueAt = { a: app.kept.data.ActionItem -> a.dueAt?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() } }
-                                    val next = open.filter { dueAt(it) != null }.minByOrNull { dueAt(it)!! } ?: open.firstOrNull()
+                                    val open = actions.filter { it.status != "done" }.sortedWith(compareBy({ dueAt(it) == null }, { dueAt(it) }))
+                                    val label = { d: java.time.LocalDateTime -> (when (d.toLocalDate()) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> d.format(dayFmt) }) +
+                                        ", " + d.format(clock).lowercase() }
+                                    val appt = docs.mapNotNull { d -> d.appointmentAt?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(nowT) }?.let { it to d } }
+                                        .minByOrNull { it.first }
+                                    // Today's agenda: to-dos due today or overdue, then appointments from documents in the next 3 days.
+                                    val shortTime = { d: java.time.LocalDateTime -> when (d.toLocalDate()) {
+                                        today -> d.format(clock).lowercase(); today.plusDays(1) -> "Tomorrow " + d.format(clock).lowercase()
+                                        else -> d.format(dayFmt) } }
+                                    val todoItems = open.mapNotNull { a -> dueAt(a)?.let { d -> d to app.kept.ui.AgendaItem(if (d.toLocalDate().isBefore(today)) "Overdue" else shortTime(d), a.text, todoId = a.id, late = d.isBefore(nowT)) } }
+                                    val apptItems = docs.mapNotNull { d -> d.appointmentAt?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(nowT) }
+                                        ?.let { at -> at to app.kept.ui.AgendaItem(shortTime(at), d.appointmentWhat ?: d.title ?: "Appointment", noteId = d.noteId) } }
+                                    val agendaToday = (todoItems.filter { !it.first.toLocalDate().isAfter(today) } + apptItems.filter { !it.first.toLocalDate().isAfter(today.plusDays(2)) })
+                                        .sortedBy { it.first }.map { it.second }
+                                    val agendaNext = (todoItems + apptItems).filter { it.first.toLocalDate().isAfter(today) }.minByOrNull { it.first }?.let { (at, item) ->
+                                        item.copy(time = label(at)) }
+                                    val people = stats.filter { it.type == "person" && !it.attributesJson.contains("\"self\":true") }
                                     app.kept.ui.HomeSummary(
+                                        todos = open.take(3).map { a -> app.kept.ui.TodoLine(a.id, a.text, dueAt(a)?.let(label), dueAt(a)?.isBefore(nowT) == true) },
                                         openTodos = open.size, dueToday = open.count { dueAt(it)?.toLocalDate()?.let { d -> !d.isAfter(today) } == true },
-                                        nextTodo = next?.let { n -> n.text + (dueAt(n)?.let { d -> ", " + (if (d.toLocalDate() == today) "today " else d.format(java.time.format.DateTimeFormatter.ofPattern("EEE ", java.util.Locale.UK))) +
-                                            d.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.UK)).lowercase() } ?: "") },
                                         toCheck = review.size, notes = notes.size,
-                                        lastNote = notes.firstOrNull()?.let { app.kept.ui.listTitle(it, docMap[it.id]).first },
-                                        documents = docs.size, health = app.kept.health.HealthMath.day(today, prof, meals, act),
+                                        recent = notes.take(3).map { it to docMap[it.id] },
+                                        documents = docs.size,
+                                        nextAppointment = appt?.let { (at, d) -> "${d.appointmentWhat ?: "Appointment"} · ${label(at)}" },
+                                        people = people.take(4).map { it.name }, peopleCount = people.size,
+                                        health = app.kept.health.HealthMath.day(today, prof, meals, act),
+                                        agenda = agendaToday, nextUp = agendaNext, healthHint = app.kept.health.HealthMath.missingHint(prof),
                                     )
                                 },
                                 factCount = facts, outstanding = outstanding,
                                 onAssistant = { askRequest.value = null; screen = "ask" },
+                                onOpenNote = { noteId = it; screen = "detail" },
+                                showReflect = reflectOn,
+                                onToggleTodo = { id -> scope.launch {
+                                    graph.db.actions().get(id)?.let { a -> graph.db.actions().update(a.copy(status = "done")); graph.reminders.cancel(a.id) }
+                                } },
                                 onPage = { p -> if (p == "health") healthStart = null; screen = p },
                                 brief = {
                                     // Daily brief (R27): deterministic, from the context graph; refreshed when notes or facts change.

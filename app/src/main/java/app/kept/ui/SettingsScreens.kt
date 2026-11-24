@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Favorite
@@ -165,7 +166,7 @@ private fun StepCard(title: String, done: Boolean, status: String, progress: Flo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}, onHealth: () -> Unit = {},
-                   onReflect: (() -> Unit)? = null, onDemo: () -> Unit = {}, onLab: () -> Unit = {}) {
+                   onReflect: (() -> Unit)? = null, onDemo: () -> Unit = {}, onLab: () -> Unit = {}, onGraph: () -> Unit = {}, toCheck: Int = 0) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -192,10 +193,15 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
                     style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
         }
+        Text("Your memory", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        YouGroup {
+            YouRow(Icons.Outlined.Hub, t.violet, "Knowledge graph", "People, places and things in your notes, and how they connect", onGraph)
+            YouRow(Icons.Outlined.HelpOutline, t.amber, "Check what Kept learned",
+                if (toCheck > 0) "$toCheck facts Kept wasn't sure it read right" else "Everything Kept learned is confirmed", onReview, last = true)
+        }
         Text("Privacy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
-            YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger, last = onReflect == null)
-            onReflect?.let { YouRow(Icons.Outlined.Insights, t.violet, "Reflect across weeks", "Patterns across your notes, sent redacted", it, last = true) }
+            YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger, last = true)
         }
         Text("On this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {

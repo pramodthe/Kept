@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,13 +116,13 @@ fun KeptNavBar(current: String, onTab: (String) -> Unit, onAssistant: () -> Unit
     val t = LocalTokens.current
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).shadow(20.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
-            .clip(RoundedCornerShape(30.dp)).background(t.card).padding(horizontal = 4.dp, vertical = 4.dp),
+        Row(Modifier.weight(1f).shadow(20.dp, RoundedCornerShape(50), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
+            .clip(RoundedCornerShape(50)).background(t.card).padding(5.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            NavItem("Home", Icons.Outlined.Home, current == "timeline", Modifier.weight(1f)) { onTab("timeline") }
-            NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail", Modifier.weight(1f)) { onTab("notes") }
-            NavItem("Memory", Icons.Outlined.Hub, current == "memory" || current == "entity", Modifier.weight(1f)) { onTab("memory") }
-            NavItem("You", Icons.Outlined.Person, current == "settings", Modifier.weight(1f)) { onTab("settings") }
+            NavItem("Home", Icons.Outlined.Home, current == "timeline") { onTab("timeline") }
+            NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail") { onTab("notes") }
+            NavItem("Health", Icons.Outlined.FavoriteBorder, current == "health") { onTab("health") }
+            NavItem("You", Icons.Outlined.Person, current == "settings") { onTab("settings") }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.clickable(onClickLabel = "Ask Kept", onClick = onAssistant), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -134,15 +136,19 @@ fun KeptNavBar(current: String, onTab: (String) -> Unit, onAssistant: () -> Unit
     }
 }
 
+/** A tab: just its icon; the selected one opens into an ink pill with its name (animated, so the change is visible). */
 @Composable
-private fun NavItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun NavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Column(modifier.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else Color.Transparent).padding(horizontal = 16.dp, vertical = 5.dp)) {
-            Icon(icon, label, tint = if (selected) t.inkLabel else t.muted, modifier = Modifier.size(22.dp))
+    val bg by androidx.compose.animation.animateColorAsState(if (selected) t.ink else t.card, tween(220), label = "tab")
+    Row(Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClickLabel = label, onClick = onClick)
+        .animateContentSize(tween(220)).padding(horizontal = if (selected) 13.dp else 11.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, label, tint = if (selected) t.inkLabel else t.text, modifier = Modifier.requiredSize(22.dp))
+        androidx.compose.animation.AnimatedVisibility(selected, enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.expandHorizontally(tween(220)),
+            exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.shrinkHorizontally(tween(220))) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = t.inkLabel, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) t.text else t.muted, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
@@ -183,73 +189,6 @@ fun noteTitle(text: String): Pair<String, String> {
 
 
 // ---------------------------------------------------------------- home
-
-/** What Home needs to describe each row with live numbers. */
-data class HomeSummary(
-    val openTodos: Int = 0, val dueToday: Int = 0, val nextTodo: String? = null,
-    val toCheck: Int = 0, val notes: Int = 0, val lastNote: String? = null, val documents: Int = 0,
-    val health: app.kept.health.HealthMath.Day? = null,
-)
-
-/**
- * Home, a dashboard in the You page's language: the assistant as a mascot card, then rows with live detail. Every row
- * opens a page (To-dos, Health, Check what Kept learned, Notes, Documents); capture lives on those pages and in Ask.
- */
-@Composable
-fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onAssistant: () -> Unit, onPage: (String) -> Unit, brief: @Composable () -> Unit) {
-    val t = LocalTokens.current
-    val now = LocalTime.now()
-    val greet = when { now.hour < 12 -> "Good morning"; now.hour < 18 -> "Good afternoon"; else -> "Good evening" }
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.kept_logo), "Kept", modifier = Modifier.size(40.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(greet, style = MaterialTheme.typography.bodyMedium, color = t.muted)
-                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-                }
-            }
-            // The assistant, introduced the way the You page introduces Kept: the mascot and what it can do.
-            Row(Modifier.padding(top = 20.dp).fillMaxWidth().softCard(t)
-                .border(BorderStroke(1.5.dp, Brush.linearGradient(listOf(Color(0x663D6BFF), Color(0x558B5CF6), Color(0x2210B981)))), CardRadius)
-                .clickable(onClickLabel = "Ask Kept", onClick = onAssistant).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Mascot(76.dp)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Ask Kept", style = MaterialTheme.typography.titleMedium)
-                    Text("Ask about your life, find a document, log a meal or set an alarm. Just type or talk.",
-                        style = MaterialTheme.typography.bodySmall, color = t.muted)
-                    Text(if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"} on this phone…" else "$factCount memories, private on this phone",
-                        style = MaterialTheme.typography.labelSmall, color = t.link, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-            GroupTitle("Today")
-            ListGroup {
-                ListRow(Icons.Outlined.TaskAlt, t.amber, "To-dos", when {
-                    summary.openTodos == 0 -> "Nothing to do"
-                    summary.nextTodo != null -> "Next: ${summary.nextTodo}"
-                    else -> "${summary.openTodos} open"
-                }, { onPage("actions") }, badge = summary.dueToday.takeIf { it > 0 }?.toString())
-                val h = summary.health
-                ListRow(Icons.Outlined.FavoriteBorder, t.danger, "Health", h?.let { d ->
-                    "%,d kcal".format(d.eaten) + (d.target?.let { " of %,d".format(it) } ?: "") + " · %,d of %,d steps".format(d.steps, d.stepGoal)
-                } ?: "Meals, movement and goals", { onPage("health") }, last = summary.toCheck == 0)
-                if (summary.toCheck > 0) ListRow(Icons.Outlined.HelpOutline, t.violet, "Check what Kept learned",
-                    "${summary.toCheck} ${if (summary.toCheck == 1) "fact" else "facts"} Kept wasn't sure it read right", { onPage("review") },
-                    badge = summary.toCheck.toString(), last = true)
-            }
-            GroupTitle("Your things")
-            ListGroup {
-                ListRow(Icons.AutoMirrored.Outlined.Notes, t.link, "Notes", "${summary.notes} notes" + (summary.lastNote?.let { " · latest: $it" } ?: ""), { onPage("notes") })
-                ListRow(Icons.Outlined.Description, t.mint, "Documents", if (summary.documents == 0) "Receipts, letters and tickets you keep" else
-                    "${summary.documents} receipts, letters and photos", { onPage("documents") }, last = true)
-            }
-        }
-        item { brief() }
-    }
-}
 
 /** A note as a white card: kind, time, a title from its first sentence, the rest with Kept's highlights. */
 @Composable

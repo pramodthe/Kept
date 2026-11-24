@@ -64,8 +64,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 
-/** The four tabs of the bottom bar (Home, Notes, Memory, You); the assistant is the round mascot button beside it. */
-val TABS_MAIN = listOf("timeline", "notes", "memory", "settings")
+/** The four tabs of the bottom bar (Home, Notes, Health, You); the assistant is the round mascot button beside it. */
+val TABS_MAIN = listOf("timeline", "notes", "health", "settings")
 
 /** Capture: one place for the three ways in. */
 @OptIn(ExperimentalMaterial3Api::class)

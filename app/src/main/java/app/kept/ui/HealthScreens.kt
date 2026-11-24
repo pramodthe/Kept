@@ -97,7 +97,7 @@ import kotlin.math.roundToInt
 /** Health (task 54): today's energy, meals (from a photo or words), movement, weight, and the profile and goals. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HealthScreen(graph: AppGraph, onBack: () -> Unit, onLedger: () -> Unit, startWith: String? = null) {
+fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, startWith: String? = null) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -147,7 +147,7 @@ fun HealthScreen(graph: AppGraph, onBack: () -> Unit, onLedger: () -> Unit, star
     Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }
             Column(Modifier.weight(1f)) {
                 Text("Health", style = MaterialTheme.typography.displaySmall)
                 Text("Kept on this phone. Only meal photos go to Gemini.", style = MaterialTheme.typography.bodySmall, color = t.muted)
@@ -226,7 +226,7 @@ fun TodayCard(d: HealthMath.Day, stepSource: String?, profile: HealthProfile?, o
                 Text("Today", style = MaterialTheme.typography.labelMedium, color = t.muted)
                 Text("${n(d.eaten)} kcal eaten", style = MaterialTheme.typography.headlineSmall)
                 when {
-                    d.target == null -> Text("Set up your profile for a daily target", style = MaterialTheme.typography.bodySmall, color = t.link,
+                    d.target == null -> Text(HealthMath.missingHint(profile) ?: "Set up your profile for a daily target", style = MaterialTheme.typography.bodySmall, color = t.link,
                         modifier = Modifier.clickable(onClick = onSetUp))
                     d.left!! >= 0 -> Text("${n(d.left!!)} left of ${n(d.target)}", style = MaterialTheme.typography.bodyMedium, color = t.muted)
                     else -> Text("${n(-d.left!!)} over ${n(d.target)}", style = MaterialTheme.typography.bodyMedium, color = t.amber)
@@ -510,7 +510,7 @@ private fun ProfileCard(p: HealthProfile?, onEdit: () -> Unit) {
             Icon(Icons.Outlined.Edit, "Edit", tint = t.muted, modifier = Modifier.size(18.dp))
         }
         if (prof.heightCm == null || prof.weightKg == null || prof.birthYear == null)
-            Text("Add your height, weight and age to get a daily calorie target and count resting energy.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
+            Text((HealthMath.missingHint(prof) ?: "Add your details") + ", and to count resting energy.", style = MaterialTheme.typography.bodyMedium, color = t.amber)
         else {
             Text(listOfNotNull("${HealthMath.fmt(prof.heightCm)} cm", "${HealthMath.fmt(prof.weightKg)} kg", HealthMath.age(prof)?.let { "$it years" },
                 HealthMath.ACTIVITY_LABEL[prof.activity]).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
@@ -530,7 +530,7 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
     val t = LocalTokens.current
     var height by remember { mutableStateOf(start.heightCm?.let(HealthMath::fmt) ?: "") }
     var weight by remember { mutableStateOf(start.weightKg?.let(HealthMath::fmt) ?: "") }
-    var born by remember { mutableStateOf(start.birthYear?.toString() ?: "") }
+    var age by remember { mutableStateOf(start.birthYear?.let { (LocalDate.now().year - it).toString() } ?: "") }
     var sex by remember { mutableStateOf(start.sex) }
     var activity by remember { mutableStateOf(start.activity) }
     var goal by remember { mutableStateOf(start.goal) }
@@ -539,7 +539,7 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
     var steps by remember { mutableStateOf(start.stepGoal.toString()) }
     var own by remember { mutableStateOf(start.calorieTarget?.toString() ?: "") }
     val draft = start.copy(heightCm = height.toDoubleOrNull()?.takeIf { it in 100.0..250.0 }, weightKg = weight.toDoubleOrNull()?.takeIf { it in 25.0..300.0 },
-        birthYear = born.toIntOrNull()?.takeIf { it in 1900..LocalDate.now().year - 10 }, sex = sex, activity = activity, goal = goal, weeklyRateKg = rate,
+        birthYear = age.toIntOrNull()?.takeIf { it in 10..110 }?.let { LocalDate.now().year - it }, sex = sex, activity = activity, goal = goal, weeklyRateKg = rate,
         targetWeightKg = targetW.toDoubleOrNull()?.takeIf { it in 25.0..300.0 }, stepGoal = steps.toIntOrNull()?.coerceIn(500, 50_000) ?: 8000,
         calorieTarget = own.toIntOrNull()?.takeIf { it in 800..6000 })
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = t.card) {
@@ -549,7 +549,7 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumField("Height (cm)", height, Modifier.weight(1f)) { height = it }
                 NumField("Weight (kg)", weight, Modifier.weight(1f)) { weight = it }
-                NumField("Born (year)", born, Modifier.weight(1f)) { born = it }
+                NumField("Age", age, Modifier.weight(1f)) { age = it }
             }
             Label("Sex (for resting energy)")
             Chips(listOf("female" to "Female", "male" to "Male", "other" to "Prefer not to say"), sex) { sex = it }
@@ -566,6 +566,7 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
                 NumField("Steps a day", steps, Modifier.weight(1f)) { steps = it }
                 NumField("Own kcal target (optional)", own, Modifier.weight(1f)) { own = it }
             }
+            HealthMath.missingHint(draft)?.let { Text("$it.", style = MaterialTheme.typography.bodySmall, color = t.amber) }
             HealthMath.target(draft)?.let { tg ->
                 Text("Daily target: ${n(tg.kcal)} kcal", style = MaterialTheme.typography.titleMedium)
                 Text(tg.why + ".", style = MaterialTheme.typography.bodySmall, color = if (tg.clamped) t.amber else t.muted)
