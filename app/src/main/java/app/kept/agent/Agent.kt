@@ -73,13 +73,13 @@ class Agent(
             ruleBased(request)?.let { return validate(it, now, "ON_DEVICE") }
             return AgentOutcome.Failed("on-device model ${e.failure.name.lowercase().replace('_', ' ')}")
         }
-        return validate(r.value, now, r.source.name).also {
+        return validate(r.value, now, r.source.name, request).also {
             android.util.Log.i("KeptAgent", "request=\"$request\" call=${r.value} → $it (${r.latencyMs} ms)")
         }
     }
 
     /** design.md §9.2 ToolValidator. Pure with respect to the model: everything here is deterministic. */
-    suspend fun validate(c: AgentCall, now: LocalDateTime, source: String = "ON_DEVICE"): AgentOutcome {
+    suspend fun validate(c: AgentCall, now: LocalDateTime, source: String = "ON_DEVICE", request: String? = null): AgentOutcome {
         c.clarification?.takeIf { it.isNotBlank() && it.trim().lowercase() != "null" }?.let { return AgentOutcome.Clarify(it) }
         val tool = Tool.of(c.tool) ?: return if (c.tool.trim() == "none") AgentOutcome.Clarify("I'm not sure what to do — could you rephrase?")
             else AgentOutcome.Failed("tool '${c.tool}' is not allowed")
@@ -89,7 +89,12 @@ class Agent(
 
         return when (tool) {
             Tool.ADD_ACTION -> {
-                val text = s(c.text) ?: return AgentOutcome.Clarify("What should the reminder say?")
+                val proposed = s(c.text) ?: return AgentOutcome.Clarify("What should the reminder say?")
+                // Nano sometimes switches writing system mid-phrase ("blood测试"): keep the user's own words instead.
+                val text = if (request != null && app.kept.extract.Validator.foreignScript(proposed, request))
+                    request.trim().replace(Regex("^(?i)(?:please\\s+)?(?:remind me to|add a to-?do to|add a to-?do:?|to-?do:?|note to self:?)\\s+"), "").trimEnd('.', '!')
+                        .replaceFirstChar { it.uppercase() }
+                else proposed
                 val due = s(c.time)?.let { w ->
                     val d = DateResolver.resolve(w, now) ?: return AgentOutcome.Clarify("When exactly is \"$w\"?")
                     if (!d.at.isAfter(now)) return AgentOutcome.Clarify("That time has already passed — when should it be?")

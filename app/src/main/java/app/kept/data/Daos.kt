@@ -453,6 +453,7 @@ interface ActionDao {
     @Insert suspend fun insert(a: ActionItem): Long
     @Update suspend fun update(a: ActionItem)
     @Query("SELECT * FROM `Action` WHERE id = :id") suspend fun get(id: Long): ActionItem?
+    @Query("SELECT * FROM `Action`") suspend fun all(): List<ActionItem>
     @Query("DELETE FROM `Action` WHERE id = :id") suspend fun delete(id: Long)
     @Query("SELECT * FROM `Action` WHERE status = 'open' ORDER BY due_at IS NULL, due_at, created_at DESC") suspend fun open(): List<ActionItem>
     @Query("SELECT * FROM `Action` ORDER BY status = 'done', due_at IS NULL, due_at, created_at DESC") fun observeAll(): Flow<List<ActionItem>>
@@ -573,6 +574,16 @@ interface DocDao {
         ORDER BY n.note_date DESC, n.id DESC
     """)
     suspend fun stored(): List<DocRow>
+
+    /** Photos and documents only (no voice), newest first, for the Documents page. */
+    @Query("""
+        SELECT n.id AS note_id, n.kind, n.text, n.note_date, n.media_path, d.type, d.title, d.doc_date, d.merchant, d.total,
+               d.appointment_at, d.appointment_what
+        FROM Note n LEFT JOIN NoteDoc d ON d.note_id = n.id
+        WHERE n.trashed_at IS NULL AND n.kind IN ('photo', 'document')
+        ORDER BY n.created_at DESC
+    """)
+    fun observeDocuments(): Flow<List<DocRow>>
 
     /** What each photo or document is, for titles in note lists. */
     @Query("SELECT note_id, type, title FROM NoteDoc") fun observeTitles(): Flow<List<DocTitle>>

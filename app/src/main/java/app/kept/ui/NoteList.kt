@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -159,7 +160,7 @@ fun NotesScreen(notes: List<NoteRow>, docs: Map<Long, DocTitle>, onOpen: (Long) 
                     Text("Notes", style = MaterialTheme.typography.displaySmall)
                     Text("${notes.size} notes on this phone", style = MaterialTheme.typography.bodyMedium, color = t.muted)
                 }
-                RoundButton(Icons.Outlined.Edit, "Write a note", onWrite)
+                ActionPill(Icons.Outlined.Add, "New note", onWrite)
             }
             Row(Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(t.card).padding(horizontal = 16.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically) {

@@ -34,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
@@ -162,7 +164,8 @@ private fun StepCard(title: String, done: Boolean, status: String, progress: Flo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}, onHealth: () -> Unit = {}) {
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}, onHealth: () -> Unit = {},
+                   onReflect: (() -> Unit)? = null, onDemo: () -> Unit = {}, onLab: () -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -189,11 +192,10 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
                     style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
         }
+        Text("Privacy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
-            YouRow(Icons.Outlined.Favorite, t.danger, "Health", "Meals, movement, weight and your goals", onHealth)
-            YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger)
-            YouRow(Icons.Outlined.TaskAlt, t.amber, "To-dos and activity", "Reminders Kept set, and what it did", onActions)
-            YouRow(Icons.Outlined.HelpOutline, t.violet, "Review uncertain memories", "Kept wasn't sure; you decide", onReview, last = true)
+            YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger, last = onReflect == null)
+            onReflect?.let { YouRow(Icons.Outlined.Insights, t.violet, "Reflect across weeks", "Patterns across your notes, sent redacted", it, last = true) }
         }
         Text("On this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
@@ -209,6 +211,11 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
         if (!fgInstalled) YouGroup {
             YouRow(Icons.Outlined.TaskAlt, t.mint, "Add the FunctionGemma model", "Mobile Actions .litertlm from Hugging Face (Gemma terms). Phone actions work without it.",
                 { fgImport.launch(arrayOf("*/*")) }, last = true)
+        }
+        Text("Demo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        YouGroup {
+            YouRow(Icons.Outlined.TaskAlt, t.amber, "Load Maya's demo memory", "40 synthetic notes from the persona, organised on this phone", onDemo)
+            YouRow(Icons.Outlined.Science, t.muted, "Model lab", "Benchmarks and model checks", onLab, last = true)
         }
         Row(Modifier.fillMaxWidth().softCard(t).clickable { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.DeleteOutline, t.danger, 40.dp); Spacer(Modifier.width(12.dp))
@@ -288,31 +295,42 @@ suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispat
 
 // ====================================================================== Review (R5.4, R14.3, task 24.1)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Check what Kept learned (R5.4): facts Gemini Nano extracted but wasn't sure about — vague wording, a guessed date, or a
+ * name that might be someone already known. They are left out of answers until the user keeps or forgets them.
+ */
 @Composable
 fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+    val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val items by graph.db.graph().observeReview().collectAsState(initial = emptyList())
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Review") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                Text("Kept wasn't sure about these, so they're not used in answers until you decide. " +
-                    "Usually a low-confidence fact or a name that might be someone you already know.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PageHeader("Check what Kept learned", if (items.isEmpty()) "All checked" else "${items.size} to check", onBack = onBack)
+            Text("When Kept reads a note it pulls out facts: who, what, when. If it isn't sure it read one right, it asks you here. " +
+                "Until you choose, the fact isn't used in answers. Keep it if it's right; forget it if it's wrong.",
+                style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
+        }
+        if (items.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().softCard(t).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Nothing to check", style = MaterialTheme.typography.titleMedium)
+                Text("Everything Kept learned from your notes is confirmed.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
-            if (items.isEmpty()) item { Text("Nothing to review.", style = MaterialTheme.typography.bodyLarge) }
-            items(items, key = { it.id }) { f ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.padding(14.dp)) {
-                        FactLine(f) { onOpenNote(f.noteId) }
-                        Row {
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } }) { Text("Forget") }
-                            OutlinedButton(onClick = { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } }) { Text("Keep") }
-                        }
-                    }
+        }
+        items(items, key = { it.id }) { f ->
+            Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(f.type, style = MaterialTheme.typography.labelMedium, color = factColor(f.type, false))
+                Text(f.summary, style = MaterialTheme.typography.titleMedium)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.fill).clickable { onOpenNote(f.noteId) }.padding(12.dp)) {
+                    Text("From your note · ${dayLabel(f.noteDate)}", style = MaterialTheme.typography.labelSmall, color = t.muted)
+                    Text("“${f.quote}”", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Keep", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink)
+                        .clickable { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
+                    Text("Forget", style = MaterialTheme.typography.labelLarge, color = t.text, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
+                        .clickable { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
                 }
             }
         }

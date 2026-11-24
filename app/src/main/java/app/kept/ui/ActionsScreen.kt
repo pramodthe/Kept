@@ -1,85 +1,204 @@
 package app.kept.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import app.kept.AppGraph
+import app.kept.data.ActionItem
+import app.kept.data.AuditLog
 import kotlinx.coroutines.launch
-import java.text.DateFormat
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Date
+import java.util.Locale
 
-/** To-dos and reminders (R12.8) plus the agent's activity log with undo (R12.6). */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * To-dos: what's overdue, today, coming up and undated, each with a round tick; done items below; then what Kept did
+ * for you (reminders it set, phone actions), each with Undo where possible.
+ */
 @Composable
 fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
+    val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val actions by graph.db.actions().observeAll().collectAsState(initial = emptyList())
     val audit by graph.db.audit().observe().collectAsState(initial = emptyList())
-    val fmt = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
+    var draft by remember { mutableStateOf("") }
+    var showDone by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ActionItem?>(null) }
+    val now = LocalDateTime.now()
+    val today = LocalDate.now()
+    fun due(a: ActionItem) = a.dueAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+    val open = actions.filter { it.status != "done" }
+    val overdue = open.filter { due(it)?.isBefore(now) == true && due(it)!!.toLocalDate().isBefore(today) }
+    val todays = open.filter { due(it)?.toLocalDate() == today }
+    val upcoming = open.filter { due(it)?.toLocalDate()?.isAfter(today) == true }.sortedBy { due(it) }
+    val anytime = open.filter { due(it) == null }
+    val done = actions.filter { it.status == "done" }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("To-dos & activity") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (actions.isEmpty()) item { Text("No to-dos yet. Try asking: “Remind me to call Daniel Thursday at 6”.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(actions, key = { "a${it.id}" }) { a ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Checkbox(checked = a.status == "done", onCheckedChange = { done ->
-                        scope.launch {
-                            graph.db.actions().update(a.copy(status = if (done) "done" else "open"))
-                            if (done) graph.reminders.cancel(a.id) else graph.reminders.schedule(a)
-                        }
-                    })
-                    Column(Modifier.weight(1f)) {
-                        Text(a.text, style = MaterialTheme.typography.bodyLarge,
-                            textDecoration = if (a.status == "done") TextDecoration.LineThrough else null)
-                        a.dueAt?.let { Text(runCatching { LocalDateTime.parse(it).format(fmt) }.getOrDefault(it),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
-                    }
+    fun toggle(a: ActionItem) = scope.launch {
+        val nowDone = a.status != "done"
+        graph.db.actions().update(a.copy(status = if (nowDone) "done" else "open"))
+        if (nowDone) graph.reminders.cancel(a.id) else graph.reminders.schedule(a)
+    }
+    fun add() {
+        val text = draft.trim(); if (text.isEmpty()) return
+        draft = ""
+        scope.launch { graph.db.actions().insert(ActionItem(text = text, createdAt = System.currentTimeMillis())) }
+    }
+
+    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+        item {
+            PageHeader("To-dos", when {
+                open.isEmpty() -> "Nothing to do. Nice."
+                todays.isNotEmpty() || overdue.isNotEmpty() -> "${todays.size + overdue.size} for today · ${open.size} open"
+                else -> "${open.size} open"
+            }, onBack = onBack)
+            Row(Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(t.card).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    if (draft.isEmpty()) Text("Add a to-do", style = MaterialTheme.typography.bodyLarge, color = t.faint)
+                    BasicTextField(draft, { draft = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
+                        cursorBrush = SolidColor(t.link), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { add() }), modifier = Modifier.fillMaxWidth())
                 }
+                Box(Modifier.size(40.dp).clip(CircleShape).background(if (draft.isBlank()) t.fill else t.ink).clickable(onClickLabel = "Add", onClick = ::add),
+                    contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, "Add", tint = if (draft.isBlank()) t.muted else t.inkLabel) }
             }
-            item { HorizontalDivider(Modifier.padding(vertical = 12.dp)) }
-            item { Text("What Kept did for you", style = MaterialTheme.typography.titleMedium) }
-            if (audit.isEmpty()) item { Text("Nothing yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(audit, key = { "l${it.id}" }) { l ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(l.preview, style = MaterialTheme.typography.bodyMedium,
-                            textDecoration = if (l.state == "undone") TextDecoration.LineThrough else null)
-                        Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(l.at)) + " · " +
-                            (if (l.inferenceSource == "LOCAL") "suggested from your note" else "on-device"),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (l.state == "done") TextButton(onClick = { scope.launch { graph.agent.undo(l.id) } }) { Text("Undo") }
+            Text("Or ask Kept: “Remind me to call Daniel Thursday at 6” sets a time and a reminder.", style = MaterialTheme.typography.bodySmall,
+                color = t.faint, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+        }
+        section("Overdue", overdue, { toggle(it) }, { editing = it }, overdueStyle = true)
+        section("Today", todays, { toggle(it) }, { editing = it })
+        section("Coming up", upcoming, { toggle(it) }, { editing = it })
+        section("Anytime", anytime, { toggle(it) }, { editing = it })
+        if (done.isNotEmpty()) {
+            item {
+                Text(if (showDone) "Hide done (${done.size})" else "Show done (${done.size})", style = MaterialTheme.typography.labelLarge, color = t.link,
+                    modifier = Modifier.padding(start = 4.dp, top = 20.dp).clickable { showDone = !showDone })
+            }
+            if (showDone) section(null, done.take(30), { toggle(it) }, { editing = it })
+        }
+        val acted = audit.filter { it.state == "done" || it.state == "completed" || it.state == "undone" }.take(20)
+        if (acted.isNotEmpty()) {
+            item { GroupTitle("What Kept did for you") }
+            item {
+                ListGroup {
+                    acted.forEachIndexed { i, l -> AuditRow(l, last = i == acted.lastIndex) { scope.launch { graph.agent.undo(l.id) } } }
                 }
             }
         }
     }
+    editing?.let { a ->
+        var text by remember(a.id) { mutableStateOf(a.text) }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { editing = null }, title = { Text("Edit to-do") },
+            text = { androidx.compose.material3.OutlinedTextField(text, { text = it }, singleLine = false, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { androidx.compose.material3.TextButton(enabled = text.isNotBlank(), onClick = {
+                scope.launch { graph.db.actions().update(a.copy(text = text.trim())); if (a.status != "done" && a.dueAt != null) graph.reminders.schedule(a.copy(text = text.trim())) }
+                editing = null
+            }) { Text("Save") } },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    scope.launch { graph.reminders.cancel(a.id); graph.db.actions().delete(a.id) }; editing = null
+                }) { Text("Delete", color = t.danger) }
+            })
+    }
+}
+
+private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
+private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+
+private fun dueLabel(a: ActionItem): String? {
+    val d = a.dueAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return null
+    val today = LocalDate.now()
+    val time = d.format(TIME).lowercase()
+    return when (d.toLocalDate()) {
+        today -> "Today, $time"; today.plusDays(1) -> "Tomorrow, $time"; today.minusDays(1) -> "Yesterday, $time"
+        else -> "${d.format(DAY)}, $time"
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.section(title: String?, items: List<ActionItem>, onToggle: (ActionItem) -> Unit,
+                                                                  onEdit: (ActionItem) -> Unit, overdueStyle: Boolean = false) {
+    if (items.isEmpty()) return
+    title?.let { item(key = "t-$it") { GroupTitle(it) } }
+    item(key = "s-${title ?: "done"}") {
+        ListGroup { items.forEachIndexed { i, a -> TodoRow(a, overdueStyle, last = i == items.lastIndex, onEdit = { onEdit(a) }) { onToggle(a) } } }
+    }
+}
+
+@Composable
+private fun TodoRow(a: ActionItem, overdue: Boolean, last: Boolean, onEdit: () -> Unit, onToggle: () -> Unit) {
+    val t = LocalTokens.current
+    val done = a.status == "done"
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).clip(CircleShape).then(if (done) Modifier.background(t.ok) else Modifier.border(2.dp, t.fill2, CircleShape))
+            .clickable(onClickLabel = if (done) "Mark not done" else "Mark done", onClick = onToggle), contentAlignment = Alignment.Center) {
+            if (done) Icon(Icons.Outlined.Check, null, tint = t.inkLabel, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).clickable(onClickLabel = "Edit", onClick = onEdit)) {
+            Text(a.text, style = MaterialTheme.typography.bodyLarge, color = if (done) t.muted else t.text,
+                textDecoration = if (done) TextDecoration.LineThrough else null)
+            dueLabel(a)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (overdue && !done) t.danger else t.muted) }
+        }
+    }
+    if (!last) Box(Modifier.fillMaxWidth().padding(start = 42.dp).height(1.dp).background(t.line))
+}
+
+@Composable
+private fun AuditRow(l: AuditLog, last: Boolean, onUndo: () -> Unit) {
+    val t = LocalTokens.current
+    val undone = l.state == "undone"
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(l.preview, style = MaterialTheme.typography.bodyMedium, color = if (undone) t.muted else t.text,
+                textDecoration = if (undone) TextDecoration.LineThrough else null, maxLines = 2)
+            Text(Instant.ofEpochMilli(l.at).atZone(ZoneId.systemDefault()).toLocalDateTime().let { "${it.format(DAY)}, ${it.format(TIME).lowercase()}" } +
+                (if (undone) " · undone" else ""), style = MaterialTheme.typography.labelSmall, color = t.faint)
+        }
+        if (l.state == "done") Text("Undo", style = MaterialTheme.typography.labelLarge, color = t.link,
+            modifier = Modifier.padding(start = 12.dp).clickable(onClick = onUndo))
+    }
+    if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
 }

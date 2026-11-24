@@ -16,6 +16,12 @@ object SummaryRepair {
             db.graph().setSummary(f.factId, if (badSummary) f.quote.trim().take(200) else f.summary, if (badReason) null else f.reason)
             changed += f.noteId
         }
+        // To-dos made from such a fact carried the same text ("Schedule a blood测试…"): give them the repaired wording.
+        val facts = db.graph().factTexts().associateBy { it.factId }
+        for (a in db.actions().all()) {
+            val f = a.sourceFactId?.let { facts[it] } ?: continue
+            if (Validator.foreignScript(a.text, f.noteText)) db.actions().update(a.copy(text = f.summary.trim().take(200)))
+        }
         return changed
     }
 }

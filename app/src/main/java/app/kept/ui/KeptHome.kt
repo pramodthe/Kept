@@ -35,6 +35,11 @@ import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
@@ -100,36 +105,36 @@ fun Mascot(size: Dp, modifier: Modifier = Modifier, glow: Boolean = true, thinki
 
 // ---------------------------------------------------------------- nav
 
-/** Floating white pill (Home · Notes · Memory · You) with the mascot as the assistant button. */
+/** The bottom bar: five labelled tabs, with Ask (a chat bubble on the assistant gradient) in the middle. */
 @Composable
 fun KeptNavBar(current: String, onTab: (String) -> Unit, onAssistant: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)
+        .shadow(20.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
+        .clip(RoundedCornerShape(30.dp)).background(t.card).padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).shadow(20.dp, RoundedCornerShape(50), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
-            .clip(RoundedCornerShape(50)).background(t.card).padding(5.dp), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            NavItem("Home", Icons.Outlined.Home, current == "timeline") { onTab("timeline") }
-            NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail") { onTab("notes") }
-            NavItem("Memory", Icons.Outlined.Hub, current == "memory" || current == "entity") { onTab("memory") }
-            NavItem("You", Icons.Outlined.Person, current == "settings") { onTab("settings") }
+        NavItem("Home", Icons.Outlined.Home, current == "timeline", Modifier.weight(1f)) { onTab("timeline") }
+        NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail", Modifier.weight(1f)) { onTab("notes") }
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Ask Kept", onClick = onAssistant).padding(vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF8B5CF6)))),
+                contentAlignment = Alignment.Center) { Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+            Text("Ask", style = MaterialTheme.typography.labelSmall, color = t.text, modifier = Modifier.padding(top = 2.dp))
         }
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.shadow(20.dp, CircleShape, ambientColor = Color(0x223D6BFF), spotColor = Color(0x553D6BFF)).size(60.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF8B5CF6))))
-            .clickable(onClickLabel = "Talk to Kept", onClick = onAssistant), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.mascot), "Talk to Kept", modifier = Modifier.size(46.dp).offset(y = 3.dp))
-        }
+        NavItem("Memory", Icons.Outlined.Hub, current == "memory" || current == "entity", Modifier.weight(1f)) { onTab("memory") }
+        NavItem("You", Icons.Outlined.Person, current == "settings", Modifier.weight(1f)) { onTab("settings") }
     }
 }
 
 @Composable
-private fun NavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun NavItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(onClickLabel = label, onClick = onClick)
-        .padding(horizontal = if (selected) 14.dp else 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, label, tint = if (selected) t.inkLabel else t.text, modifier = Modifier.size(22.dp))
-        if (selected) { Spacer(Modifier.width(8.dp)); Text(label, style = MaterialTheme.typography.labelLarge, color = t.inkLabel) }
+    Column(modifier.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else Color.Transparent).padding(horizontal = 16.dp, vertical = 5.dp)) {
+            Icon(icon, label, tint = if (selected) t.inkLabel else t.muted, modifier = Modifier.size(22.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) t.text else t.muted, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
@@ -171,116 +176,70 @@ fun noteTitle(text: String): Pair<String, String> {
 
 // ---------------------------------------------------------------- home
 
-/** Home: what matters today. A short header, the assistant, four ways to capture, today's health and brief, recent notes. */
+/** What Home needs to describe each row with live numbers. */
+data class HomeSummary(
+    val openTodos: Int = 0, val dueToday: Int = 0, val nextTodo: String? = null,
+    val toCheck: Int = 0, val notes: Int = 0, val lastNote: String? = null, val documents: Int = 0,
+    val health: app.kept.health.HealthMath.Day? = null,
+)
+
+/**
+ * Home, a dashboard in the You page's language: the assistant as a mascot card, then rows with live detail. Every row
+ * opens a page (To-dos, Health, Check what Kept learned, Notes, Documents); capture lives on those pages and in Ask.
+ */
 @Composable
-fun HomeScreen(
-    notes: List<NoteRow>, outstanding: Int, drainer: DrainerStatus, factCount: Int, spans: Map<Long, List<IntRange>>,
-    onOpen: (Long) -> Unit, onAssistant: () -> Unit, onSpeak: () -> Unit, onWrite: () -> Unit, onPhoto: () -> Unit,
-    onAllNotes: () -> Unit, onLedger: () -> Unit, onMenu: Map<String, () -> Unit>, brief: @Composable () -> Unit,
-    docs: Map<Long, app.kept.data.DocTitle> = emptyMap(), health: app.kept.health.HealthMath.Day? = null,
-    onHealth: () -> Unit = {}, onMeal: () -> Unit = {},
-) {
+fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onAssistant: () -> Unit, onPage: (String) -> Unit, brief: @Composable () -> Unit) {
     val t = LocalTokens.current
-    var menu by remember { mutableStateOf(false) }
     val now = LocalTime.now()
     val greet = when { now.hour < 12 -> "Good morning"; now.hour < 18 -> "Good afternoon"; else -> "Good evening" }
     LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.kept_logo), "Kept", modifier = Modifier.size(40.dp))
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
+                Column {
                     Text(greet, style = MaterialTheme.typography.bodyMedium, color = t.muted)
-                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)), style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                RoundButton(Icons.Outlined.Lock, "What left this phone", onLedger)
-                Spacer(Modifier.width(8.dp))
-                Box {
-                    RoundButton(Icons.Outlined.MoreHoriz, "More") { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
-                        onMenu.forEach { (label, action) -> DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() }) }
-                    }
+                    Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
                 }
             }
-            // The assistant: one bar, like a search field that also listens.
+            // The assistant, introduced the way the You page introduces Kept: the mascot and what it can do.
             Row(Modifier.padding(top = 20.dp).fillMaxWidth().softCard(t)
                 .border(BorderStroke(1.5.dp, Brush.linearGradient(listOf(Color(0x663D6BFF), Color(0x558B5CF6), Color(0x2210B981)))), CardRadius)
-                .clickable(onClick = onAssistant).padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                .clickable(onClickLabel = "Ask Kept", onClick = onAssistant).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Mascot(76.dp)
+                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Ask or tell Kept anything", style = MaterialTheme.typography.bodyLarge)
+                    Text("Ask Kept", style = MaterialTheme.typography.titleMedium)
+                    Text("Ask about your life, find a document, log a meal or set an alarm. Just type or talk.",
+                        style = MaterialTheme.typography.bodySmall, color = t.muted)
                     Text(if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"} on this phone…" else "$factCount memories, private on this phone",
-                        style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1)
-                }
-                Box(Modifier.size(48.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF3D6BFF))))
-                    .clickable(onClickLabel = "Speak a note", onClick = onSpeak), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, "Speak a note", tint = Color.White, modifier = Modifier.size(22.dp))
+                        style = MaterialTheme.typography.labelSmall, color = t.link, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            // Four ways in, equal width: no sideways scrolling.
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CaptureTile(Icons.Outlined.Edit, "Write", t.link, Modifier.weight(1f), onWrite)
-                CaptureTile(Icons.Outlined.Mic, "Speak", t.violet, Modifier.weight(1f), onSpeak)
-                CaptureTile(Icons.Outlined.PhotoCamera, "Photo", t.amber, Modifier.weight(1f), onPhoto)
-                CaptureTile(Icons.Outlined.Restaurant, "Meal", t.mint, Modifier.weight(1f), onMeal)
+            GroupTitle("Today")
+            ListGroup {
+                ListRow(Icons.Outlined.TaskAlt, t.amber, "To-dos", when {
+                    summary.openTodos == 0 -> "Nothing to do"
+                    summary.nextTodo != null -> "Next: ${summary.nextTodo}"
+                    else -> "${summary.openTodos} open"
+                }, { onPage("actions") }, badge = summary.dueToday.takeIf { it > 0 }?.toString())
+                val h = summary.health
+                ListRow(Icons.Outlined.FavoriteBorder, t.danger, "Health", h?.let { d ->
+                    "%,d kcal".format(d.eaten) + (d.target?.let { " of %,d".format(it) } ?: "") + " · %,d of %,d steps".format(d.steps, d.stepGoal)
+                } ?: "Meals, movement and goals", { onPage("health") }, last = summary.toCheck == 0)
+                if (summary.toCheck > 0) ListRow(Icons.Outlined.HelpOutline, t.violet, "Check what Kept learned",
+                    "${summary.toCheck} ${if (summary.toCheck == 1) "fact" else "facts"} Kept wasn't sure it read right", { onPage("review") },
+                    badge = summary.toCheck.toString(), last = true)
+            }
+            GroupTitle("Your things")
+            ListGroup {
+                ListRow(Icons.AutoMirrored.Outlined.Notes, t.link, "Notes", "${summary.notes} notes" + (summary.lastNote?.let { " · latest: $it" } ?: ""), { onPage("notes") })
+                ListRow(Icons.Outlined.Description, t.mint, "Documents", if (summary.documents == 0) "Receipts, letters and tickets you keep" else
+                    "${summary.documents} receipts, letters and photos", { onPage("documents") }, last = true)
             }
         }
-        item { TodayStrip(health, onHealth) }
         item { brief() }
-        if (notes.isNotEmpty()) {
-            item { SectionHeader("Recent notes", "View all", onAllNotes) }
-            item { app.kept.ui.NoteGroup(notes.take(4), docs, onOpen) }
-        } else item {
-            Column(Modifier.fillMaxWidth().padding(top = 20.dp).softCard(t).padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Say or write anything", style = MaterialTheme.typography.titleLarge)
-                Text("No titles, no folders. Kept organises it on this phone, and you can ask about it later.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
-                onMenu["Load Maya's demo memory"]?.let { Text("Load Maya's demo memory", style = MaterialTheme.typography.labelLarge, color = t.link, modifier = Modifier.clickable(onClick = it)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CaptureTile(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    val t = LocalTokens.current
-    Column(modifier.clip(RoundedCornerShape(22.dp)).background(t.card).clickable(onClickLabel = label, onClick = onClick).padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        IconDisc(icon, tint, 38.dp)
-        Text(label, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-/** Today's body numbers at a glance: calories against the target, and steps against the goal. Tap for Health. */
-@Composable
-private fun TodayStrip(d: app.kept.health.HealthMath.Day?, onHealth: () -> Unit) {
-    val t = LocalTokens.current
-    val day = d ?: return
-    Row(Modifier.padding(top = 14.dp).fillMaxWidth().softCard(t).clickable(onClickLabel = "Open Health", onClick = onHealth).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        val frac = day.target?.let { (day.eaten.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
-        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val sw = 6.dp.toPx(); val inset = sw / 2
-                val arc = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
-                drawArc(t.fill2, -90f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
-                drawArc(if (day.left != null && day.left!! < 0) t.amber else t.mint, -90f, 360f * frac, false, androidx.compose.ui.geometry.Offset(inset, inset), arc,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            }
-            Icon(Icons.Outlined.Restaurant, null, tint = t.text, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("%,d kcal today".format(day.eaten), style = MaterialTheme.typography.titleMedium)
-            Text(when {
-                day.target == null -> "Set a goal in Health"
-                day.left!! >= 0 -> "%,d left of %,d".format(day.left, day.target)
-                else -> "%,d over %,d".format(-day.left!!, day.target)
-            }, style = MaterialTheme.typography.bodySmall, color = t.muted)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text("%,d".format(day.steps), style = MaterialTheme.typography.titleMedium)
-            Text("of %,d steps".format(day.stepGoal), style = MaterialTheme.typography.bodySmall, color = t.muted)
-        }
     }
 }
 
