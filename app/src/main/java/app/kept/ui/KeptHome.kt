@@ -105,24 +105,32 @@ fun Mascot(size: Dp, modifier: Modifier = Modifier, glow: Boolean = true, thinki
 
 // ---------------------------------------------------------------- nav
 
-/** The bottom bar: five labelled tabs, with Ask (a chat bubble on the assistant gradient) in the middle. */
+/**
+ * The bottom bar: four labelled tabs in a white pill, and Ask beside it on the right — Kept's mascot on the assistant
+ * gradient, ringed in white. Ask opens its own page, so it sits apart from the tabs.
+ */
 @Composable
 fun KeptNavBar(current: String, onTab: (String) -> Unit, onAssistant: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)
-        .shadow(20.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
-        .clip(RoundedCornerShape(30.dp)).background(t.card).padding(horizontal = 6.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        NavItem("Home", Icons.Outlined.Home, current == "timeline", Modifier.weight(1f)) { onTab("timeline") }
-        NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail", Modifier.weight(1f)) { onTab("notes") }
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Ask Kept", onClick = onAssistant).padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF8B5CF6)))),
-                contentAlignment = Alignment.Center) { Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+        Row(Modifier.weight(1f).shadow(20.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
+            .clip(RoundedCornerShape(30.dp)).background(t.card).padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            NavItem("Home", Icons.Outlined.Home, current == "timeline", Modifier.weight(1f)) { onTab("timeline") }
+            NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail", Modifier.weight(1f)) { onTab("notes") }
+            NavItem("Memory", Icons.Outlined.Hub, current == "memory" || current == "entity", Modifier.weight(1f)) { onTab("memory") }
+            NavItem("You", Icons.Outlined.Person, current == "settings", Modifier.weight(1f)) { onTab("settings") }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.clickable(onClickLabel = "Ask Kept", onClick = onAssistant), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.shadow(16.dp, CircleShape, ambientColor = Color(0x223D6BFF), spotColor = Color(0x553D6BFF)).size(56.dp).clip(CircleShape)
+                .background(Color.White).padding(3.dp).clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF8B5CF6)))), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.mascot), null, modifier = Modifier.size(42.dp).offset(y = 3.dp))
+            }
             Text("Ask", style = MaterialTheme.typography.labelSmall, color = t.text, modifier = Modifier.padding(top = 2.dp))
         }
-        NavItem("Memory", Icons.Outlined.Hub, current == "memory" || current == "entity", Modifier.weight(1f)) { onTab("memory") }
-        NavItem("You", Icons.Outlined.Person, current == "settings", Modifier.weight(1f)) { onTab("settings") }
     }
 }
 
