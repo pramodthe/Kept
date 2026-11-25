@@ -116,7 +116,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             assertionReportJson = sealed.report.toJson(), status = "pending"))
         t0 = System.currentTimeMillis()
         val r = try { ai.answer(sealed) } catch (e: AiException) {
-            db.ledger().finalize(ledgerId, "failed", "", 0, ai.cloudModel)
+            db.ledger().fail(ledgerId, ai.cloudModel)
             return AskOutcome.Failed(e.failure.name.lowercase().replace('_', ' '), citations, t)
         }
         t["answer"] = System.currentTimeMillis() - t0

@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -42,6 +43,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Work
+import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Hub
@@ -95,8 +102,14 @@ import kotlin.math.sqrt
 private val TABS = listOf("person" to "People", "place" to "Places", "org" to "Organisations", "project" to "Projects", "health" to "Health", "thing" to "Things")
 
 /** Node label per entity class, as the graph database names it. */
+/** Places, organisations and things get an icon; only people get initials. */
+fun entityIcon(type: String): androidx.compose.ui.graphics.vector.ImageVector = when (type) {
+    "place" -> Icons.Outlined.Place; "org" -> Icons.Outlined.Business; "project" -> Icons.Outlined.Work
+    "health" -> Icons.Outlined.FavoriteBorder; "person" -> Icons.Outlined.Person; else -> Icons.Outlined.Category
+}
+
 fun labelOf(type: String) = when (type) {
-    "person" -> "Person"; "place" -> "Place"; "org" -> "Organization"; "project" -> "Project"; "health" -> "HealthItem"; else -> "Thing"
+    "person" -> "Person"; "place" -> "Place"; "org" -> "Organisation"; "project" -> "Project"; "health" -> "Health"; else -> "Thing"
 }
 
 /** Neo4j-browser palette: one colour per node label. */
@@ -135,7 +148,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
     val asOf = if (!showTime || isNow) "9999-12-31" else months.getOrNull(monthIdx.toInt())?.atEndOfMonth()?.toString() ?: "9999-12-31"
     val people = remember(stats) { stats.orEmpty().filter { it.type == "person" }.sortedByDescending { it.facts }.take(6) }
 
-    Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
@@ -283,10 +296,11 @@ fun relationColor(predicate: String): Color = when (predicate) {
 }
 
 /** Edge label read along the arrow: "sister of", "friends", "works at", "manages". */
+/** One noun per edge, the same way for every kind: "aunt", "mother", "friend", "colleague" (the arrow gives the direction). */
 fun relationLabel(r: app.kept.data.Relation): String = when (r.predicate) {
-    "family_of" -> (app.kept.extract.RelationRules.normalizeQualifier(r.qualifier) ?: "family") + " of"
-    "friend_of" -> "friends"; "colleague_of" -> "colleagues"; "partner_of" -> "partners"; "ex_partner_of" -> "exes"
-    else -> r.predicate.replace('_', ' ')
+    "family_of" -> app.kept.extract.RelationRules.normalizeQualifier(r.qualifier) ?: "family"
+    "friend_of" -> "friend"; "colleague_of" -> "colleague"; "partner_of" -> "partner"; "ex_partner_of" -> "ex"
+    else -> r.predicate.removeSuffix("_of").replace('_', ' ')
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.label(m: TextMeasurer, text: String, at: Offset, color: Color) {
@@ -305,15 +319,18 @@ fun FactLine(f: FactSource, onClick: (() -> Unit)? = null) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text("${f.type}, ${dayLabel(f.factDate ?: f.noteDate)}", style = MaterialTheme.typography.labelMedium, color = factColor(f.type, false))
-        Text(f.summary, style = MaterialTheme.typography.bodyLarge)
-        Text(f.quote, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        val summary = app.kept.extract.FactText.clean(f.summary)
+        Text(summary, style = MaterialTheme.typography.bodyLarge)
+        // The words from the note, only when they add something the summary doesn't already say.
+        if (!app.kept.extract.FactText.quoteAddsNothing(summary, f.quote)) Text("“${f.quote.trim()}”", style = MaterialTheme.typography.bodySmall, color = t.muted,
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun PageSection(title: String, content: @Composable () -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().flatCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
         content()
     }
@@ -324,7 +341,7 @@ private fun PageSection(title: String, content: @Composable () -> Unit) {
 fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenEntity: (Long) -> Unit) {
     val t = LocalTokens.current
     val entity by produceState<app.kept.data.GraphEntity?>(null, entityId) { value = graph.db.memory().entity(entityId) }
-    val facts by produceState(emptyList<FactSource>(), entityId) { value = graph.db.memory().factsForEntity(entityId) }
+    val facts by produceState(emptyList<FactSource>(), entityId) { value = graph.db.memory().factsForEntity(entityId).filterNot { app.kept.extract.FactText.isEmpty(it.summary) } }
     val aliases by produceState(emptyList<String>(), entityId) { value = graph.db.memory().aliases(entityId) }
     val stats by graph.db.memory().observeEntityStats().collectAsState(initial = emptyList())
     val edges by graph.db.memory().observeEdges().collectAsState(initial = emptyList())
@@ -341,13 +358,14 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
     val e = entity ?: return
     val short = { d: String -> runCatching { java.time.LocalDate.parse(d.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.UK)) }.getOrDefault(d) }
 
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, listOf(typeColor(e.type), Fur.violet)).statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) { RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack) }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(88.dp).clip(CircleShape).background(typeColor(e.type)), contentAlignment = Alignment.Center) {
-                    Text(e.canonicalName.take(1).uppercase(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+                    if (e.type == "person") Text(e.canonicalName.take(1).uppercase(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+                    else Icon(entityIcon(e.type), null, tint = Color.White, modifier = Modifier.size(40.dp))
                 }
                 Text(e.canonicalName, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -359,7 +377,7 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf("${facts.size}" to "memories", short(e.firstSeen) to "first mentioned", short(e.lastSeen) to "last mentioned").forEach { (v, l) ->
-                    Column(Modifier.weight(1f).softCard(t).padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).flatCard(t).padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(v, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text(l, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1)
                     }
@@ -423,7 +441,8 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
                         Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable { onOpenEntity(r.id) }.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(24.dp).clip(CircleShape).background(typeColor(r.type)), contentAlignment = Alignment.Center) {
-                                Text(r.name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                if (r.type == "person") Text(r.name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                else Icon(entityIcon(r.type), null, tint = Color.White, modifier = Modifier.size(14.dp))
                             }
                             Spacer(Modifier.width(6.dp))
                             Text(r.name, style = MaterialTheme.typography.labelLarge)

@@ -44,4 +44,12 @@ class DocQueryTest {
     }
 
     @Test fun notATypedRequest() = assertNull(p("Why did I turn down the Leeds job?"))
+
+    @Test fun latestMeansNewestFirst() {
+        org.junit.Assert.assertTrue(p("Find my latest receipt")!!.newest)
+        org.junit.Assert.assertTrue(p("show me the most recent bill")!!.newest)
+        org.junit.Assert.assertTrue(p("my last ticket")!!.newest)
+        org.junit.Assert.assertFalse(p("receipts from last week")!!.newest)
+        org.junit.Assert.assertFalse(p("the warranty for the lamp")!!.newest)
+    }
 }

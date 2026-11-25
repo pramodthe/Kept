@@ -58,6 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -72,35 +80,48 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** A stored item found for a request: thumbnail, what it is and why it was chosen, the matching words, and actions. */
+/**
+ * Documents found for a request, as one compact list: the paper's top, who + what ("Argos receipt", "1.7L kettle"),
+ * the amount and date, the words that matched; an appointment in it can go straight to the calendar. Tap a row to open.
+ */
 @Composable
-fun DocResultCard(d: app.kept.retrieval.FoundDoc, onOpen: () -> Unit, onAddToCalendar: () -> Unit) {
+fun DocResultsCard(docs: List<app.kept.retrieval.FoundDoc>, onOpen: (app.kept.retrieval.FoundDoc) -> Unit, onAddToCalendar: (app.kept.retrieval.FoundDoc) -> Unit) {
     val t = LocalTokens.current
     Row(verticalAlignment = Alignment.Top) {
         Spacer(Modifier.width(38.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).clickable(onClick = onOpen).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                DocThumb(d)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(d.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                    Text(d.why, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 2)
-                    listOfNotNull(d.merchant, d.total).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.labelMedium) }
+        Column(Modifier.widthIn(max = 340.dp).softCard(t).padding(vertical = 6.dp)) {
+            docs.forEachIndexed { i, d ->
+                val name = DocNames.of(d.type, d.title, d.merchant)
+                val day = runCatching { java.time.LocalDate.parse(d.date).format(DateTimeFormatter.ofPattern("d MMM", Locale.UK)) }.getOrDefault(d.date)
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${name.title}") { onOpen(d) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top) {
+                    DocThumb(d, if (i == 0) 56.dp else 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(name.what.takeIf { it.isNotBlank() }, d.total?.takeIf { it.isNotBlank() && !it.equals("null", true) }, day).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (d.matched.isNotEmpty() && d.snippet.isNotBlank()) Text(highlightWords(d.snippet.replace('\n', ' '), d.matched, t.highlight),
+                            style = MaterialTheme.typography.bodySmall, color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        d.appointmentAt?.takeIf { it.isAfter(java.time.LocalDateTime.now()) }?.let { at ->
+                            Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(t.link.copy(alpha = 0.10f))
+                                .clickable(onClickLabel = "Add to calendar") { onAddToCalendar(d) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(5.dp))
+                                Text("Add ${d.appointmentWhat?.lowercase() ?: "it"} to calendar · ${at.format(DateTimeFormatter.ofPattern("d MMM", Locale.UK))}, ${at.format(TIME).lowercase()}",
+                                    style = MaterialTheme.typography.labelMedium, color = t.link)
+                            }
+                        }
+                    }
                 }
-            }
-            if (d.snippet.isNotBlank()) Text(highlightWords(d.snippet, d.matched, t.highlight), style = MaterialTheme.typography.bodySmall, color = t.text, maxLines = 3,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.fill).padding(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Open", primary = true, onClick = onOpen)
-                d.appointmentAt?.takeIf { it.isAfter(java.time.LocalDateTime.now()) }?.let { at ->
-                    Pill("Add ${d.appointmentWhat?.lowercase() ?: "it"} to calendar · ${at.format(DateTimeFormatter.ofPattern("d MMM", Locale.UK))}, ${at.format(TIME).lowercase()}", onClick = onAddToCalendar)
-                }
+                if (i < docs.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 76.dp).height(1.dp).background(t.line))
             }
         }
     }
 }
 
 @Composable
-private fun DocThumb(d: app.kept.retrieval.FoundDoc) {
+private fun DocThumb(d: app.kept.retrieval.FoundDoc, size: androidx.compose.ui.unit.Dp = 64.dp) {
     val t = LocalTokens.current
     val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, d.mediaPath) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -110,9 +131,10 @@ private fun DocThumb(d: app.kept.retrieval.FoundDoc) {
             }.getOrNull() }
         }
     }
-    Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(t.fill), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(t.fill).border(1.dp, t.line, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
         val b = bmp
-        if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(64.dp))
+        if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            alignment = if (d.type == app.kept.data.NoteDoc.Type.PHOTO) Alignment.Center else Alignment.TopCenter, modifier = Modifier.size(size - 8.dp).clip(RoundedCornerShape(8.dp)))
         else Icon(if (d.kind == app.kept.data.Note.Kind.VOICE) Icons.Outlined.MusicNote else Icons.Outlined.Description, null, tint = t.muted)
     }
 }
@@ -142,8 +164,13 @@ class DeviceTurn(val request: String) {
 /** A general-agent turn: the on-device answer, and the cloud answer if the user asked for it. */
 class GeneralTurn(val message: String) {
     var reply by mutableStateOf<GeneralAgent.Reply?>(null)
-    var cloud by mutableStateOf<GeneralAgent.Reply?>(null)
-    var cloudBusy by mutableStateOf(false)
+    /** The web search's answer (or why it failed), once the user tapped Search. */
+    var web by mutableStateOf<GeneralAgent.Reply?>(null)
+    var webBusy by mutableStateOf(false)
+    /** The search panel is open: it shows exactly what will be searched before anything is sent. */
+    var webOpen by mutableStateOf(false)
+    /** Names from the user's notes they chose to include in the search (entity ids). */
+    var include by mutableStateOf(setOf<Long>())
 }
 
 private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
@@ -178,7 +205,7 @@ private fun actionLabel(p: DevicePlan) = when (p.tool) {
 fun DeviceCard(
     d: DeviceTurn, canUseCloud: Boolean,
     onRun: (DevicePlan, Boolean) -> Unit, onAllow: (DevicePlan, List<String>) -> Unit, onUndo: (Long) -> Unit,
-    onCloud: () -> Unit, onSearchNotes: () -> Unit, onOpenClock: () -> Unit,
+    onCloud: () -> Unit, onSearchNotes: () -> Unit, onOpenClock: (timer: Boolean) -> Unit,
 ) {
     val t = LocalTokens.current
     val u = d.understanding ?: return
@@ -211,7 +238,7 @@ fun DeviceCard(
 
 @Composable
 private fun PlanBody(p: DevicePlan, d: DeviceTurn, onRun: (DevicePlan, Boolean) -> Unit, onAllow: (DevicePlan, List<String>) -> Unit,
-                     onUndo: (Long) -> Unit, onOpenClock: () -> Unit) {
+                     onUndo: (Long) -> Unit, onOpenClock: (timer: Boolean) -> Unit) {
     val t = LocalTokens.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconDisc(toolIcon(p.tool), toolTint(p.tool, t), 40.dp)
@@ -259,7 +286,7 @@ private fun PlanBody(p: DevicePlan, d: DeviceTurn, onRun: (DevicePlan, Boolean) 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val id = d.auditId
                 if (id != null && r.undo != null && !d.undone) Pill("Undo") { onUndo(id) }
-                if (r.clock) Pill("Open Clock") { onOpenClock() }
+                if (r.clock) Pill(if (r.timer) "Stop it in Clock" else "Change it in Clock") { onOpenClock(r.timer) }
             }
         }
         r is DeviceResult.Opened -> Text(r.message, style = MaterialTheme.typography.bodyMedium, color = t.text)
@@ -276,8 +303,14 @@ private fun PlanBody(p: DevicePlan, d: DeviceTurn, onRun: (DevicePlan, Boolean) 
     Meta(p.engine.label + when (p.tier) { Tier.T0 -> ""; Tier.T1 -> " · asks first"; Tier.T2 -> " · you send" })
 }
 
+/**
+ * The general agent's answer. The clock and Gemini Nano answer on the phone. Anything that needs today's information
+ * gets a web search: the card shows exactly what will be searched (names from the notes hidden unless the user
+ * includes them), the user taps Search, and the grounded answer comes back with its numbered sources and Google's
+ * Search suggestions, as Google requires.
+ */
 @Composable
-fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, onCloud: () -> Unit, onSearchNotes: () -> Unit) {
+fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan?, onSearch: (GeneralAgent.WebPlan) -> Unit, onSearchNotes: () -> Unit) {
     val t = LocalTokens.current
     val r = g.reply ?: return
     Row(verticalAlignment = Alignment.Top) {
@@ -285,28 +318,130 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, onCloud: () -> Unit, onSea
         Spacer(Modifier.width(8.dp))
         Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (r) {
-                is GeneralAgent.Reply.Text -> Text(r.text, style = MaterialTheme.typography.bodyLarge)
+                is GeneralAgent.Reply.Text -> {
+                    Text(r.text, style = MaterialTheme.typography.bodyLarge)
+                    Meta(if (r.by == "clock") "From this phone's clock · nothing sent" else "Answered on this phone by Gemini Nano · not from your notes")
+                }
+                GeneralAgent.Reply.NeedsWeb -> if (g.web == null) Text("That needs today's information from the web.", style = MaterialTheme.typography.bodyLarge)
+                is GeneralAgent.Reply.Web -> {}
                 is GeneralAgent.Reply.Failed -> Text("I couldn't answer that on this phone. ${r.reason}.", style = MaterialTheme.typography.bodyLarge)
             }
-            Meta("Answered on this phone by Gemini Nano · not from your notes")
-            g.cloud?.let { c ->
-                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).size(1.dp).background(t.line))
-                when (c) {
-                    is GeneralAgent.Reply.Text -> Text(c.text, style = MaterialTheme.typography.bodyLarge)
-                    is GeneralAgent.Reply.Failed -> Text(c.reason + ".", style = MaterialTheme.typography.bodyMedium, color = t.danger)
+            g.web?.let { w ->
+                if (r !is GeneralAgent.Reply.NeedsWeb) Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(1.dp).background(t.line))
+                when (w) {
+                    is GeneralAgent.Reply.Web -> WebAnswer(w)
+                    is GeneralAgent.Reply.Failed -> {
+                        Text(w.reason + ".", style = MaterialTheme.typography.bodyMedium, color = t.danger)
+                        // Still one tap away: the same question in Google, in the phone's browser (the user's own search).
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        Chip(Icons.Outlined.Language, "Search Google in your browser") {
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=" +
+                                android.net.Uri.encode(g.message))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                    }
+                    else -> {}
                 }
-                Meta("Gemini in the cloud · names hidden · listed in What left this phone")
             }
-            if (g.cloudBusy) Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
-                Text("Asking Gemini in the cloud", style = MaterialTheme.typography.bodySmall, color = t.muted)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canUseCloud && g.cloud == null && !g.cloudBusy) Chip(Icons.Outlined.Cloud, "Ask Gemini in the cloud", onCloud)
-                Chip(Icons.Outlined.Search, "Search my notes", onSearchNotes)
+            val panel = canUseCloud && g.web == null && (r is GeneralAgent.Reply.NeedsWeb || g.webOpen)
+            if (panel) WebPanel(g, plan, onSearch)
+            if (r !is GeneralAgent.Reply.NeedsWeb && !panel) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canUseCloud && g.web == null && r is GeneralAgent.Reply.Text && r.by != "clock") Chip(Icons.Outlined.Language, "Search the web") { g.webOpen = true }
+                if (r !is GeneralAgent.Reply.Text || r.by != "clock") Chip(Icons.Outlined.Search, "Search my notes", onSearchNotes)
             }
         }
     }
+}
+
+/** What will be searched, before anything is sent; names from the notes are hidden unless the user includes them. */
+@Composable
+private fun WebPanel(g: GeneralTurn, plan: GeneralAgent.WebPlan?, onSearch: (GeneralAgent.WebPlan) -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.fill).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Gemini will search Google for", style = MaterialTheme.typography.labelMedium, color = t.muted)
+        Text(plan?.let { tokensLinked(it.question, t) } ?: buildAnnotatedString { append("…") }, style = MaterialTheme.typography.bodyLarge)
+        plan?.hidden?.takeIf { it.isNotEmpty() }?.let { hidden ->
+            Text("${hidden.joinToString { it.second }} ${if (hidden.size == 1) "is" else "are"} in your notes, so Kept hides ${if (hidden.size == 1) "it" else "them"}. " +
+                "The search may need ${if (hidden.size == 1) "it" else "them"}.", style = MaterialTheme.typography.bodySmall, color = t.muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                hidden.forEach { (id, name) -> Chip(Icons.Outlined.Check, "Include $name") { g.include = g.include + id } }
+            }
+        }
+        if (g.webBusy) Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
+            Text("Searching the web…", style = MaterialTheme.typography.bodySmall, color = t.muted)
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(50)).background(if (plan != null) t.ink else t.fill2).clickable(enabled = plan != null) { plan?.let(onSearch) }
+                .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Language, null, tint = t.inkLabel, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                Text("Search the web", style = MaterialTheme.typography.labelLarge, color = t.inkLabel)
+            }
+        }
+        Text("Sends only this question, today's date and your time zone. Nothing from your notes.", style = MaterialTheme.typography.labelSmall, color = t.faint)
+    }
+}
+
+/** The grounded answer: numbers link to the sources, then the sources, then Google's Search suggestions. */
+@Composable
+private fun WebAnswer(w: GeneralAgent.Reply.Web) {
+    val t = LocalTokens.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun open(uri: String?) { uri?.let { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
+    val text = buildAnnotatedString {
+        var i = 0
+        Regex("\\[(\\d+)]").findAll(w.text).forEach { m ->
+            append(w.text.substring(i, m.range.first))
+            val src = w.sources.getOrNull(m.groupValues[1].toInt() - 1)
+            val style = androidx.compose.ui.text.TextLinkStyles(SpanStyle(color = t.link, fontWeight = FontWeight.SemiBold))
+            if (src?.uri != null) withLink(androidx.compose.ui.text.LinkAnnotation.Url(src.uri, style)) { append(m.value) }
+            else withStyle(SpanStyle(color = t.link)) { append(m.value) }
+            i = m.range.last + 1
+        }
+        append(w.text.substring(i))
+    }
+    Text(text, style = MaterialTheme.typography.bodyLarge)
+    if (w.sources.isNotEmpty()) {
+        Text("Sources", style = MaterialTheme.typography.labelMedium, color = t.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            w.sources.take(6).forEachIndexed { i, s ->
+                Text("${i + 1}  ${s.domain ?: s.title}", style = MaterialTheme.typography.labelMedium, color = t.text, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable { open(s.uri) }.padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
+    }
+    w.widget?.let { SearchSuggestions(it) }
+    Meta("Searched with Google by Gemini in the cloud · names hidden · listed in What left this phone")
+}
+
+/** Google's Search suggestions (required with grounded answers), shown as Google renders them; taps open the browser. */
+@Composable
+private fun SearchSuggestions(html: String) {
+    androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxWidth(), factory = { c ->
+        android.webkit.WebView(c).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
+            settings.javaScriptEnabled = false
+            webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: android.webkit.WebView, req: android.webkit.WebResourceRequest): Boolean {
+                    runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, req.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return true
+                }
+            }
+            loadDataWithBaseURL("https://www.google.com", html, "text/html", "utf-8", null)
+        }
+    })
+}
+
+private val NAME_TOKEN = Regex("\\[(?:PERSON|PLACE|ORG|PROJECT|HEALTH|THING|NAME|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+]")
+
+/** The question as it will leave the phone, with hidden names marked. */
+private fun tokensLinked(s: String, t: KeptTokens) = buildAnnotatedString {
+    var i = 0
+    NAME_TOKEN.findAll(s).forEach { m ->
+        append(s.substring(i, m.range.first))
+        withStyle(SpanStyle(color = t.link, fontWeight = FontWeight.SemiBold, background = t.link.copy(alpha = 0.10f))) { append(m.value) }
+        i = m.range.last + 1
+    }
+    append(s.substring(i))
 }
 
 @Composable

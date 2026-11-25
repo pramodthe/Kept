@@ -58,6 +58,8 @@ import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -463,7 +465,10 @@ object KeptCatalog {
         }
     }
 
-    /** The daily brief: each item a white card with a coloured icon circle, why it's here, and Done / Later pills. */
+    /**
+     * The daily brief ("Kept suggests"): each item a white card with a coloured icon circle, why it's here, a one-tap
+     * action when there is one (Remind me, Add to calendar, Log lunch, Message Daniel), and Done / Later.
+     */
     private object DailyBriefC : RecordComponent("DailyBrief", "Today's brief") {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val rs = list(d); val t = app.kept.ui.LocalTokens.current
@@ -480,29 +485,41 @@ object KeptCatalog {
                         "changed" -> Icons.Outlined.AltRoute to t.link
                         "kept" -> Icons.Outlined.Check to t.ok
                         "quiet" -> Icons.Outlined.People to t.violet
+                        "appointment" -> Icons.Outlined.Event to t.link
+                        "meal" -> Icons.Outlined.Restaurant to t.mint
                         else -> Icons.Outlined.TaskAlt to t.link
                     }
-                    Row(Modifier.fillMaxWidth().shadow(18.dp, K.radius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D))
+                    // Icon, title and why on top; the buttons get the card's full width underneath, so they stay on one line.
+                    Column(Modifier.fillMaxWidth().shadow(18.dp, K.radius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D))
                         .clip(K.radius).background(t.card).clickable {
                             (r["entity"] as? Number)?.let { dispatchAction(event("open_entity", mapOf("entityId" to it))) }
                                 ?: dispatchAction(event("open_note", mapOf("noteId" to r["note"])))
-                        }.padding(18.dp), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                            Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("${r["title"]}", style = MaterialTheme.typography.titleMedium, color = if (kind == "kept") t.muted else t.text,
-                                textDecoration = if (kind == "kept") androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
-                            Text("${r["reason"]}", style = MaterialTheme.typography.bodySmall, color = if (kind == "overdue") t.danger else t.muted)
-                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(if (kind == "kept") "Got it" else "Done", style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink)
-                                        .clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "done"))) }.padding(horizontal = 18.dp, vertical = 8.dp))
-                                if (kind != "kept") Text("Later", style = MaterialTheme.typography.labelLarge, color = t.text,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
-                                        .clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "later"))) }.padding(horizontal = 18.dp, vertical = 8.dp))
+                        }.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                                Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
                             }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("${r["title"]}", style = MaterialTheme.typography.titleMedium, color = if (kind == "kept") t.muted else t.text,
+                                    textDecoration = if (kind == "kept") androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                                Text("${r["reason"]}", style = MaterialTheme.typography.bodySmall, color = if (kind == "overdue") t.danger else t.muted)
+                            }
+                        }
+                        val action = s(r, "action")
+                        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (action != null) Text(action, style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink)
+                                    .clickable { dispatchAction(event("brief_act", mapOf("key" to r["key"], "act" to r["act"], "title" to r["title"]))) }.padding(horizontal = 16.dp, vertical = 8.dp))
+                            // Done hides it for good; a meal or a quiet friend only ever waits for later.
+                            if (kind != "meal" && kind != "quiet") Text(if (kind == "kept") "Got it" else "Done", style = MaterialTheme.typography.labelLarge,
+                                color = if (action == null) t.inkLabel else t.text,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (action == null) t.ink else t.fill)
+                                    .clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "done"))) }.padding(horizontal = 16.dp, vertical = 8.dp))
+                            if (kind != "kept") Text("Later", style = MaterialTheme.typography.labelLarge, color = t.text,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
+                                    .clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "later"))) }.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
                 }

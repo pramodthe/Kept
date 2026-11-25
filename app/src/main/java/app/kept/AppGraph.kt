@@ -1,5 +1,6 @@
 package app.kept
 
+import androidx.room.withTransaction
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.kept.ai.AiClient
@@ -83,6 +84,8 @@ class AppGraph private constructor(val context: Context) {
     val device = app.kept.agent.device.DeviceAgent(context, db, ai, agent, cloudConfigured).also { d -> agent.deviceUndo = { d.undo(it) } }
 
     private fun start() {
+        // The opt-in morning brief survives "Delete everything" (which cancels all scheduled work) and app updates.
+        if (app.kept.genui.MorningBrief.enabled(context)) runCatching { app.kept.genui.MorningBrief.schedule(context) }
         scope.launch {
             queue.recover()
             launch(Dispatchers.Main) { policy.start() }
@@ -209,6 +212,20 @@ class NoteRepository(private val g: AppGraph) {
     }
 
     suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id) }
+
+    /**
+     * Undo straight after keeping something: the note goes for good, with everything learned only from it (facts,
+     * people and things no other note mentions, vectors, its photo), as if it was never told. Trash is for older notes.
+     */
+    suspend fun discard(id: Long) {
+        val media = g.db.notes().get(id)?.mediaPath
+        g.db.withTransaction {
+            g.db.notes().deleteHard(id)
+            g.db.graph().deleteOrphanModelFacts(); g.db.graph().deleteOrphanEntities(); g.db.graph().deleteOrphanEmbeddings()
+        }
+        media?.let { kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { java.io.File(it).delete() } } }
+        g.syncGraph(id)
+    }
 
     /** Keep / Forget on a fact under review (R5.4) — mirrored into the context graph. */
     suspend fun setFactState(factId: Long, state: String) {

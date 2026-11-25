@@ -83,4 +83,42 @@ class PrivacyTest {
         assertTrue((o as CloudPayload.Outcome.Blocked).report.failures.any { it.startsWith("A4") })
         // CloudPayload has a private constructor: `CloudPayload("raw", ...)` does not compile outside seal().
     }
+
+    // Found 25 Nov in a real Reflect payload: the graph knew "Aunt Carol", a fact said just "Carol", and it went out.
+    @Test fun aFirstNameOnItsOwnIsHiddenToo() {
+        val sc = listOf(ScopeEntity(7, "person", "Uncle Desmond", listOf("Uncle Desmond")), ScopeEntity(8, "person", "Ines Ferreira", listOf("Ines Ferreira")))
+        val r = Redactor.redact("Lend Desmond the ladder; Uncle Desmond's van is broken. Ferreira called.", sc)
+        assertEquals("Lend [PERSON_1] the ladder; [PERSON_1]'s van is broken. [PERSON_2] called.", r.text)
+        assertEquals("Desmond will come", Rehydrator.apply("[PERSON_1] will come", r.map).replace("Uncle Desmond", "Desmond"))
+        assertTrue(CloudPayload.seal("Lend Desmond the ladder", sc, ConsentLevel.STRUCTURE) is CloudPayload.Outcome.Sealed)
+    }
+
+    @Test fun aLeakedNamePartFailsA1() {
+        val parts = Redactor.nameParts(listOf("Uncle Desmond"))
+        assertEquals(listOf("Desmond"), parts)
+        assertTrue(LeakAssertions.check("[PERSON_1] said Desmond is away", listOf("Uncle Desmond"), nameParts = parts).failures.any { it.startsWith("A1") })
+        assertTrue(leakedChars("ask Desmond", listOf("Uncle Desmond")) > 0)
+    }
+
+    @Test fun namePartsSkipTitlesRelationsAndGenericWords() {
+        val parts = Redactor.nameParts(listOf("Aunt Rosalind", "Dr. Mbeki", "Kemp Town", "TESCO EXPRESS & PARTNERS", "The Green Café", "Mbeki"))
+        assertEquals(listOf("Rosalind", "Kemp", "TESCO", "EXPRESS"), parts)
+    }
+
+    @Test fun lowercaseWordsThatMatchANamePartAreLeftAlone() {
+        val sc = listOf(ScopeEntity(9, "person", "Will Okoro", listOf("Will Okoro")))
+        val r = Redactor.redact("I will ask Will tomorrow; Okoro agreed.", sc)
+        assertEquals("I will ask [PERSON_1] tomorrow; [PERSON_1] agreed.", r.text)
+    }
+
+    @Test fun thingsAreNotSplitIntoParts() {
+        val sc = listOf(ScopeEntity(10, "thing", "Standing Desk", listOf("Standing Desk")))
+        assertEquals("Standing at the [THING_1].", Redactor.redact("Standing at the Standing Desk.", sc).text)
+    }
+
+    @Test fun aSentenceStoredAsARelationshipIsNotUsedAsALabel() {
+        fun row(rel: String) = app.kept.data.AliasRow(1, "Tom", "tom", "Tom", "person", "{\"relationship\":\"$rel\"}")
+        assertEquals("manager", Redactor.scopeFrom(listOf(row("manager"))).single().relationship)
+        assertEquals(null, Redactor.scopeFrom(listOf(row("Person who requested an answer"))).single().relationship)
+    }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
@@ -65,6 +67,7 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
     val audit by graph.db.audit().observe().collectAsState(initial = emptyList())
     var draft by remember { mutableStateOf("") }
     var showDone by remember { mutableStateOf(false) }
+    var showActivity by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ActionItem?>(null) }
     val now = LocalDateTime.now()
     val today = LocalDate.now()
@@ -87,7 +90,7 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
         scope.launch { graph.db.actions().insert(ActionItem(text = text, createdAt = System.currentTimeMillis())) }
     }
 
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.todos).statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
         item {
             PageHeader("To-dos", when {
                 open.isEmpty() -> "Nothing to do. Nice."
@@ -119,29 +122,26 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
             }
             if (showDone) section(null, done.take(30), { toggle(it) }, { editing = it })
         }
-        val acted = audit.filter { it.state == "done" || it.state == "completed" || it.state == "undone" }.take(20)
+        // What Kept did (alarms, apps opened, reminders added) is a log, not a to-do: one row, opened on demand.
+        val acted = audit.filter { it.state == "done" || it.state == "completed" || it.state == "undone" }.take(30)
         if (acted.isNotEmpty()) {
-            item { GroupTitle("What Kept did for you") }
             item {
+                Spacer(Modifier.height(20.dp))
                 ListGroup {
-                    acted.forEachIndexed { i, l -> AuditRow(l, last = i == acted.lastIndex) { scope.launch { graph.agent.undo(l.id) } } }
+                    ListRow(Icons.Outlined.History, t.violet, "What Kept did for you",
+                        if (showActivity) "Undo where Android allows it" else "${acted.size} actions · latest: ${acted.first().preview.substringBefore(" · ")}",
+                        onClick = { showActivity = !showActivity }, last = !showActivity)
+                    if (showActivity) acted.forEachIndexed { i, l -> AuditRow(l, last = i == acted.lastIndex) { scope.launch { graph.agent.undo(l.id) } } }
                 }
             }
         }
     }
     editing?.let { a ->
-        var text by remember(a.id) { mutableStateOf(a.text) }
-        androidx.compose.material3.AlertDialog(onDismissRequest = { editing = null }, title = { Text("Edit to-do") },
-            text = { androidx.compose.material3.OutlinedTextField(text, { text = it }, singleLine = false, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { androidx.compose.material3.TextButton(enabled = text.isNotBlank(), onClick = {
-                scope.launch { graph.db.actions().update(a.copy(text = text.trim())); if (a.status != "done" && a.dueAt != null) graph.reminders.schedule(a.copy(text = text.trim())) }
-                editing = null
-            }) { Text("Save") } },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    scope.launch { graph.reminders.cancel(a.id); graph.db.actions().delete(a.id) }; editing = null
-                }) { Text("Delete", color = t.danger) }
-            })
+        EditSheet("Edit to-do", a.text, "Save", minLines = 2, onDismiss = { editing = null },
+            danger = "Delete" to { scope.launch { graph.reminders.cancel(a.id); graph.db.actions().delete(a.id) }; editing = null }) { text ->
+            scope.launch { graph.db.actions().update(a.copy(text = text)); if (a.status != "done" && a.dueAt != null) graph.reminders.schedule(a.copy(text = text)) }
+            editing = null
+        }
     }
 }
 

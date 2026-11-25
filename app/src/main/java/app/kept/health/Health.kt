@@ -64,7 +64,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
                 db.ledger().finalize(ledgerId, "sent", ledgerText(bmp, hint), r.value.dish.length, ai.lastCloudModel)
                 return outcome(r.value, "cloud", ai.lastCloudModel, file, r.latencyMs, mealNow, null)
             } catch (e: AiException) {
-                db.ledger().finalize(ledgerId, "failed", "", 0, ai.cloudModel)
+                db.ledger().fail(ledgerId, ai.cloudModel)
                 fallback = "Gemini in the cloud wasn't reachable (${e.failure.name.lowercase().replace('_', ' ')}), so Gemini Nano on this phone estimated it"
             }
         } else fallback = "No Firebase project, so Gemini Nano on this phone estimated it"
@@ -89,7 +89,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
                         db.ledger().finalize(ledgerId, "sent", p.text, r.value.dish.length, ai.lastCloudModel)
                         return outcome(r.value, "cloud", ai.lastCloudModel, null, r.latencyMs, mealNow, null)
                     } catch (e: AiException) {
-                        db.ledger().finalize(ledgerId, "failed", "", 0, ai.cloudModel)
+                        db.ledger().fail(ledgerId, ai.cloudModel)
                         fallback = "Gemini in the cloud wasn't reachable, so Gemini Nano on this phone estimated it"
                     }
                 }

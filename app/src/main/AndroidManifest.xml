@@ -26,6 +26,8 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" android:host="www.google.com" /></intent>
         <intent><action android:name="android.intent.action.INSERT" /><data android:mimeType="vnd.android.cursor.dir/event" /></intent>
         <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
+        <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
         <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
         <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -48,7 +50,60 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Kept can be the phone's digital assistant app (the user picks it in Settings): the assist gesture opens Kept, listening. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Kept Home: Kept as the phone's home screen (launcher/HomeActivity.kt). The activity can be previewed from You;
+             Android only offers it as a home app through the alias below, which is off until the user turns it on. -->
+        <activity
+            android:name=".launcher.HomeActivity"
+            android:exported="true"
+            android:label="Kept Home"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:clearTaskOnLaunch="true"
+            android:excludeFromRecents="true"
+            android:resumeWhilePausing="true"
+            android:taskAffinity=""
+            android:theme="@style/Kept.Home"
+            android:windowSoftInputMode="adjustResize" />
+        <activity-alias
+            android:name=".launcher.KeptHomeChoice"
+            android:enabled="false"
+            android:exported="true"
+            android:label="Kept Home"
+            android:icon="@mipmap/ic_launcher"
+            android:targetActivity=".launcher.HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Kept from anywhere: a home-screen widget and a Quick Settings tile (capture/Everywhere.kt). -->
+        <receiver
+            android:name=".capture.TellWidget"
+            android:exported="false"
+            android:label="@string/sc_tell">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/tell_widget" />
+        </receiver>
+        <service
+            android:name=".capture.AskTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_k_mic"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Camera writes photos straight into private storage (R13.1). -->
         <provider
             android:name="androidx.core.content.FileProvider"

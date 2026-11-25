@@ -443,6 +443,9 @@ interface LedgerDao {
     @Insert suspend fun insert(item: LedgerItem): Long
     @Query("UPDATE LedgerItem SET status = :status, payload_text = :payload, response_bytes = :responseBytes, model = :model WHERE id = :id")
     suspend fun finalize(id: Long, status: String, payload: String, responseBytes: Int, model: String)
+    /** No answer came back: keep the request exactly as it was written before sending, so the log can show it. */
+    @Query("UPDATE LedgerItem SET status = 'failed', response_bytes = 0, model = :model WHERE id = :id")
+    suspend fun fail(id: Long, model: String)
     @Query("SELECT * FROM LedgerItem ORDER BY at DESC") fun observe(): Flow<List<LedgerItem>>
     @Query("SELECT COUNT(*) FROM LedgerItem WHERE status = 'sent'") fun observeSentCount(): Flow<Int>
     @Query("SELECT COUNT(*) FROM Job WHERE kind = 'extract' AND state = 'done'") fun observeOnDeviceExtractions(): Flow<Int>
@@ -586,10 +589,10 @@ interface DocDao {
     fun observeDocuments(): Flow<List<DocRow>>
 
     /** What each photo or document is, for titles in note lists. */
-    @Query("SELECT note_id, type, title FROM NoteDoc") fun observeTitles(): Flow<List<DocTitle>>
+    @Query("SELECT note_id, type, title, merchant FROM NoteDoc") fun observeTitles(): Flow<List<DocTitle>>
 }
 
-data class DocTitle(@ColumnInfo(name = "note_id") val noteId: Long, val type: String, val title: String)
+data class DocTitle(@ColumnInfo(name = "note_id") val noteId: Long, val type: String, val title: String, val merchant: String? = null)
 
 @Dao
 interface HealthDao {

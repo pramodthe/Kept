@@ -4,6 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,10 +31,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Description
@@ -82,6 +92,8 @@ data class HomeSummary(
     val agenda: List<AgendaItem> = emptyList(),
     /** The next thing after that, shown when nothing is due today. */
     val nextUp: AgendaItem? = null,
+    /** Coming up: overdue and dated to-dos, this week's appointments from documents, then undated to-dos. */
+    val upcoming: List<AgendaItem> = emptyList(),
 )
 
 /** The daily move goal for the third ring: active kcal (no profile field yet, so a common everyday target). */
@@ -92,13 +104,13 @@ const val MOVE_GOAL_KCAL = 300
  * with three rings (eat, steps, move); to-dos can be ticked off in place; the rest summarise and link.
  */
 @Composable
-fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onAssistant: () -> Unit, onPage: (String) -> Unit,
+fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (String) -> Unit, onListen: () -> Unit, photos: PhotoTaker, onPage: (String) -> Unit,
                onOpenNote: (Long) -> Unit, onToggleTodo: (Long) -> Unit, showReflect: Boolean = false, brief: @Composable () -> Unit) {
     val t = LocalTokens.current
     val now = LocalTime.now()
     val greet = when { now.hour < 12 -> "Good morning"; now.hour < 18 -> "Good afternoon"; else -> "Good evening" }
     val gap = 12.dp
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.home).statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column {
@@ -107,76 +119,74 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onAssista
                 }
             }
         }
-        item { Spacer(Modifier.height(16.dp)); TodayTile(summary, onToggleTodo, onOpenNote) { onPage("actions") } }
-        item { Spacer(Modifier.height(gap)); AskTile(factCount, outstanding, onAssistant) }
+        // The front door: one box for anything to keep, ask or do. Kept works out where it goes.
+        item {
+            Spacer(Modifier.height(16.dp))
+            TellBox(hint = if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"} on this phone…"
+                else "Something to remember, ask or do. ${if (factCount > 0) "$factCount memories, " else ""}all on this phone.",
+                onSend = onTell, onListen = onListen, photos = photos)
+        }
+        // Kept brings things to you: what's due, what a document says is coming, a meal not logged yet. One tap each.
+        item { brief() }
+        // One list of what's ahead (to-dos and appointments), ticks work here; then health; then the places to go.
+        item { Spacer(Modifier.height(gap)); ComingUp(summary, onToggleTodo, onOpenNote) { onPage("actions") } }
         item { Spacer(Modifier.height(gap)); HealthTile(summary.health, summary.healthHint) { onPage("health") } }
-        val notesTile: @Composable (Modifier) -> Unit = { m ->
-            Tile(m, { onPage("notes") }) {
-                TileHead(Icons.AutoMirrored.Outlined.Notes, t.link, "Notes")
-                Big("${summary.notes}")
-                summary.recent.firstOrNull()?.let { (n, d) -> Small("Latest: ${listTitle(n, d).first}", 2) }
+        if (summary.toCheck > 0) item {
+            Spacer(Modifier.height(gap))
+            Row(Modifier.fillMaxWidth().softCard(t).background(t.violet.copy(alpha = 0.08f)).clickable(onClickLabel = "Check what Kept learned") { onPage("review") }
+                .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                TileHead(Icons.Outlined.HelpOutline, t.violet, "${summary.toCheck} ${if (summary.toCheck == 1) "thing" else "things"} to check")
+                Spacer(Modifier.weight(1f))
+                Text("Kept wasn't sure it read ${if (summary.toCheck == 1) "it" else "them"} right", style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
         }
-        val docsTile: @Composable (Modifier) -> Unit = { m ->
-            Tile(m, { onPage("documents") }) {
-                TileHead(Icons.Outlined.Description, t.mint, "Documents")
-                Big("${summary.documents}")
-                summary.nextAppointment?.let {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.padding(top = 1.dp).size(13.dp)); Spacer(Modifier.width(4.dp))
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = t.link, maxLines = 2)
-                    }
-                } ?: Small("Receipts, letters, tickets", 1)
-            }
-        }
-        val peopleTile: @Composable (Modifier) -> Unit = { m ->
-            Tile(m, { onPage("memory") }) {
-                TileHead(Icons.Outlined.Hub, t.violet, "People")
-                Faces(summary.people, summary.peopleCount)
-                Small(if (summary.peopleCount > 0) "${summary.peopleCount} people · who's who and how they connect" else "Who's who, and how they connect", 2)
-            }
-        }
-        val checkTile: @Composable (Modifier) -> Unit = { m ->
-            if (summary.toCheck > 0) Tile(m, { onPage("review") }, tint = t.violet.copy(alpha = 0.08f)) {
-                TileHead(Icons.Outlined.HelpOutline, t.violet, "To check")
-                Big("${summary.toCheck}")
-                Small("Facts Kept wasn't sure it read right", 2)
-            } else Tile(m, { onPage("review") }) {
-                TileHead(Icons.Outlined.HelpOutline, t.ok, "All checked")
-                Small("Everything Kept learned is confirmed", 3)
-            }
-        }
-        if (summary.todos.isNotEmpty()) {
-            // A list to show: a tall To-dos tile beside Notes and Documents, then People and To check.
-            item {
-                Spacer(Modifier.height(gap))
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    TodoTile(summary, Modifier.weight(1.15f).fillMaxHeight(), onToggleTodo) { onPage("actions") }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) { notesTile(Modifier.fillMaxWidth()); docsTile(Modifier.fillMaxWidth()) }
+        item {
+            Spacer(Modifier.height(gap))
+            BentoRow(gap, { m ->
+                Tile(m, { onPage("notes") }, Fur.notes) {
+                    TileHead(Icons.AutoMirrored.Outlined.Notes, t.link, "Notes")
+                    Big("${summary.notes}")
+                    summary.recent.firstOrNull()?.let { (n, d) -> Small("Latest: ${listTitle(n, d).first}", 2) }
                 }
-            }
-            item { Spacer(Modifier.height(gap)); BentoRow(gap, { peopleTile(it) }, { checkTile(it) }) }
-        } else {
-            // Nothing to do: an even 2×2 grid (To-dos, Notes / Documents, People), then To check across.
-            item { Spacer(Modifier.height(gap)); BentoRow(gap, { TodoTile(summary, it, onToggleTodo) { onPage("actions") } }, { notesTile(it) }) }
-            item { Spacer(Modifier.height(gap)); BentoRow(gap, { docsTile(it) }, { peopleTile(it) }) }
-            item { Spacer(Modifier.height(gap)); checkTile(Modifier.fillMaxWidth()) }
+            }, { m ->
+                Tile(m, { onPage("documents") }, Fur.documents) {
+                    TileHead(Icons.Outlined.Description, t.mint, "Documents")
+                    Big("${summary.documents}")
+                    Small("Receipts, bills, letters and tickets", 2)
+                }
+            })
         }
-        if (showReflect) item { Spacer(Modifier.height(gap)); ReflectTile { onPage("reflect") } }
+        item {
+            Spacer(Modifier.height(gap))
+            BentoRow(gap, { m ->
+                Tile(m, { onPage("memory") }, Fur.memory) {
+                    TileHead(Icons.Outlined.Hub, t.violet, "Memory")
+                    Faces(summary.people, summary.peopleCount)
+                    Small(if (summary.peopleCount > 0) "${summary.peopleCount} people, and how they connect" else "Who's who, and how they connect", 2)
+                }
+            }, { m ->
+                if (showReflect) Tile(m, { onPage("reflect") }, Fur.reflect) {
+                    TileHead(Icons.Outlined.Insights, t.violet, "Reflect")
+                    Small("See your weeks from above, with Gemini", 3)
+                } else Tile(m, { onPage("review") }) {
+                    TileHead(Icons.Outlined.HelpOutline, t.ok, "All checked")
+                    Small("Everything Kept learned is confirmed", 3)
+                }
+            })
+        }
         if (summary.recent.isNotEmpty()) item {
             Spacer(Modifier.height(gap))
-            Column(Modifier.fillMaxWidth().softCard(t).padding(top = 14.dp, bottom = 4.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recent notes", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recent notes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Text("All notes", style = MaterialTheme.typography.labelLarge, color = t.link, modifier = Modifier.clickable { onPage("notes") })
                 }
                 summary.recent.forEachIndexed { i, (n, d) ->
                     NoteListRow(n, d) { onOpenNote(n.id) }
-                    if (i < summary.recent.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 74.dp).height(1.dp).background(t.line))
+                    if (i < summary.recent.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 74.dp).height(1.dp).background(t.fill2))
                 }
             }
         }
-        item { brief() }
     }
 }
 
@@ -191,9 +201,11 @@ private fun BentoRow(gap: Dp, left: @Composable (Modifier) -> Unit, right: @Comp
 }
 
 @Composable
-private fun Tile(modifier: Modifier, onClick: () -> Unit, tint: Color? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun Tile(modifier: Modifier, onClick: () -> Unit, wash: List<Color>? = null, content: @Composable ColumnScope.() -> Unit) {
     val t = LocalTokens.current
-    Column(modifier.softCard(t).then(if (tint != null) Modifier.background(tint) else Modifier).clickable(onClick = onClick).padding(16.dp),
+    // Places to go are flat (no shadow), washed in the colours of the page they open.
+    Column(modifier.pressBounce().clip(RoundedCornerShape(22.dp)).background(t.card).then(if (wash != null) Modifier.cardWash(wash) else Modifier)
+        .border(1.dp, t.line, RoundedCornerShape(22.dp)).clickable(onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 }
 
@@ -208,74 +220,71 @@ private fun TileHead(icon: ImageVector, tint: Color, title: String) {
     }
 }
 
-@Composable private fun Big(s: String) = Text(s, style = MaterialTheme.typography.headlineMedium)
+@Composable private fun Big(s: String) = Text(s, style = MaterialTheme.typography.headlineSmall)
 @Composable private fun Small(s: String, lines: Int) =
     Text(s, style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.muted, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
+
+/** A to-do's circle: tapped, it fills green with a tick and springs, then the to-do goes (the change you just made, shown). */
 @Composable
-private fun AskTile(factCount: Int, outstanding: Int, onClick: () -> Unit) {
+private fun TickCircle(late: Boolean, onDone: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().softCard(t)
-        .border(BorderStroke(1.5.dp, Brush.linearGradient(listOf(Color(0x663D6BFF), Color(0x558B5CF6), Color(0x2210B981)))), CardRadius)
-        .clickable(onClickLabel = "Ask Kept", onClick = onClick).padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Mascot(64.dp)
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Ask Kept", style = MaterialTheme.typography.titleMedium)
-            Text("Your life, your documents, your phone. Type or talk.", style = MaterialTheme.typography.bodySmall, color = t.muted)
-            Text(if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"}…" else "$factCount memories, private on this phone",
-                style = MaterialTheme.typography.labelSmall, color = t.link, modifier = Modifier.padding(top = 2.dp))
+    var ticked by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (ticked) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "tick")
+    LaunchedEffect(ticked) { if (ticked) { kotlinx.coroutines.delay(450); onDone() } }
+    Box(Modifier.size(24.dp).clip(CircleShape).border(2.dp, if (ticked) t.mint else if (late) t.danger else t.fill2, CircleShape)
+        .clickable(enabled = !ticked, onClickLabel = "Mark done") { ticked = true }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(t.mint), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
         }
     }
 }
 
-/** Today: what's due (ticks work here) and appointments from documents; when empty, what's next. */
+/** When Kept has nothing to suggest: one quiet line, so the section doesn't just vanish. */
 @Composable
-private fun TodayTile(s: HomeSummary, onToggle: (Long) -> Unit, onOpenNote: (Long) -> Unit, onOpen: () -> Unit) {
+fun CaughtUp() {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().softCard(t).clickable(onClickLabel = "Open to-dos", onClick = onOpen).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(t.ok.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Check, null, tint = t.ok, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("All caught up. Kept will suggest things here when something's due.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
+    }
+}
+
+/**
+ * Coming up: to-dos (overdue first, then by date, then undated) and appointments found in documents this week, in one
+ * list. Ticks work here; an appointment opens its document. Four at most; the rest is on the To-dos page.
+ */
+@Composable
+private fun ComingUp(s: HomeSummary, onToggle: (Long) -> Unit, onOpenNote: (Long) -> Unit, onOpen: () -> Unit) {
+    val t = LocalTokens.current
+    val rows = s.upcoming.take(4)
+    Column(Modifier.fillMaxWidth().pressBounce().softCard(t).clickable(onClickLabel = "Open to-dos", onClick = onOpen).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TileHead(Icons.Outlined.CalendarMonth, t.amber, "Today")
+            TileHead(Icons.Outlined.TaskAlt, t.amber, "Coming up")
             Spacer(Modifier.weight(1f))
-            if (s.agenda.isNotEmpty()) Text("${s.agenda.size} ${if (s.agenda.size == 1) "thing" else "things"}", style = MaterialTheme.typography.labelMedium, color = t.muted)
+            Text(if (s.openTodos == 0) "To-dos" else "${s.openTodos} ${if (s.openTodos == 1) "to-do" else "to-dos"}", style = MaterialTheme.typography.labelMedium, color = t.link)
         }
-        if (s.agenda.isEmpty()) {
-            Text("Nothing due today.", style = MaterialTheme.typography.bodyLarge)
-            s.nextUp?.let { n -> Text("Next: ${n.title} · ${n.time}", style = MaterialTheme.typography.bodySmall, color = t.muted,
-                modifier = if (n.noteId != null) Modifier.clickable { onOpenNote(n.noteId) } else Modifier) }
-        }
-        s.agenda.take(4).forEach { a ->
+        if (rows.isEmpty()) Text("Nothing coming up. Tell Kept what you need to do, and when.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
+        rows.forEach { a ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = if (a.noteId != null) Modifier.clickable { onOpenNote(a.noteId) } else Modifier) {
-                if (a.todoId != null) Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (a.late) t.danger else t.fill2, CircleShape)
-                    .clickable(onClickLabel = "Mark done") { onToggle(a.todoId) })
-                else Box(Modifier.size(22.dp).clip(CircleShape).background(t.link.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(13.dp))
+                if (a.todoId != null) TickCircle(a.late) { onToggle(a.todoId) }
+                else Box(Modifier.size(24.dp).clip(CircleShape).background(t.link.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(14.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(a.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Text(a.time, style = MaterialTheme.typography.labelMedium, color = if (a.late) t.danger else t.muted)
+                if (a.time.isNotEmpty()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(a.time, style = MaterialTheme.typography.labelMedium, color = if (a.late) t.danger else t.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        maxLines = 1, modifier = Modifier.widthIn(max = 124.dp))
+                }
             }
         }
-        if (s.agenda.size > 4) Text("+${s.agenda.size - 4} more", style = MaterialTheme.typography.labelSmall, color = t.muted)
-    }
-}
-
-/** Reflect across weeks: patterns in what the user wrote, by cloud Gemini over a redacted, quote-free outline. */
-@Composable
-private fun ReflectTile(onClick: () -> Unit) {
-    val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().softCard(t)
-        .background(Brush.linearGradient(listOf(Color(0x143D6BFF), Color(0x1A8B5CF6), Color(0x0F10B981))))
-        .clickable(onClickLabel = "Reflect across weeks", onClick = onClick).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TileHead(Icons.Outlined.Insights, t.violet, "Reflect across weeks")
-            Text("What patterns run through the last month? What drained you, who you saw, what changed.",
-                style = MaterialTheme.typography.bodyMedium)
-            Text("Names stay hidden; you see what's sent first", style = MaterialTheme.typography.labelSmall, color = t.muted)
-        }
+        if (s.upcoming.size > 4) Text("+${s.upcoming.size - 4} more", style = MaterialTheme.typography.labelSmall, color = t.muted)
     }
 }
 
@@ -287,7 +296,7 @@ private fun HealthTile(d: HealthMath.Day?, hint: String?, onClick: () -> Unit) {
     val eat = Ring(t.mint, day.target?.let { day.eaten.toFloat() / it } ?: 0f)
     val steps = Ring(t.link, day.steps.toFloat() / day.stepGoal)
     val move = Ring(t.amber, day.active.toFloat() / MOVE_GOAL_KCAL)
-    Row(Modifier.fillMaxWidth().softCard(t).clickable(onClickLabel = "Open Health", onClick = onClick).padding(18.dp),
+    Row(Modifier.fillMaxWidth().pressBounce().softCard(t).cardWash(Fur.health, 0.10f).clickable(onClickLabel = "Open Health", onClick = onClick).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Rings(listOf(eat, steps, move), 124.dp)
         Spacer(Modifier.width(18.dp))
@@ -305,14 +314,17 @@ private data class Ring(val color: Color, val frac: Float)
 
 @Composable
 private fun Rings(rings: List<Ring>, size: Dp) {
+    // The one moment of motion on opening: the rings sweep round to today's values.
+    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
     Canvas(Modifier.size(size)) {
         val stroke = this.size.minDimension * 0.105f
         rings.forEachIndexed { i, r ->
             val inset = stroke / 2 + i * (stroke + stroke * 0.22f)
             val arc = Size(this.size.width - inset * 2, this.size.height - inset * 2)
             drawArc(r.color.copy(alpha = 0.16f), -90f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
-            val sweep = 360f * r.frac.coerceIn(0f, 1f)
-            if (sweep > 0f) drawArc(r.color, -90f, sweep.coerceAtLeast(4f), false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+            val sweep = 360f * r.frac.coerceIn(0f, 1f) * grow.value
+            if (sweep > 0f) drawArc(r.color, -90f, sweep.coerceAtLeast(4f * grow.value), false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
         }
     }
 }
@@ -326,30 +338,6 @@ private fun Legend(color: Color, label: String, value: String) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = t.muted)
             Text(value, style = MaterialTheme.typography.titleSmall)
         }
-    }
-}
-
-/** Up to three open to-dos with ticks that work right here; the rest is one tap away. */
-@Composable
-private fun TodoTile(s: HomeSummary, modifier: Modifier, onToggle: (Long) -> Unit, onOpen: () -> Unit) {
-    val t = LocalTokens.current
-    Tile(modifier, onOpen) {
-        TileHead(Icons.Outlined.TaskAlt, t.amber, "To-dos")
-        Text(when { s.openTodos == 0 -> "All done"; s.dueToday > 0 -> "${s.dueToday} due today"; else -> "${s.openTodos} open" },
-            style = MaterialTheme.typography.labelMedium, color = if (s.dueToday > 0) t.amber else t.muted)
-        if (s.todos.isEmpty()) Small("Add one, or ask Kept to remind you", 2)
-        s.todos.forEach { td ->
-            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.padding(top = 1.dp).size(20.dp).clip(CircleShape).border(2.dp, t.fill2, CircleShape)
-                    .clickable(onClickLabel = "Mark done") { onToggle(td.id) })
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(td.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    td.due?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = if (td.late) t.danger else t.faint) }
-                }
-            }
-        }
-        if (s.openTodos > s.todos.size) Small("+${s.openTodos - s.todos.size} more", 1)
     }
 }
 

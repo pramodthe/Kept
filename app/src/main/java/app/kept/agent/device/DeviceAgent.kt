@@ -88,7 +88,7 @@ class DeviceAgent(
             val tool = DeviceTool.of(name) ?: return Understanding.NotUnderstood("Gemini in the cloud proposed an unknown action")
             DeviceValidator.validate(DeviceCall(tool, args.mapValues { Rehydrator.apply(it.value, payload.map) }, Engine.CLOUD), now)
         } catch (e: AiException) {
-            db.ledger().finalize(ledgerId, "failed", "", 0, ai.cloudModel)
+            db.ledger().fail(ledgerId, ai.cloudModel)
             Understanding.NotUnderstood("Gemini in the cloud is ${e.failure.name.lowercase().replace('_', ' ')}")
         }
     }

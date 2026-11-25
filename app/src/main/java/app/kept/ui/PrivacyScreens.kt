@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,6 +17,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudOff
@@ -79,76 +88,94 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
     val sent = items.count { it.status == "sent" }
     val blocked = items.count { it.status == "blocked" }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Privacy ledger") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Unredacted text sent", style = MaterialTheme.typography.labelLarge)
-                        Text("$leaked characters", style = MaterialTheme.typography.headlineMedium)
-                        Text("Recomputed from every payload that left this phone: names of people, places, organisations and health items Kept knows today, plus phone numbers, emails, addresses and card or ID numbers.",
-                            style = MaterialTheme.typography.bodySmall)
+    val t = LocalTokens.current
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.privacy).statusBarsPadding().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { PageHeader("What left this phone", "Every request that could have reached the cloud", onBack = onBack) }
+        // The one number that matters, raised: names or contact details that left the phone without being hidden.
+        item {
+            val clean = leaked == 0
+            Column(Modifier.fillMaxWidth().softCard(t).background(if (clean) t.ok.copy(alpha = 0.08f) else t.amber.copy(alpha = 0.10f)).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Names and contact details sent without hiding", style = MaterialTheme.typography.labelLarge, color = t.muted)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$leaked", style = MaterialTheme.typography.displaySmall, color = if (clean) t.ok else t.text)
+                    Text(if (leaked == 1) "  character" else "  characters", style = MaterialTheme.typography.titleMedium, color = t.muted, modifier = Modifier.padding(bottom = 5.dp))
+                }
+                Text("Checked again over everything ever sent, against every name Kept knows today (people, places, organisations, health items) and against phone numbers, emails, addresses and card or ID numbers.",
+                    style = MaterialTheme.typography.bodySmall, color = t.muted)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Stat("answered on this phone", "$onDevice", Icons.Outlined.Lock, t.ok, Modifier.weight(1f))
+                Stat("sent, names hidden", "$sent", Icons.Outlined.Cloud, t.link, Modifier.weight(1f))
+                Stat("stopped by Kept", "$blocked", Icons.Outlined.Shield, t.amber, Modifier.weight(1f))
+            }
+        }
+        item { GroupTitle("Every request") }
+        if (items.isEmpty()) item { Text("Nothing yet. Everything so far was answered on this phone.", style = MaterialTheme.typography.bodyMedium, color = t.muted) }
+        else item {
+            Column(Modifier.fillMaxWidth().flatCard(t).padding(vertical = 4.dp)) {
+                items.take(200).forEachIndexed { i, li ->
+                    val (icon, tint) = when (li.status) {
+                        "sent" -> Icons.Outlined.Cloud to t.link; "blocked" -> Icons.Outlined.Shield to t.amber
+                        "failed" -> Icons.Outlined.CloudOff to t.muted; "on_device" -> Icons.Outlined.Lock to t.ok; else -> Icons.Outlined.Cloud to t.muted
                     }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Stat("On-device AI calls", "$onDevice", Icons.Outlined.Lock, Modifier.weight(1f))
-                    Stat("Sent (redacted)", "$sent", Icons.Outlined.Cloud, Modifier.weight(1f))
-                    Stat("Blocked", "$blocked", Icons.Outlined.Shield, Modifier.weight(1f))
-                }
-            }
-            item { Text("Every request that could reach the cloud", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            if (items.isEmpty()) item { Text("Nothing yet. Answers so far were computed on this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(items, key = { it.id }) { li ->
-                Card(onClick = { open = li }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.padding(14.dp).fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { open = li }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconDisc(icon, tint, 38.dp); Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(featureLabel(li.feature), style = MaterialTheme.typography.titleSmall)
-                            Spacer(Modifier.weight(1f))
-                            Text(statusLabel(li.status), style = MaterialTheme.typography.labelMedium,
-                                color = if (li.status == "blocked" || li.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(li.at)) + " · ${li.payloadBytes} characters",
+                                style = MaterialTheme.typography.bodySmall, color = t.muted)
                         }
-                        Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(li.at)) +
-                            " · ${li.payloadBytes} chars" + (if (li.status == "sent") " · ${li.model}" else ""),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(statusLabel(li.status), style = MaterialTheme.typography.labelMedium, color = if (li.status == "blocked") t.amber else t.muted)
                     }
+                    if (i < minOf(items.size, 200) - 1) Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(1.dp).background(t.line))
                 }
             }
         }
     }
     open?.let { li ->
-        ModalBottomSheet(onDismissRequest = { open = null }) {
+        ModalBottomSheet(onDismissRequest = { open = null }, containerColor = LocalTokens.current.canvas) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${featureLabel(li.feature)} · ${statusLabel(li.status)}", style = MaterialTheme.typography.titleLarge)
+                Text(featureLabel(li.feature), style = MaterialTheme.typography.headlineSmall)
+                Text(statusLabel(li.status).replaceFirstChar { it.uppercase() } + " · " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(li.at)) +
+                    (if (li.status == "sent") " · ${li.model}" else ""), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.muted)
                 Text("Checks: " + if (li.assertionReportJson == "[]") "all passed (no names, no contact details, size OK)" else li.assertionReportJson,
                     style = MaterialTheme.typography.bodySmall)
-                Text(if (li.status == "sent") "Exactly what was sent:" else if (li.status == "on_device") "Answered on this phone — the payload was discarded." else "Not sent.",
-                    style = MaterialTheme.typography.labelLarge)
-                if (li.payloadText.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
-                    Text(li.payloadText, style = MonoSmall, modifier = Modifier.padding(12.dp))
-                }
+                Text(when (li.status) {
+                    "sent" -> "Exactly what was sent:"
+                    "on_device" -> "Answered on this phone. Nothing was sent."
+                    "blocked" -> "Kept stopped this before it left the phone. Nothing was sent."
+                    "failed" -> if (li.payloadText.isNotEmpty()) "Kept tried to send this, but no answer came back (the cloud may have refused it). What was sent:"
+                        else "Kept tried to send this, but no answer came back."
+                    else -> "Waiting for an answer. What was sent:"
+                }, style = MaterialTheme.typography.labelLarge)
+                if (li.payloadText.isNotEmpty()) Text(li.payloadText, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LocalTokens.current.card).padding(14.dp))
             }
         }
     }
 }
 
 @Composable
-private fun Stat(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium, modifier = modifier) {
-        Column(Modifier.padding(12.dp)) {
-            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.headlineSmall)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+private fun Stat(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    val t = LocalTokens.current
+    Column(modifier.flatCard(t).padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Icon(icon, null, Modifier.size(18.dp), tint = tint)
+        Text(value, style = MaterialTheme.typography.headlineSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = t.muted, maxLines = 2)
     }
 }
 
-private fun featureLabel(f: String) = when (f) { "ask" -> "Ask"; "reflect" -> "Reflect"; "deep_look" -> "Deep look"; else -> f }
+private fun featureLabel(f: String) = when (f) {
+    "ask" -> "Question about your notes"; "reflect" -> "Reflect"; "web_search" -> "Web search"; "general" -> "General question"
+    "deep_look" -> "Deep look"; "genui" -> "Answer screen design"; "food_photo" -> "Meal photo"; "food_text" -> "Meal estimate"; "device" -> "Phone command"
+    else -> f.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
 private fun statusLabel(s: String) = when (s) {
-    "on_device" -> "stayed on phone"; "sent" -> "sent · redacted"; "blocked" -> "blocked"; "failed" -> "failed"; "pending" -> "pending"; else -> s
+    "on_device" -> "stayed on phone"; "sent" -> "sent · redacted"; "blocked" -> "blocked"; "failed" -> "no answer"; "pending" -> "sending"; else -> s
 }
 
 // ====================================================================== Consent preview (shared)
@@ -159,90 +186,18 @@ fun ConsentSheetContent(preview: ConsentPreview, onSend: () -> Unit, onCancel: (
         Text(if (preview.blocked) "Blocked before sending" else "This is exactly what will be sent", style = MaterialTheme.typography.titleLarge)
         Text(preview.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         extra()
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(max = 340.dp)) {
-            Text(preview.payloadText, style = MonoSmall, modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()))
+        Box(Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(18.dp)).background(LocalTokens.current.fill)) {
+            Text(preview.payloadText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(14.dp).verticalScroll(rememberScrollState()))
         }
         if (preview.blocked) {
             val o = preview.outcome as app.kept.privacy.CloudPayload.Outcome.Blocked
             Text("Kept refused to send this: ${o.report.failures.joinToString("; ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-            Button(enabled = !preview.blocked, onClick = onSend) { Icon(Icons.Outlined.Cloud, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Send redacted") }
-        }
-    }
-}
-
-// ====================================================================== Reflect (R8)
-
-private val STARTERS = listOf("What's been draining me lately?", "What has been going well?", "Who have I been spending time with?", "What keeps coming up that I haven't dealt with?")
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ReflectScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
-    val scope = rememberCoroutineScope()
-    var question by remember { mutableStateOf(STARTERS.first()) }
-    var weeks by remember { mutableStateOf(12) }
-    var exclude by remember { mutableStateOf(setOf(CloudFeatures.Category.HEALTH)) }
-    var preview by remember { mutableStateOf<ConsentPreview?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<CloudResult?>(null) }
-
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Reflect") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Text("Reflect looks for patterns across weeks using a larger cloud model. It sees only a redacted outline — tokens instead of names, no quotes, no note text — and only after you approve it.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item { OutlinedTextField(question, { question = it }, label = { Text("Your question") }, modifier = Modifier.fillMaxWidth()) }
-            item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { STARTERS.forEach { s -> SuggestionChip(onClick = { question = s }, label = { Text(s) }) } } }
-            item {
-                Text("Window", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(4 to "4 weeks", 12 to "3 months", 52 to "1 year").forEach { (w, l) -> FilterChip(selected = weeks == w, onClick = { weeks = w }, label = { Text(l) }) }
-                }
-                Text("Leave out", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CloudFeatures.Category.entries.forEach { c ->
-                        FilterChip(selected = c in exclude, onClick = { exclude = if (c in exclude) exclude - c else exclude + c },
-                            label = { Text(c.name.lowercase().replaceFirstChar { it.uppercase() }) })
-                    }
-                }
-            }
-            item {
-                Button(enabled = !busy && question.isNotBlank(), onClick = {
-                    busy = true
-                    scope.launch { preview = graph.cloud.prepareReflect(question, LocalDate.now().minusWeeks(weeks.toLong()), LocalDate.now(), exclude); busy = false }
-                }) { Text("Preview what will be sent") }
-            }
-            if (busy) item { CircularProgressIndicator() }
-            when (val r = result) {
-                is CloudResult.Reflection -> {
-                    item { Row(verticalAlignment = Alignment.CenterVertically) { SourceBadge("IN_CLOUD"); Spacer(Modifier.width(8.dp)); Text("Names restored on your phone", style = MaterialTheme.typography.labelSmall) } }
-                    items(r.claims) { c ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(c.text, style = MaterialTheme.typography.bodyLarge)
-                                c.facts.forEach { f ->
-                                    TextButton(onClick = { onOpenNote(f.noteId) }) { Text("${dayLabel(f.factDate ?: f.noteDate)} · ${f.summary}", style = MaterialTheme.typography.bodySmall) }
-                                }
-                            }
-                        }
-                    }
-                }
-                is CloudResult.Failed -> item { CloudFailure(r) }
-                else -> {}
-            }
-        }
-    }
-    preview?.let { p ->
-        ModalBottomSheet(onDismissRequest = { preview = null }) {
-            ConsentSheetContent(p, onCancel = { preview = null }, onSend = {
-                preview = null; busy = true
-                scope.launch { result = graph.cloud.sendReflect(p); busy = false }
-            })
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Not now", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onCancel)
+                .padding(horizontal = 16.dp, vertical = 12.dp))
+            Spacer(Modifier.weight(1f))
+            InkPill("Send, names hidden", enabled = !preview.blocked, onClick = onSend)
         }
     }
 }
@@ -271,11 +226,11 @@ fun DeepLookSheet(graph: AppGraph, noteText: String, onDismiss: () -> Unit) {
     LaunchedEffect(noteText) { flagged = graph.cloud.possibleNames(noteText) }
     LaunchedEffect(question, redactExtra) { preview = graph.cloud.prepareDeepLook(noteText, question, redactExtra) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalTokens.current.card) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Deep look", style = MaterialTheme.typography.headlineSmall)
-                OutlinedTextField(question, { question = it }, label = { Text("Ask about this note") }, modifier = Modifier.fillMaxWidth())
+                SoftField(question, { question = it }, "Ask about this note", Modifier.fillMaxWidth(), onCard = true)
             }
             when (val r = result) {
                 is CloudResult.Text -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,7 +244,7 @@ fun DeepLookSheet(graph: AppGraph, noteText: String, onDismiss: () -> Unit) {
                         if (flagged.isNotEmpty()) {
                             Text("Possible names Kept doesn't know — tap to hide them too", style = MaterialTheme.typography.labelLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                flagged.forEach { w -> FilterChip(selected = w in redactExtra, onClick = { redactExtra = if (w in redactExtra) redactExtra - w else redactExtra + w }, label = { Text(w) }) }
+                                flagged.forEach { w -> ChoicePill(w, w in redactExtra) { redactExtra = if (w in redactExtra) redactExtra - w else redactExtra + w } }
                             }
                         }
                     }

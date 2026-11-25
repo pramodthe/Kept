@@ -17,6 +17,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
 import app.kept.R
 
 /*
@@ -52,6 +62,64 @@ val CardRadius = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
 fun Modifier.softCard(t: KeptTokens = KeptTokens()) = this
     .shadow(18.dp, CardRadius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D))
     .clip(CardRadius).background(t.card)
+
+/**
+ * The quiet surface: lists, settings, places to go. Flat white with a hairline and smaller corners, so the one raised
+ * card on a screen (today's numbers, the thing to act on) is where the eye lands.
+ */
+val FlatRadius = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+fun Modifier.flatCard(t: KeptTokens = KeptTokens()) = this
+    .clip(FlatRadius).background(t.card).border(1.dp, t.line, FlatRadius)
+
+/**
+ * The mascot's fur as washes. Each part of Kept has its own colours, drawn soft across the top of its page, so the
+ * colour tells you where you are; a Home tile carries the wash of the page it opens.
+ */
+object Fur {
+    val sky = Color(0xFF5AA9F8); val blue = Color(0xFF3D6BFF); val violet = Color(0xFF8B5CF6)
+    val pink = Color(0xFFF472B6); val mint = Color(0xFF10B981); val amber = Color(0xFFF59E0B)
+    val home = listOf(blue, violet, pink)
+    val notes = listOf(sky, blue)
+    val documents = listOf(mint, sky)
+    val health = listOf(mint, sky)
+    val todos = listOf(amber, pink)
+    val memory = listOf(violet, blue)
+    val reflect = listOf(blue, violet, mint)
+    val you = listOf(violet, pink)
+    val privacy = listOf(mint, blue)
+    val welcome = listOf(sky, violet, pink, mint)
+}
+
+/** The page's background: the canvas, with its colours washed soft across the top and fading down into it. */
+fun Modifier.pageWash(t: KeptTokens, colors: List<Color>, strength: Float = 0.22f) = this.drawBehind {
+    drawRect(t.canvas)
+    val h = minOf(size.height, 380.dp.toPx())
+    drawRect(androidx.compose.ui.graphics.Brush.linearGradient(colors.map { it.copy(alpha = strength) },
+        start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(size.width, h * 0.7f)),
+        size = androidx.compose.ui.geometry.Size(size.width, h))
+    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.canvas.copy(alpha = 0f), t.canvas), startY = h * 0.25f, endY = h),
+        size = androidx.compose.ui.geometry.Size(size.width, h))
+}
+
+/** A card's wash in its area's colours: strongest at the top-left corner, almost gone at the bottom-right. */
+fun Modifier.cardWash(colors: List<Color>, strength: Float = 0.16f) = this.background(androidx.compose.ui.graphics.Brush.linearGradient(
+    colors.mapIndexed { i, c -> c.copy(alpha = strength * (1f - 0.55f * i / maxOf(1, colors.size - 1))) } + Color.Transparent))
+
+/**
+ * A card that answers your finger: it gives a little while pressed and springs back. Doesn't take the touch, so the
+ * card's own tap (and the list's scroll) still work.
+ */
+fun Modifier.pressBounce() = this.composed {
+    var pressed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val s by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.97f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 600f), label = "press")
+    this.graphicsLayer { scaleX = s; scaleY = s }.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false); pressed = true
+            waitForUpOrCancellation(); pressed = false
+        }
+    }
+}
 
 val LocalTokens = staticCompositionLocalOf { KeptTokens() }
 

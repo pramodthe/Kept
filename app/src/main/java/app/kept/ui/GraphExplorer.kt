@@ -215,6 +215,18 @@ internal class Explorer(val density: Float) {
     fun nodeAt(world: Offset, visible: Set<String>): String? =
         nodes.values.filter { it.key in visible }.lastOrNull { (pos.getValue(it.key) - world).getDistance() <= radius(it) + 6f * density }?.key
 
+    /**
+     * Keeps the graph in reach while dragging: its centre can move at most about half a screen past each edge, so a
+     * stray swipe can't fling every node out of view.
+     */
+    fun clampPan(size: IntSize, visible: Set<String>) {
+        val ps = visible.mapNotNull { pos[it] }
+        if (ps.isEmpty() || size.width == 0) return
+        val cx = (ps.minOf { it.x } + ps.maxOf { it.x }) / 2f * scale; val cy = (ps.minOf { it.y } + ps.maxOf { it.y }) / 2f * scale
+        val hx = size.width * 0.5f; val hy = size.height * 0.5f
+        pan = Offset((pan.x).coerceIn(-cx - hx, -cx + hx), (pan.y).coerceIn(-cy - hy, -cy + hy))
+    }
+
     /** Zoom and centre so every visible node fits, above the properties panel when one is open. */
     fun fit(size: IntSize, visible: Set<String>) {
         val ps = visible.mapNotNull { pos[it] }
@@ -412,6 +424,7 @@ internal fun GraphExplorer(
                                 val k = newScale / ex.scale
                                 ex.pan = (ex.pan - (centroid - c)) * k + (centroid - c) + p
                                 ex.scale = newScale
+                                ex.clampPan(IntSize(size.width, size.height), visible)
                                 ev.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         }

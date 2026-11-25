@@ -37,4 +37,37 @@ class BriefRulesTest {
             BriefRules.Promise(7, "Promise to visit on the 29th.", LocalDate.of(2026, 11, 21), LocalDate.of(2026, 11, 29), 16, null)), emptyList(), emptyList(), emptyList())
         assertEquals(listOf("Visit Mum on the 29th"), twice.map { it.title })
     }
+
+    @Test fun eachSuggestionHasOneTap() {
+        val now = today.atTime(9, 30)
+        val items = BriefRules.build(today, listOf(
+            BriefRules.Promise(1, "Send the Leeds deck", LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 24), 10, "Tom"),
+            BriefRules.Promise(2, "Pay the gas bill", LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 20), 11, null),
+        ), emptyList(), emptyList(), emptyList(), now = now)
+        assertEquals("remind:2026-11-24T09:00", items.first { it.key == "promise:1" }.act)
+        assertEquals("remind:2026-11-23T09:00", items.first { it.key == "promise:2" }.act)   // overdue: tomorrow morning
+        assertEquals("Remind me", items.first().action)
+    }
+
+    @Test fun dueTodayRemindsThisEveningOrSoon() {
+        assertEquals(today.atTime(18, 0), BriefRules.remindAt("today", today, today.atTime(9, 0)))
+        assertEquals(today.atTime(20, 0), BriefRules.remindAt("today", today, today.atTime(18, 40)))
+    }
+
+    @Test fun appointmentsFromDocumentsAndMissingMeals() {
+        val now = today.atTime(14, 30)
+        val appts = listOf(
+            BriefRules.Appointment(5, "Blood test", today.plusDays(2).atTime(10, 30), "letter"),
+            BriefRules.Appointment(6, "Dentist", today.plusDays(20).atTime(9, 0), "letter"),     // too far off
+            BriefRules.Appointment(7, "Physio", today.minusDays(1).atTime(9, 0), "medical"),    // already past
+        )
+        val x = BriefRules.extras(now, appts, mealsToday = setOf("breakfast"), mealDaysThisWeek = 3)
+        assertEquals(listOf("appointment", "meal"), x.map { it.kind })
+        assertEquals("calendar:2026-11-24T10:30|Blood test", x[0].act)
+        assertTrue(x[0].reason.startsWith("Tue 24 Nov, 10:30 am"))
+        assertEquals("Log lunch", x[1].action)
+        // Lunch already logged, or someone who doesn't log meals: no nudge.
+        assertTrue(BriefRules.extras(now, emptyList(), setOf("lunch"), 3).isEmpty())
+        assertTrue(BriefRules.extras(now, emptyList(), emptySet(), 1).isEmpty())
+    }
 }

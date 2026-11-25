@@ -29,6 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.Close
@@ -144,7 +149,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
     }
     LaunchedEffect(startWith) { when (startWith) { "camera" -> snap(); "gallery" -> picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); "type" -> typing = true } }
 
-    Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().pageWash(t, Fur.health).statusBarsPadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }
@@ -157,7 +162,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
         TodayCard(day, activity?.source, profile, onSetUp = { editProfile = true })
 
         // Log a meal
-        Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().flatCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Log a meal", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionTile(Icons.Outlined.PhotoCamera, "Snap it", Modifier.weight(1f)) { snap() }
@@ -182,7 +187,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
             }
         }
 
-        if (meals.isNotEmpty()) Column(Modifier.fillMaxWidth().softCard(t).padding(horizontal = 18.dp, vertical = 10.dp)) {
+        if (meals.isNotEmpty()) Column(Modifier.fillMaxWidth().flatCard(t).padding(horizontal = 18.dp, vertical = 10.dp)) {
             Text("Today's meals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
             meals.forEachIndexed { i, m -> MealRow(m, last = i == meals.lastIndex) { scope.launch { health.deleteFood(m.id) } } }
         }
@@ -218,7 +223,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
 @Composable
 fun TodayCard(d: HealthMath.Day, stepSource: String?, profile: HealthProfile?, onSetUp: () -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().softCard(t).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().softCard(t).cardWash(Fur.health, 0.10f).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ring(d.eaten, d.target, Modifier.size(104.dp))
             Spacer(Modifier.width(18.dp))
@@ -240,8 +245,9 @@ fun TodayCard(d: HealthMath.Day, stepSource: String?, profile: HealthProfile?, o
                 Modifier.weight(1f))
             Stat(Icons.AutoMirrored.Outlined.DirectionsWalk, t.mint, n(d.steps), "of ${n(d.stepGoal)} steps", Modifier.weight(1f))
         }
-        if (d.burned != null) Text("Burned = resting energy ${n(d.resting!!)} + movement ${n(d.active)}" +
-            (if (stepSource == "step_counter") " (from the phone's step counter)" else ""), style = MaterialTheme.typography.bodySmall, color = t.faint)
+        if (d.burned != null) Text("Burned = resting energy ${n(d.resting!!)} + movement ${n(d.active)}. " +
+            (if (stepSource == "step_counter") "Steps from this phone's step counter." else "Steps and movement from Health Connect, read on this phone."),
+            style = MaterialTheme.typography.bodySmall, color = t.faint)
     }
 }
 
@@ -331,8 +337,7 @@ fun FoodDraftCard(d: Health.Draft, day: HealthMath.Day?, onLog: (String, Double,
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         photo?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(20.dp))) }
-        OutlinedTextField(title, { title = it }, singleLine = true, textStyle = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+        SoftField(title, { title = it }, "What it was", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, onCard = true)
         Row(verticalAlignment = Alignment.Bottom) {
             Text("${n(a.kcal)} kcal", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.width(10.dp))
@@ -406,11 +411,15 @@ private fun MealRow(m: FoodEntry, last: Boolean, onDelete: () -> Unit) {
         else IconDisc(Icons.Outlined.Restaurant, t.amber, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(m.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${m.meal.replaceFirstChar { it.uppercase() }} · P ${m.proteinG.roundToInt()} g · C ${m.carbsG.roundToInt()} g · F ${m.fatG.roundToInt()} g",
-                style = MaterialTheme.typography.bodySmall, color = t.muted)
+            Text(m.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${m.meal.replaceFirstChar { it.uppercase() }} · ${m.proteinG.roundToInt()} g protein", style = MaterialTheme.typography.bodySmall, color = t.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text("${n(m.kcal)}", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(n(m.kcal), style = MaterialTheme.typography.titleSmall)
+            Text("kcal", style = MaterialTheme.typography.labelSmall, color = t.faint)
+        }
         IconButton(onClick = onDelete) { Icon(Icons.Outlined.Close, "Remove ${m.title}", tint = t.faint, modifier = Modifier.size(18.dp)) }
     }
     if (!last) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(t.line))
@@ -422,7 +431,7 @@ private fun WeekCard(week: List<HealthMath.Day>) {
     if (week.none { it.eaten > 0 || it.steps > 0 }) return
     val target = week.lastOrNull()?.target
     val max = (week.maxOf { it.eaten }.coerceAtLeast(target ?: 0) * 1.15f).coerceAtLeast(1f)
-    Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().flatCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Last 7 days", style = MaterialTheme.typography.titleMedium)
         Canvas(Modifier.fillMaxWidth().height(110.dp)) {
             val slot = size.width / 7; val bw = slot * 0.5f
@@ -438,11 +447,12 @@ private fun WeekCard(week: List<HealthMath.Day>) {
             week.forEach { d ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(d.day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.UK), style = MaterialTheme.typography.labelSmall, color = t.muted)
-                    Text(if (d.steps > 0) "${(d.steps / 100) / 10.0}k" else "", style = MaterialTheme.typography.labelSmall, color = t.faint)
+                    Text(when { d.eaten <= 0 -> "–"; d.eaten < 1000 -> "${d.eaten}"; else -> "%.1fk".format(Locale.UK, d.eaten / 1000.0) },
+                        style = MaterialTheme.typography.labelSmall, color = t.faint)
                 }
             }
         }
-        Text("Bars: kcal eaten" + (if (target != null) " · dashed line: your ${n(target)} target" else "") + " · below: steps",
+        Text("Kcal eaten each day" + (if (target != null) ". The dashed line is your ${n(target)} target." else "."),
             style = MaterialTheme.typography.bodySmall, color = t.faint)
     }
 }
@@ -451,7 +461,9 @@ private fun WeekCard(week: List<HealthMath.Day>) {
 private fun MovementCard(d: HealthMath.Day, source: String?, connected: Boolean, hcAvailable: Boolean, needStepPermission: Boolean,
                          onConnect: () -> Unit, onSteps: () -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Steps and movement already show in the Today card; this card is only for connecting a source.
+    if (d.steps > 0 && !(hcAvailable && !connected) && !needStepPermission) return
+    Column(Modifier.fillMaxWidth().flatCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Movement", style = MaterialTheme.typography.titleMedium)
         Text(when {
             connected && source == "health_connect" -> "Steps, active calories and workouts from Health Connect, read on this phone."
@@ -477,7 +489,7 @@ private fun MovementCard(d: HealthMath.Day, source: String?, connected: Boolean,
 private fun WeightCard(series: List<Double>, latest: Double?, target: Double?, onLog: (Double) -> Unit) {
     val t = LocalTokens.current
     var input by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().flatCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.MonitorWeight, t.violet, 40.dp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -492,8 +504,8 @@ private fun WeightCard(series: List<Double>, latest: Double?, target: Double?, o
             pts.forEach { drawCircle(t.violet, 6f, it) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(input, { input = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, singleLine = true, placeholder = { Text("kg") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp))
+            SoftField(input, { input = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, "Today's weight", Modifier.weight(1f), unit = "kg",
+                keyboard = KeyboardType.Decimal, onCard = true)
             SolidPill("Log weight") { input.toDoubleOrNull()?.takeIf { it in 25.0..300.0 }?.let { onLog(it); input = "" } }
         }
     }
@@ -504,26 +516,46 @@ private fun ProfileCard(p: HealthProfile?, onEdit: () -> Unit) {
     val t = LocalTokens.current
     val prof = p ?: HealthProfile()
     val target = HealthMath.target(prof)
-    Column(Modifier.fillMaxWidth().softCard(t).clickable(onClick = onEdit).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().flatCard(t).clickable(onClickLabel = "Edit your targets", onClick = onEdit).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Profile and goals", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.Edit, "Edit", tint = t.muted, modifier = Modifier.size(18.dp))
+            Text("Your targets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Edit", style = MaterialTheme.typography.labelLarge, color = t.link)
         }
-        if (prof.heightCm == null || prof.weightKg == null || prof.birthYear == null)
-            Text((HealthMath.missingHint(prof) ?: "Add your details") + ", and to count resting energy.", style = MaterialTheme.typography.bodyMedium, color = t.amber)
+        if (target == null) Text((HealthMath.missingHint(prof) ?: "Add your height, weight and age") + ", and to count resting energy.",
+            style = MaterialTheme.typography.bodyMedium, color = t.amber)
         else {
-            Text(listOfNotNull("${HealthMath.fmt(prof.heightCm)} cm", "${HealthMath.fmt(prof.weightKg)} kg", HealthMath.age(prof)?.let { "$it years" },
-                HealthMath.ACTIVITY_LABEL[prof.activity]).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-            Text(when (prof.goal) { "lose" -> "Goal: lose ${HealthMath.fmt(prof.weeklyRateKg)} kg a week"; "gain" -> "Goal: gain ${HealthMath.fmt(prof.weeklyRateKg)} kg a week"; else -> "Goal: keep my weight" } +
-                (prof.targetWeightKg?.let { ", to ${HealthMath.fmt(it)} kg" } ?: "") + " · ${n(prof.stepGoal)} steps a day", style = MaterialTheme.typography.bodyMedium)
-            target?.let { Text("Daily target ${n(it.kcal)} kcal. ${it.why}.", style = MaterialTheme.typography.bodySmall, color = t.muted) }
-            HealthMath.bmi(prof)?.let { Text("BMI ${"%.1f".format(it)}", style = MaterialTheme.typography.bodySmall, color = t.faint) }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(n(target.kcal), style = MaterialTheme.typography.headlineSmall)
+                Text("  kcal a day · ${n(prof.stepGoal)} steps", style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.padding(bottom = 3.dp))
+            }
+            Text(when (prof.goal) {
+                "lose" -> "Losing ${HealthMath.fmt(prof.weeklyRateKg)} kg a week"; "gain" -> "Gaining ${HealthMath.fmt(prof.weeklyRateKg)} kg a week"; else -> "Keeping your weight"
+            } + (prof.targetWeightKg?.takeIf { prof.goal != "maintain" }?.let { ", to ${HealthMath.fmt(it)} kg" } ?: "") + " · " + (HealthMath.ACTIVITY_LABEL[prof.activity] ?: ""),
+                style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOfNotNull(prof.heightCm?.let { "${HealthMath.fmt(it)} cm" }, prof.weightKg?.let { "${HealthMath.fmt(it)} kg" }, HealthMath.age(prof)?.let { "$it years" },
+                    HealthMath.bmi(prof)?.let { "BMI ${"%.1f".format(it)}" }).forEach { f ->
+                    Text(f, style = MaterialTheme.typography.labelMedium, color = t.text,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).padding(horizontal = 10.dp, vertical = 5.dp))
+                }
+            }
         }
     }
 }
 
 // ---------------------------------------------------------------- sheets
 
+/** What each activity level means, in everyday terms. */
+private val ACTIVITY_WHAT = mapOf(
+    "sedentary" to "Desk job, little walking", "light" to "Walks or light exercise 1–3 days a week",
+    "moderate" to "Exercise 3–5 days a week", "active" to "Hard exercise 6–7 days a week", "very_active" to "A physical job, or training twice a day",
+)
+private val ACTIVITY_ORDER = listOf("sedentary", "light", "moderate", "active", "very_active")
+
+/**
+ * Your targets: the daily target sits at the top and changes as you edit what's below (about you, how active you are,
+ * your goal, steps). Everything stays on this phone. One Save, always in reach.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (HealthProfile) -> Unit) {
@@ -536,62 +568,151 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
     var goal by remember { mutableStateOf(start.goal) }
     var rate by remember { mutableStateOf(start.weeklyRateKg) }
     var targetW by remember { mutableStateOf(start.targetWeightKg?.let(HealthMath::fmt) ?: "") }
-    var steps by remember { mutableStateOf(start.stepGoal.toString()) }
+    var steps by remember { mutableStateOf(start.stepGoal) }
+    var ownOn by remember { mutableStateOf(start.calorieTarget != null) }
     var own by remember { mutableStateOf(start.calorieTarget?.toString() ?: "") }
     val draft = start.copy(heightCm = height.toDoubleOrNull()?.takeIf { it in 100.0..250.0 }, weightKg = weight.toDoubleOrNull()?.takeIf { it in 25.0..300.0 },
         birthYear = age.toIntOrNull()?.takeIf { it in 10..110 }?.let { LocalDate.now().year - it }, sex = sex, activity = activity, goal = goal, weeklyRateKg = rate,
-        targetWeightKg = targetW.toDoubleOrNull()?.takeIf { it in 25.0..300.0 }, stepGoal = steps.toIntOrNull()?.coerceIn(500, 50_000) ?: 8000,
-        calorieTarget = own.toIntOrNull()?.takeIf { it in 800..6000 })
+        targetWeightKg = if (goal == "maintain") start.targetWeightKg else targetW.toDoubleOrNull()?.takeIf { it in 25.0..300.0 }, stepGoal = steps,
+        calorieTarget = if (ownOn) own.toIntOrNull()?.takeIf { it in 800..6000 } else null)
+    val target = HealthMath.target(draft)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = t.card) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Profile and goals", style = MaterialTheme.typography.headlineSmall)
-            Text("Stays on this phone. Used only to work out your targets.", style = MaterialTheme.typography.bodySmall, color = t.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField("Height (cm)", height, Modifier.weight(1f)) { height = it }
-                NumField("Weight (kg)", weight, Modifier.weight(1f)) { weight = it }
-                NumField("Age", age, Modifier.weight(1f)) { age = it }
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Your targets", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 4.dp))
+                Text("Worked out on this phone from what you enter below. Nothing here leaves it.", style = MaterialTheme.typography.bodySmall, color = t.muted,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+
+                // The result, live.
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(t.mint.copy(alpha = 0.10f)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (target == null) {
+                        Text("Your daily target", style = MaterialTheme.typography.labelMedium, color = t.muted)
+                        Text((HealthMath.missingHint(draft) ?: "Add your height, weight and age") + ".", style = MaterialTheme.typography.titleMedium)
+                    } else {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(n(target.kcal), style = MaterialTheme.typography.displaySmall)
+                            Text("  kcal a day", style = MaterialTheme.typography.titleMedium, color = t.muted, modifier = Modifier.padding(bottom = 5.dp))
+                        }
+                        Text(target.why + ".", style = MaterialTheme.typography.bodyMedium, color = if (target.clamped) t.amber else t.text)
+                        Text(listOfNotNull("${n(steps)} steps a day", HealthMath.bmr(draft)?.let { "resting energy ${n(it)} kcal" },
+                            HealthMath.bmi(draft)?.let { "BMI ${"%.1f".format(it)}" }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = t.muted)
+                    }
+                }
+
+                SheetSection("About you")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MeasureTile("Height", height, "cm", Modifier.weight(1f)) { height = it }
+                    MeasureTile("Weight", weight, "kg", Modifier.weight(1f)) { weight = it }
+                    MeasureTile("Age", age, "years", Modifier.weight(1f)) { age = it }
+                }
+                Segmented(listOf("female" to "Female", "male" to "Male", "other" to "Rather not say"), sex) { sex = it }
+                Text("Used only for resting energy, which differs a little by sex.", style = MaterialTheme.typography.labelSmall, color = t.faint, modifier = Modifier.padding(start = 4.dp))
+
+                SheetSection("How active you are")
+                ActivityPicker(activity) { activity = it }
+
+                SheetSection("Your goal")
+                Segmented(listOf("lose" to "Lose weight", "maintain" to "Keep it", "gain" to "Gain weight"), goal) { goal = it }
+                if (goal != "maintain") {
+                    Segmented(listOf("0.25" to "¼ kg a week", "0.5" to "½ kg a week", "0.75" to "¾ kg a week"), HealthMath.fmt(rate)) { rate = it.toDouble() }
+                    MeasureTile("Aiming for", targetW, "kg", Modifier.fillMaxWidth()) { targetW = it }
+                }
+
+                SheetSection("Every day")
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.fill).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Steps", style = MaterialTheme.typography.labelMedium, color = t.muted)
+                        Text(n(steps), style = MaterialTheme.typography.titleLarge)
+                    }
+                    StepButton(Icons.Outlined.Remove, "Fewer steps") { steps = (steps - 500).coerceAtLeast(1000) }
+                    Spacer(Modifier.width(8.dp))
+                    StepButton(Icons.Outlined.Add, "More steps") { steps = (steps + 500).coerceAtMost(30_000) }
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.fill).clickable { ownOn = !ownOn }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Set my own calorie target", style = MaterialTheme.typography.titleSmall)
+                        Text("Instead of the one Kept works out", style = MaterialTheme.typography.bodySmall, color = t.muted)
+                    }
+                    androidx.compose.material3.Switch(ownOn, { ownOn = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.ink,
+                        checkedThumbColor = t.inkLabel, uncheckedTrackColor = t.fill2, uncheckedThumbColor = t.card, uncheckedBorderColor = t.fill2))
+                }
+                if (ownOn) MeasureTile("My target", own, "kcal a day", Modifier.fillMaxWidth()) { own = it }
+                Spacer(Modifier.height(4.dp))
             }
-            Label("Sex (for resting energy)")
-            Chips(listOf("female" to "Female", "male" to "Male", "other" to "Prefer not to say"), sex) { sex = it }
-            Label("Usual activity")
-            Chips(HealthMath.ACTIVITY_LABEL.toList(), activity) { activity = it }
-            Label("Goal")
-            Chips(listOf("lose" to "Lose weight", "maintain" to "Keep my weight", "gain" to "Gain weight"), goal) { goal = it }
-            if (goal != "maintain") {
-                Label("How fast")
-                Chips(listOf("0.25" to "¼ kg a week", "0.5" to "½ kg a week", "0.75" to "¾ kg a week"), HealthMath.fmt(rate).let { if (it == "0.5") "0.5" else it }) { rate = it.toDouble() }
-                NumField("Target weight (kg)", targetW, Modifier.fillMaxWidth()) { targetW = it }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text("Save targets", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink).clickable { onSave(draft) }.padding(vertical = 16.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField("Steps a day", steps, Modifier.weight(1f)) { steps = it }
-                NumField("Own kcal target (optional)", own, Modifier.weight(1f)) { own = it }
-            }
-            HealthMath.missingHint(draft)?.let { Text("$it.", style = MaterialTheme.typography.bodySmall, color = t.amber) }
-            HealthMath.target(draft)?.let { tg ->
-                Text("Daily target: ${n(tg.kcal)} kcal", style = MaterialTheme.typography.titleMedium)
-                Text(tg.why + ".", style = MaterialTheme.typography.bodySmall, color = if (tg.clamped) t.amber else t.muted)
-                HealthMath.bmr(draft)?.let { Text("Resting energy ${n(it)} kcal a day (Mifflin-St Jeor).", style = MaterialTheme.typography.bodySmall, color = t.faint) }
-            }
-            SolidPill("Save") { onSave(draft) }
         }
     }
 }
 
 @Composable
-private fun Label(s: String) = Text(s, style = MaterialTheme.typography.labelMedium, color = LocalTokens.current.muted)
+private fun SheetSection(title: String) =
+    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
 
+/** A number you can type straight into: a big figure with its unit, on a soft tile. */
 @Composable
-private fun Chips(options: List<Pair<String, String>>, selected: String?, onPick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (k, l) -> Toggle(l, selected == k) { onPick(k) } }
+private fun MeasureTile(label: String, value: String, unit: String, modifier: Modifier, onChange: (String) -> Unit) {
+    val t = LocalTokens.current
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(t.fill).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = t.muted)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f, fill = false)) {
+                if (value.isEmpty()) Text("–", style = MaterialTheme.typography.titleLarge, color = t.faint)
+                androidx.compose.foundation.text.BasicTextField(value, { v -> onChange(v.filter { c -> c.isDigit() || c == '.' }.take(6)) },
+                    textStyle = MaterialTheme.typography.titleLarge.copy(color = t.text), singleLine = true, cursorBrush = androidx.compose.ui.graphics.SolidColor(t.link),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.widthIn(min = 24.dp, max = 140.dp))
+            }
+            Text(" $unit", style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.padding(bottom = 3.dp))
+        }
+    }
+}
+
+/** One choice of a few, as one control: the chosen one lifts out of the track. */
+@Composable
+private fun Segmented(options: List<Pair<String, String>>, selected: String?, onPick: (String) -> Unit) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(t.fill).padding(4.dp)) {
+        options.forEach { (k, l) ->
+            val on = selected == k
+            Text(l, style = MaterialTheme.typography.labelLarge, color = if (on) t.text else t.muted, maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f).then(if (on) Modifier.shadow(4.dp, RoundedCornerShape(50)) else Modifier).clip(RoundedCornerShape(50))
+                    .background(if (on) t.card else Color.Transparent).clickable { onPick(k) }.padding(vertical = 10.dp))
+        }
+    }
+}
+
+/** Five levels as rising bars; the chosen level is named and described underneath. */
+@Composable
+private fun ActivityPicker(selected: String, onPick: (String) -> Unit) {
+    val t = LocalTokens.current
+    val idx = ACTIVITY_ORDER.indexOf(selected).coerceAtLeast(0)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.fill).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            ACTIVITY_ORDER.forEachIndexed { i, k ->
+                Box(Modifier.weight(1f).fillMaxHeight(0.36f + 0.16f * i).clip(RoundedCornerShape(8.dp)).background(if (i <= idx) t.mint else t.fill2)
+                    .clickable(onClickLabel = HealthMath.ACTIVITY_LABEL[k]) { onPick(k) })
+            }
+        }
+        Column {
+            Text(HealthMath.ACTIVITY_LABEL[ACTIVITY_ORDER[idx]] ?: "", style = MaterialTheme.typography.titleSmall)
+            Text(ACTIVITY_WHAT[ACTIVITY_ORDER[idx]] ?: "", style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
     }
 }
 
 @Composable
-private fun NumField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(value, { onChange(it.filter { c -> c.isDigit() || c == '.' }.take(6)) }, label = { Text(label, maxLines = 1) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier, shape = RoundedCornerShape(14.dp))
+private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    Box(Modifier.size(40.dp).clip(CircleShape).background(t.card).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = t.text, modifier = Modifier.size(20.dp))
+    }
 }
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -601,8 +722,7 @@ private fun TypeMealSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = t.card) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("What did you eat?", style = MaterialTheme.typography.headlineSmall)
-            OutlinedTextField(text, { text = it }, placeholder = { Text("Two eggs on toast and a latte") }, modifier = Modifier.fillMaxWidth().widthIn(min = 200.dp),
-                shape = RoundedCornerShape(14.dp), minLines = 2)
+            SoftField(text, { text = it }, "Two eggs on toast and a latte", Modifier.fillMaxWidth(), singleLine = false, minLines = 2, onCard = true)
             SolidPill("Work out calories") { if (text.isNotBlank()) onDone(text.trim()) }
         }
     }

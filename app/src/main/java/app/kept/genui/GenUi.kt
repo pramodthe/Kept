@@ -147,7 +147,7 @@ class GenUiEngine(private val g: AppGraph) {
         val ledgerId = g.db.ledger().insert(LedgerItem(at = System.currentTimeMillis(), feature = "genui", consentLevel = "structure",
             model = g.ai.cloudModel, payloadText = sealed.text, payloadBytes = sealed.text.length, responseBytes = 0,
             assertionReportJson = sealed.report.toJson(), status = "pending"))
-        val r = try { g.ai.genui(sealed) } catch (e: AiException) { g.db.ledger().finalize(ledgerId, "failed", "", 0, g.ai.cloudModel); throw e }
+        val r = try { g.ai.genui(sealed) } catch (e: AiException) { g.db.ledger().fail(ledgerId, g.ai.cloudModel); throw e }
         g.db.ledger().finalize(ledgerId, "sent", sealed.text, r.value.length, g.ai.cloudModel)
         return Rehydrator.apply(r.value, sealed.map)
     }

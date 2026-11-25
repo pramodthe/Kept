@@ -35,13 +35,50 @@ object PiiScanner {
 
 /**
  * Pseudonymises names and scrubs PII (design.md §8.1). Aliases are replaced longest-first,
- * case-insensitively, on word boundaries; tokens are stable within one request.
+ * case-insensitively, on word boundaries; tokens are stable within one request. Then each distinctive *part* of a
+ * name ("Carol" of "Aunt Carol", "Waitrose" of "WAITROSE & PARTNERS") gets the same token wherever it is written
+ * with a capital letter: found on 25 Nov in a real Reflect payload, where "Carol" went out on its own.
  */
 object Redactor {
     private fun prefix(type: String) = when (type) {
         "person" -> "PERSON"; "place" -> "PLACE"; "org" -> "ORG"; "project" -> "PROJECT"
-        "health" -> "HEALTH"; else -> "THING"
+        "health" -> "HEALTH"; "name" -> "NAME"; else -> "THING"
     }
+
+    /** Entity types whose names are split into parts. A "thing" ("desk lamp") is not a name. */
+    internal val PART_TYPES = setOf("person", "place", "org", "project", "health", "name")
+
+    /** Words in names that identify no one by themselves: titles, relations and generic place or company words. */
+    private val GENERIC = setOf(
+        "aunt", "auntie", "aunty", "uncle", "cousin", "nan", "nana", "gran", "granny", "grandma", "grandpa", "grandad",
+        "mum", "mom", "mother", "dad", "father", "sister", "brother", "son", "daughter", "wife", "husband", "partner",
+        "boss", "friend", "doctor", "mrs", "miss", "sir", "prof", "professor", "nurse", "the", "and", "for", "saint",
+        "street", "road", "lane", "avenue", "way", "close", "drive", "square", "park", "town", "city", "village", "centre",
+        "center", "station", "house", "hall", "home", "store", "stores", "shop", "market", "supermarket", "cafe", "café",
+        "coffee", "restaurant", "bar", "pub", "hotel", "clinic", "hospital", "pharmacy", "surgery", "practice", "school",
+        "college", "university", "office", "bank", "energy", "group", "company", "services", "service", "partners",
+        "limited", "ltd", "plc", "inc", "llc", "trust", "nhs", "north", "south", "east", "west", "new", "old", "great",
+        "little", "upper", "lower", "royal", "county", "national", "international", "health", "medical", "gym", "studio",
+        "team", "project", "club", "church", "gardens", "garden", "court", "place", "terrace", "crescent", "hill", "green",
+        "bridge", "river", "beach", "airport", "flat", "apartment", "apartments", "building", "tower", "mall",
+    )
+
+    fun isGeneric(word: String) = word.lowercase() in GENERIC
+
+    /**
+     * The distinctive parts of these names: capitalised words of three letters or more that aren't [GENERIC] and
+     * aren't already one of the names. "Aunt Carol" → Carol; "WAITROSE & PARTNERS" → WAITROSE; "Kemp Town" → Kemp.
+     */
+    fun nameParts(names: Collection<String>): List<String> {
+        val whole = names.map { it.trim().lowercase() }.toSet()
+        return names.flatMap { n -> n.split(Regex("[\\s\\-&/,.()]+")) }
+            .map { it.trim('\'', '’').removeSuffix("'s").removeSuffix("’s").removeSuffix("'S").removeSuffix("’S") }
+            .filter { it.length >= 3 && it.first().isLetter() && it.first().isUpperCase() && it.lowercase() !in GENERIC && it.lowercase() !in whole }
+            .distinctBy { it.lowercase() }
+    }
+
+    /** A part, matched only where it starts with a capital letter, never inside a token like [PERSON_1]. */
+    internal fun partRegex(part: String) = Regex("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(part) + "(?:[’']s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
 
     fun redact(text: String, scope: List<ScopeEntity>, withRelationshipLabels: Boolean = true): Redacted {
         val counters = HashMap<String, Int>()
@@ -60,10 +97,22 @@ object Redactor {
         val patterns = replacements.map { (alias, e) ->
             Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(alias) + "(?:[’']s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE) to tokenOf.getValue(e.id)
         }
-        fun replaceAliases(input: String): String = patterns.fold(input) { acc, (rx, token) ->
-            rx.replace(acc) { m ->
-                val possessive = m.value.endsWith("'s") || m.value.endsWith("’s")
-                Regex.escapeReplacement(token + if (possessive) "'s" else "")
+        val parts = scope.filter { it.type in PART_TYPES }.flatMap { e -> nameParts(e.aliases + e.canonical).map { it to e } }
+            .filter { (p, _) -> replacements.none { it.first.equals(p, ignoreCase = true) } }
+            .distinctBy { it.first.lowercase() }.sortedByDescending { it.first.length }
+            .map { (p, e) -> partRegex(p) to tokenOf.getValue(e.id) }
+        fun replaceAliases(input: String): String {
+            val whole = patterns.fold(input) { acc, (rx, token) ->
+                rx.replace(acc) { m ->
+                    val possessive = m.value.endsWith("'s") || m.value.endsWith("’s")
+                    Regex.escapeReplacement(token + if (possessive) "'s" else "")
+                }
+            }
+            return parts.fold(whole) { acc, (rx, token) ->
+                rx.replace(acc) { m ->
+                    if (!m.value.first().isUpperCase()) m.value
+                    else token + if (m.value.endsWith("'s") || m.value.endsWith("’s")) "'s" else ""
+                }
             }
         }
         var out = replaceAliases(text)
@@ -101,12 +150,13 @@ object Redactor {
             val rel = Regex("\"relationship\"\\s*:\\s*\"([^\"]+)\"").find(r.attributesJson)?.groupValues?.get(1)
             ScopeEntity(id, r.type, r.canonicalName,
                 rs.map { it.alias } + listOfNotNull(EntityResolver.relationship(r.canonicalName)?.second?.takeIf { r.normalizedAlias.startsWith("rel:") }),
-                rel?.takeIf { r.type == "person" && !it.equals(r.canonicalName, true) })
+                // A label is a role ("best friend", "Jonah's manager"); a sentence the extractor stored there is not.
+                rel?.takeIf { r.type == "person" && !it.equals(r.canonicalName, true) && it.trim().split(Regex("\\s+")).size <= 3 })
         }
 }
 
 object Rehydrator {
-    private val TOKEN = Regex("\\[(PERSON|PLACE|ORG|PROJECT|HEALTH|THING|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+]")
+    private val TOKEN = Regex("\\[(PERSON|PLACE|ORG|PROJECT|HEALTH|THING|NAME|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+]")
     fun apply(text: String, map: TokenMap): String = TOKEN.replace(text) { m -> map.tokens[m.value] ?: m.value }
 }
 
@@ -120,14 +170,18 @@ object LeakAssertions {
     const val DEFAULT_MAX_CHARS = 12_000
 
     /**
-     * A1: no alias (≥ 3 chars) of any known entity; A2 (optional): no evidence quote / 8-word span from scope;
-     * A3: no PII match; A4: size cap.
+     * A1: no alias (≥ 3 chars) of any known entity, and no capitalised distinctive part of one ([nameParts], e.g. "Carol"
+     * of "Aunt Carol"); A2 (optional): no evidence quote / 8-word span from scope; A3: no PII match; A4: size cap.
      */
-    fun check(payload: String, knownAliases: Collection<String>, quotes: Collection<String> = emptyList(), maxChars: Int = DEFAULT_MAX_CHARS): AssertionReport {
+    fun check(payload: String, knownAliases: Collection<String>, quotes: Collection<String> = emptyList(), maxChars: Int = DEFAULT_MAX_CHARS,
+              nameParts: Collection<String> = emptyList()): AssertionReport {
         val f = mutableListOf<String>()
         val lower = payload.lowercase()
         knownAliases.map { it.trim() }.filter { it.length >= 3 }.distinct().forEach { a ->
             if (Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(a.lowercase()) + "(?![\\p{L}\\p{N}])").containsMatchIn(lower)) f += "A1 alias leaked: ${a.take(1)}…"
+        }
+        nameParts.distinct().forEach { p ->
+            if (Redactor.partRegex(p).findAll(payload).any { it.value.first().isUpperCase() }) f += "A1 name leaked: ${p.take(1)}…"
         }
         quotes.filter { it.split(' ').size >= 8 }.forEach { q -> if (lower.contains(q.lowercase())) f += "A2 note text leaked" }
         PiiScanner.findings(payload).forEach { f += "A3 PII: ${it.substringBefore(':')}" }
@@ -143,11 +197,12 @@ val IDENTIFYING_TYPES = setOf("person", "place", "org", "health")
  * "Unredacted characters sent" (R10.3): characters in a payload that match a known alias (A1) or PII (A3).
  * Computed over sent ledger payloads with the *current* alias table, so it also catches aliases learned later.
  */
-fun leakedChars(payload: String, knownAliases: Collection<String>): Int {
+fun leakedChars(payload: String, knownAliases: Collection<String>, nameParts: Collection<String> = Redactor.nameParts(knownAliases)): Int {
     var n = 0
     knownAliases.map { it.trim() }.filter { it.length >= 3 }.distinct().forEach { a ->
         Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(a) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).findAll(payload).forEach { n += it.value.length }
     }
+    nameParts.forEach { p -> Redactor.partRegex(p).findAll(payload).filter { it.value.first().isUpperCase() }.forEach { n += it.value.length } }
     PiiScanner.RULES.forEach { r -> r.regex.findAll(payload).forEach { n += it.value.length } }
     return n
 }
@@ -177,7 +232,8 @@ class CloudPayload private constructor(
         ): Outcome {
             val r = Redactor.redact(rawPrompt, scope)
             val aliases = scope.flatMap { it.aliases + it.canonical }
-            val report = LeakAssertions.check(r.text, aliases, if (consent == ConsentLevel.STRUCTURE) quotes else emptyList(), maxChars)
+            val parts = scope.filter { it.type in Redactor.PART_TYPES }.flatMap { Redactor.nameParts(it.aliases + it.canonical) }
+            val report = LeakAssertions.check(r.text, aliases, if (consent == ConsentLevel.STRUCTURE) quotes else emptyList(), maxChars, parts)
             return if (report.passed) Outcome.Sealed(CloudPayload(r.text, r.map, consent, report)) else Outcome.Blocked(report, r.text)
         }
     }

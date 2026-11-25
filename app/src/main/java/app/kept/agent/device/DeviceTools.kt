@@ -84,7 +84,7 @@ enum class DeviceTool(val id: String, val tier: Tier, val description: String, v
 
 /** Which component understood the request (shown under the result, and recorded in the audit log). */
 enum class Engine(val label: String) {
-    RULES("Understood on this phone by rules"),
+    RULES("Understood instantly on this phone"),
     FUNCTION_GEMMA("Understood on this phone by FunctionGemma"),
     NANO("Understood on this phone by Gemini Nano"),
     CLOUD("Understood by Gemini in the cloud · names hidden"),

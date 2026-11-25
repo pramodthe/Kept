@@ -1,3 +1,13 @@
 <resources>
     <string name="app_name">Kept</string>
+    <!-- Launcher shortcuts (long-press the icon), the home-screen widget and the Quick Settings tile: ways into Kept from anywhere. -->
+    <string name="sc_tell">Tell Kept</string>
+    <string name="sc_tell_long">Tell Kept anything</string>
+    <string name="sc_speak">Speak to Kept</string>
+    <string name="sc_speak_long">Speak to Kept</string>
+    <string name="sc_photo">Snap a photo</string>
+    <string name="sc_photo_long">Snap a photo for Kept</string>
+    <string name="widget_hint">Tell Kept anything…</string>
+    <string name="widget_description">One box for anything to remember, ask or do</string>
+    <string name="tile_label">Ask Kept</string>
 </resources>

@@ -1,6 +1,7 @@
 package app.kept.agent
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -16,7 +17,7 @@ class RouterRulesTest {
     }
 
     @Test fun keptActionsStayWithTheExistingAgent() {
-        listOf("Remind me to call Daniel tomorrow at 6", "Note that the boiler was serviced", "I've paid Priya back")
+        listOf("Remind me to call Daniel tomorrow at 6", "I've paid Priya back", "New to-do: renew passport", "Remember to buy milk")
             .forEach { assertEquals(it, Intent.KEPT_ACTION, r(it)) }
     }
 
@@ -43,14 +44,15 @@ class RouterRulesTest {
 
     @Test fun ambiguousGoesToTheModel() {
         assertNull(r("When is the dentist?"))
-        assertNull("a statement, not a question", r("Priya's birthday is on the 3rd of March"))
+        assertEquals("a statement, not a question", Intent.SAVE, r("Priya's birthday is on the 3rd of March"))
         assertEquals(Intent.DEVICE, r("I want to wake up at half six"))
-        assertNull(r("Is it going to rain"))
+        // Weather needs today's information: the general agent, which offers a web search (was left to the model before).
+        assertEquals(Intent.GENERAL, r("Is it going to rain"))
     }
 
     @Test fun notesAboutCallingAreNotesNotCalls() {
-        listOf("Add a note to call my parents", "Take a note: boiler serviced today", "New to-do: renew passport", "Remind me to call my parents tonight at 7")
-            .forEach { assertEquals(it, Intent.KEPT_ACTION, r(it)) }
+        listOf("Add a note to call my parents", "Take a note: boiler serviced today").forEach { assertEquals(it, Intent.SAVE, r(it)) }
+        assertEquals(Intent.KEPT_ACTION, r("Remind me to call my parents tonight at 7"))
     }
 
     @Test fun addingToTheCalendarOrContactsIsNotLoggingFood() {
@@ -76,5 +78,59 @@ class RouterRulesTest {
         assertEquals("The boiler was serviced", Agent.cleanText("Note that the boiler was serviced."))
         assertEquals("already clean text is left alone", "Call Daniel", Agent.cleanText("Call Daniel"))
         assertEquals("Notebook for Priya", Agent.cleanText("Notebook for Priya"))
+    }
+
+    @Test fun toldNotAskedIsKept() {
+        listOf("Mum's birthday is 3 March", "Daniel likes oat milk", "Parked on level 3, bay 42", "I promised Daniel I'd send the deck by Thursday",
+            "The wifi password is hunter2", "Priya's new number is 07700 900123", "The meeting with Tom moved to Friday", "Rosa is allergic to peanuts",
+            "Remember that the spare key is under the blue pot", "Note: gate code 4590", "Jot down that the boiler was serviced",
+            "Remember Mum's flight lands at 6", "Hey Kept, remember that I lent Tom my drill", "My passport expires in March 2027",
+            "I put the spare key under the blue pot", "Lost my bike lock at the station")
+            .forEach { assertEquals(it, Intent.SAVE, r(it)) }
+    }
+
+    @Test fun questionsRequestsAndChatAreNeverKept() {
+        listOf("When is Mum's birthday?", "What's the wifi password", "Who is Priya?", "Tell me about Daniel", "Buy milk",
+            "I need to call the bank", "Can you find my passport letter", "That's great", "It's raining", "I'm tired", "ok thanks",
+            "Remember when we went to Leeds?", "Do you remember what Tom said?", "Set an alarm for 6:30", "I had porridge for breakfast",
+            "Add lunch with Priya tomorrow at 1pm at Bond Street café to my calendar")
+            .forEach { assertNotEquals(it, Intent.SAVE, r(it)) }
+    }
+
+    @Test fun keptTextDropsTheCommandWords() {
+        assertEquals("Mum's birthday is 3 March", Agent.cleanSave("Remember that Mum's birthday is 3 March."))
+        assertEquals("Call my parents", Agent.cleanSave("Add a note to call my parents"))
+        assertEquals("Gate code 4590", Agent.cleanSave("Note: gate code 4590"))
+        assertEquals("Boiler serviced today", Agent.cleanSave("Take a note: boiler serviced today"))
+        assertEquals("I lent Tom my drill", Agent.cleanSave("Hey Kept, remember that I lent Tom my drill"))
+        assertEquals("Notebook is on the desk", Agent.cleanSave("Notebook is on the desk"))
+        assertEquals("Mum's flight lands at 6", Agent.cleanSave("Remember Mum's flight lands at 6"))
+    }
+
+    // The router's model fallback may answer "save"; Router asks it again without that option when the message is one of these.
+    @Test fun requestsAndQuestionsAreNeverKeptEvenIfTheModelSaysSo() {
+        listOf("Order a pizza for Friday at 7", "Cancel my dentist appointment", "Can you find my passport number",
+            "I need to renew the car insurance", "where did I park").forEach { org.junit.Assert.assertTrue(it, RouterRules.asksOrRequests(it)) }
+        listOf("The plumber is coming on Thursday", "Sam owes me twenty pounds", "My locker code is 4512")
+            .forEach { org.junit.Assert.assertFalse(it, RouterRules.asksOrRequests(it)) }
+    }
+
+    // R7.8: questions about weeks or months are offered Reflect under the answer.
+    @Test fun questionsAboutWeeksOfferReflect() {
+        listOf("How have my weekends been lately?", "What keeps coming up with work?", "Who have I been spending time with?",
+            "What's changed with the flat over the past few months?", "Is there a pattern in when I feel tired?")
+            .forEach { org.junit.Assert.assertTrue(it, RouterRules.spansWeeks(it)) }
+        listOf("When is the dentist?", "What did I buy last week?", "Where's my passport?", "Who is Oskar?")
+            .forEach { org.junit.Assert.assertFalse(it, RouterRules.spansWeeks(it)) }
+    }
+
+    // Found on the phone: "Who is Dr Okafor?" went to the general agent because the name is stored as "Dr. Okafor".
+    @Test fun namesMatchWithoutPunctuationAndByTheirParts() {
+        val keys = RouterRules.nameKeys(listOf("Dr. Okafor", "Aunt Carol", "Kemp Town"))
+        assertEquals(Intent.MEMORY, RouterRules.quick("Who is Dr Okafor?", keys))
+        assertEquals(Intent.MEMORY, RouterRules.quick("When did Okafor last write?", keys))
+        assertEquals(Intent.MEMORY, RouterRules.quick("What did Carol say about the lunch?", keys))
+        org.junit.Assert.assertTrue(RouterRules.mentions("is the kemp town flat still free?", keys))
+        org.junit.Assert.assertFalse(RouterRules.mentions("who is carolina herrera", keys))
     }
 }

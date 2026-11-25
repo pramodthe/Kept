@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -22,6 +26,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +74,7 @@ fun GroupTitle(text: String) {
 
 @Composable
 fun ListGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().softCard(LocalTokens.current).padding(horizontal = 16.dp, vertical = 4.dp), content = content)
+    Column(modifier.fillMaxWidth().flatCard(LocalTokens.current).padding(horizontal = 16.dp, vertical = 4.dp), content = content)
 }
 
 /** One row: icon disc, title, detail, an optional count badge, and a chevron. */
@@ -90,3 +96,82 @@ fun ListRow(icon: ImageVector, tint: Color, title: String, detail: String?, onCl
     }
     if (!last) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(1.dp).background(t.line))
 }
+
+/** A text field without the box: soft grey, rounded, the placeholder in faint text, an optional unit after it. */
+@Composable
+fun SoftField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, unit: String? = null,
+              keyboard: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text, singleLine: Boolean = true,
+              minLines: Int = 1, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, onCard: Boolean = false) {
+    val t = LocalTokens.current
+    Row(modifier.clip(RoundedCornerShape(18.dp)).background(if (onCard) t.fill else t.card).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, style = style, color = t.faint, maxLines = if (singleLine) 1 else 4)
+            androidx.compose.foundation.text.BasicTextField(value, onChange, textStyle = style.copy(color = t.text), singleLine = singleLine,
+                minLines = if (singleLine) 1 else minLines, cursorBrush = androidx.compose.ui.graphics.SolidColor(t.link),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboard), modifier = Modifier.fillMaxWidth())
+        }
+        unit?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.padding(start = 6.dp)) }
+    }
+}
+
+/** A sub-page's top: a round back button, the title, and one action on the right (Keep, Save). */
+@Composable
+fun SubpageBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+        Spacer(Modifier.width(12.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+/** The page's one main action as an ink pill; greyed out until it can be used. */
+@Composable
+fun InkPill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) t.inkLabel else t.muted,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (enabled) t.ink else t.fill2).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 11.dp))
+}
+
+/** One of a few choices as a soft pill; the chosen one is ink. */
+@Composable
+fun ChoicePill(label: String, on: Boolean, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) t.inkLabel else t.text,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.card).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
+}
+
+/**
+ * Editing one piece of text (a note, a to-do) in a sheet from the bottom: the title, a note on what happens, the text on
+ * a soft field, then the main action as an ink pill and an optional quieter one (Delete) on the left.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun EditSheet(title: String, initial: String, saveLabel: String, onDismiss: () -> Unit,
+              note: String? = null, minLines: Int = 3, danger: Pair<String, () -> Unit>? = null, onSave: (String) -> Unit) {
+    val t = LocalTokens.current
+    var text by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(initial) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = t.canvas,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 4.dp))
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.padding(start = 4.dp)) }
+            SoftField(text, { text = it }, "", Modifier.fillMaxWidth().heightIn(max = 320.dp), singleLine = false, minLines = minLines,
+                style = WordsStyle.copy(fontSize = 17.sp, lineHeight = 25.sp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                danger?.let { (label, act) ->
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = t.danger,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = act).padding(horizontal = 14.dp, vertical = 11.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text("Cancel", style = MaterialTheme.typography.labelLarge, color = t.text,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 11.dp))
+                Spacer(Modifier.width(6.dp))
+                InkPill(saveLabel, enabled = text.isNotBlank()) { onSave(text.trim()) }
+            }
+        }
+    }
+}
+

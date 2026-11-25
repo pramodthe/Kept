@@ -39,8 +39,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -74,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
@@ -100,7 +103,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** One exchange in the conversation. Kept's side fills in as the work finishes. */
-class Turn(val question: String, val at: Long = System.currentTimeMillis()) {
+class Turn(val question: String, photo: String? = null, val at: Long = System.currentTimeMillis()) {
+    /** A photo the user added (shown in their bubble); moves with the file when a meal goes to the food folder. */
+    var photo by mutableStateOf(photo)
+    /** The Home suggestion this turn came from: marked done when the user confirms (Cancel keeps the suggestion). */
+    var briefKey: String? = null
+    /** Told, not asked: what Kept kept. */
+    var saved by mutableStateOf<SavedTurn?>(null)
+    var choice by mutableStateOf<PhotoChoice?>(null)
     var busy by mutableStateOf(true)
     var status by mutableStateOf("Searching your notes on this phone")
     var outcome by mutableStateOf<AskOutcome?>(null)
@@ -127,8 +137,10 @@ object Conversation { val turns = mutableStateListOf<Turn>() }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit = {},
-              onShowGraph: (Set<Long>) -> Unit = {}, onCapture: () -> Unit = {}, onSpeak: () -> Unit = {},
-              onOpenHealth: () -> Unit = {}, onLedger: () -> Unit = {}) {
+              onShowGraph: (Set<Long>) -> Unit = {}, onSpeak: () -> Unit = {},
+              onOpenHealth: () -> Unit = {}, onLedger: () -> Unit = {},
+              attach: Attach? = null, listen: Boolean = false, type: Boolean = false, onConsumed: () -> Unit = {},
+              onReflect: ((String) -> Unit)? = null) {
     val t = LocalTokens.current
     val turns = Conversation.turns
     var draft by remember { mutableStateOf("") }
@@ -146,8 +158,10 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         val people = graph.db.retrieval().recentPeople(2)
         // One suggestion per kind of help, so each agent is discoverable: memory, documents, health, the phone, plans.
         starters = listOfNotNull(people.firstOrNull()?.let { "Who is $it?" }, "What do I need to do this week?", "Find my latest receipt",
-            "How many calories have I had today?", "Set a timer for 10 minutes", "Plan dinner with ${people.firstOrNull() ?: "a friend"} next Friday")
+            "How many calories have I had today?", "What time is it in Tokyo?", "Plan dinner with ${people.firstOrNull() ?: "a friend"} next Friday")
     }
+
+    lateinit var photosRef: PhotoTaker
 
     // ---- device agent: run a plan, ask for permissions just in time, undo
     var pendingPermission by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
@@ -159,7 +173,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         val (r, audit) = runCatching { graph.device.run(plan, fallback) }
             .getOrElse { app.kept.agent.device.DeviceResult.Failed("Couldn't do that: ${it.message}") to null }
         d.working = false; d.result = r; d.auditId = audit
-        if (r is app.kept.agent.device.DeviceResult.OpenCamera) onCapture()
+        if (r is app.kept.agent.device.DeviceResult.Done || r is app.kept.agent.device.DeviceResult.Opened) turns.firstOrNull { it.device === d }?.let { briefConfirmed(graph, ctx, it) }
+        if (r is app.kept.agent.device.DeviceResult.OpenCamera) photosRef.camera()
     }
     fun runDevice(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, fallback: Boolean) {
         graph.scope.launch(Dispatchers.Main) { runDeviceNow(d, plan, fallback) }
@@ -177,19 +192,30 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         if (u is app.kept.agent.device.Understanding.Ready && u.plan.tier == app.kept.agent.device.Tier.T0 && !u.plan.asReminder) runDevice(d, u.plan, false)
     }
     /** "Add to calendar" on a found document: the device agent's calendar event, filled in from the document (one tap). */
-    fun addToCalendar(d: app.kept.retrieval.FoundDoc) {
-        val at = d.appointmentAt ?: return
-        val title = listOfNotNull(d.appointmentWhat, d.merchant?.let { "at $it" }).joinToString(" ").ifBlank { d.title }
-        val turn = Turn("Add “$title” to my calendar"); turn.busy = false; turns += turn
+    fun addEvent(title: String, at: String, briefKey: String? = null) {
+        val turn = Turn("Add “$title” to my calendar"); turn.busy = false; turn.briefKey = briefKey; turns += turn
         val dt = DeviceTurn(turn.question); turn.device = dt
         showDevice(dt, app.kept.agent.device.DeviceValidator.validate(app.kept.agent.device.DeviceCall(app.kept.agent.device.DeviceTool.CREATE_EVENT,
-            mapOf("title" to title, "datetime" to at.toString()), app.kept.agent.device.Engine.RULES)))
+            mapOf("title" to title, "datetime" to at), app.kept.agent.device.Engine.RULES)))
+    }
+    fun addToCalendar(d: app.kept.retrieval.FoundDoc) {
+        val at = d.appointmentAt ?: return
+        addEvent(listOfNotNull(d.appointmentWhat, d.merchant?.let { "at $it" }).joinToString(" ").ifBlank { d.title }, at.toString())
+    }
+    /** "Remind me" from a suggestion: the same preview the action agent shows, filled in on the phone (no model call). */
+    fun remind(text: String, at: String, briefKey: String? = null) {
+        val due = runCatching { java.time.LocalDateTime.parse(at) }.getOrNull() ?: return
+        val task = text.trim().trimEnd('.').replaceFirstChar { it.uppercase() }
+        val turn = Turn("Remind me to ${task.replaceFirstChar { it.lowercase() }}"); turn.busy = false; turn.briefKey = briefKey; turns += turn
+        turn.agent = AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), Tool.ADD_ACTION, app.kept.agent.PlanArgs(text = task, dueAt = due.toString()),
+            "Add to-do: $task", "Reminder " + due.format(DateTimeFormatter.ofPattern("EEE d MMM 'at' HH:mm", Locale.UK)), "brief")
     }
     fun history(before: Turn) = turns.takeWhile { it !== before }.takeLast(2).mapNotNull { tr ->
-        ((tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text ?: tr.health?.text)?.let { tr.question to it }
+        ((tr.general?.web as? app.kept.agent.GeneralAgent.Reply.Web)?.text?.replace(Regex("\\s?\\[\\d+]"), "")
+            ?: (tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text ?: tr.health?.text)?.let { tr.question to it }
     }
 
-    fun ask(q: String, force: app.kept.agent.Intent? = null) {
+    fun ask(q: String, force: app.kept.agent.Intent? = null, allowSave: Boolean = true) {
         val question = q.trim()
         if (question.isBlank() || turns.lastOrNull()?.busy == true) return
         // A short reply to the device agent's question finishes that request ("Set an alarm" → "What time?" → "6:30").
@@ -204,7 +230,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         val genui = app.kept.genui.GenUiEngine(graph)
         graph.scope.launch(Dispatchers.Main) {
             turn.status = "Working out what you need, on this phone"
-            val route = forced?.let { app.kept.agent.Router.Decision(it, "user") } ?: graph.router.route(question)
+            val route = forced?.let { app.kept.agent.Router.Decision(it, "user") } ?: graph.router.route(question, allowSave)
             android.util.Log.i("KeptRouter", "\"$question\" → ${route.intent} (${route.by})")
             when (route.intent) {
                 app.kept.agent.Intent.DEVICE -> {
@@ -253,10 +279,19 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     }
                     turn.busy = false; return@launch
                 }
+                app.kept.agent.Intent.SAVE -> {
+                    // Told, not asked: kept at once as a note (Undo on the card), organised on the phone like any other.
+                    val text = Agent.cleanSave(question)
+                    if (text.isBlank()) { turn.agent = AgentOutcome.Clarify("What should I keep?"); turn.busy = false; return@launch }
+                    turn.status = "Keeping it on this phone"
+                    turn.saved = SavedTurn(graph.notes.addText(text, java.time.LocalDate.now()), text)
+                    turn.busy = false; return@launch
+                }
                 app.kept.agent.Intent.GENERAL -> {
                     turn.status = "Thinking on this phone"
                     val g = GeneralTurn(question); turn.general = g
-                    g.reply = graph.general.answer(question, history(turn))
+                    g.reply = graph.general.answer(question, history(turn), webAvailable = graph.device.canUseCloud,
+                        h24 = android.text.format.DateFormat.is24HourFormat(ctx))
                     turn.busy = false; return@launch
                 }
                 else -> {}
@@ -282,11 +317,92 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             turn.busy = false
         }
     }
+    // ---- one camera: Gemini Nano sorts the photo on the phone; only a meal goes on to the cloud for calories
+    suspend fun keepPhoto(turn: Turn, file: java.io.File, sortedBy: String) {
+        turn.saved = SavedTurn(graph.notes.addPhotoFile(file, java.time.LocalDate.now()), "", file.absolutePath, sortedBy)
+    }
+    suspend fun mealFromPhoto(turn: Turn, file: java.io.File) {
+        val food = app.kept.capture.PhotoSort.moveTo(file, graph.health.newPhotoFile()); turn.photo = food.absolutePath
+        turn.status = "Working out the calories with Gemini"
+        val h = HealthTurn(app.kept.health.HealthRequest.LogFood("photo", null)); h.day = graph.health.day()
+        val o = graph.health.analyzePhoto(food)
+        if (o is app.kept.health.Health.Outcome.NotFood) {
+            // Gemini says it isn't food after all: keep it as a photo instead.
+            val back = app.kept.capture.PhotoSort.moveTo(food, java.io.File(java.io.File(ctx.filesDir, "photos").apply { mkdirs() }, food.name.replace("meal-", "photo-")))
+            turn.photo = back.absolutePath; keepPhoto(turn, back, "Not food, so Kept kept it as a photo.")
+        } else { h.outcome = o; turn.health = h }
+    }
+    fun askPhoto(file: java.io.File) {
+        val turn = Turn("", photo = file.absolutePath); turns += turn
+        graph.scope.launch(Dispatchers.Main) {
+            turn.status = "Looking at your photo on this phone"
+            when (app.kept.capture.PhotoSort.kind(graph.ai, file)) {
+                app.kept.capture.PhotoSort.Kind.MEAL -> mealFromPhoto(turn, file)
+                null -> turn.choice = PhotoChoice(file)
+                else -> keepPhoto(turn, file, "Sorted by Gemini Nano on this phone. Nothing left it.")
+            }
+            turn.busy = false
+        }
+    }
+    fun pickedPhoto(turn: Turn, c: PhotoChoice, meal: Boolean) {
+        turn.busy = true
+        graph.scope.launch(Dispatchers.Main) {
+            if (meal) mealFromPhoto(turn, c.file) else keepPhoto(turn, c.file, "Kept on this phone. Nothing left it.")
+            turn.busy = false
+        }
+    }
+    fun askDoc(uri: android.net.Uri, mime: String?) {
+        if (mime?.startsWith("image/") == true) {
+            graph.scope.launch(Dispatchers.Main) {
+                val f = java.io.File(java.io.File(ctx.filesDir, "photos").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.jpg")
+                val ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    runCatching { ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } } }.isSuccess
+                }
+                if (ok) askPhoto(f)
+            }
+            return
+        }
+        val turn = Turn("Added a document"); turns += turn
+        graph.scope.launch(Dispatchers.Main) {
+            turn.status = "Keeping it on this phone"
+            turn.saved = SavedTurn(graph.notes.addFile(uri, mime, java.time.LocalDate.now()), "", reading = true)
+            turn.busy = false
+        }
+    }
+    photosRef = rememberPhotoTaker(onPhoto = { askPhoto(it) }, onFile = { u, m -> askDoc(u, m) })
+    LaunchedEffect(attach) {
+        when (val a = attach) {
+            is Attach.Photo -> { onConsumed(); askPhoto(java.io.File(a.path)) }
+            is Attach.Doc -> { onConsumed(); askDoc(a.uri, a.mime) }
+            is Attach.Say -> { onConsumed(); ask(a.text) }
+            is Attach.Remind -> { onConsumed(); remind(a.text, a.at, a.briefKey) }
+            is Attach.Event -> { onConsumed(); addEvent(a.title, a.at, a.briefKey) }
+            null -> {}
+        }
+    }
+
     sendVoice = { text -> ask(text) }
+    fun listenNow() {
+        when {
+            voice.listening -> voice.stop()
+            ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> voice.start()
+            else -> { pendingPermission = { ok -> if (ok) voice.start() }; permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+        }
+    }
+    LaunchedEffect(listen) { if (listen) { onConsumed(); listenNow() } }
+    val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // Focus first, then mark it handled: clearing the request changes this effect's key and would cancel the delay.
+    LaunchedEffect(type) { if (type) { kotlinx.coroutines.delay(250); runCatching { inputFocus.requestFocus(); keyboard?.show() }; onConsumed() } }
     LaunchedEffect(voiceError) { voiceError?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show(); voiceError = null } }
     LaunchedEffect(initial) { if (!initial.isNullOrBlank() && turns.lastOrNull()?.question != initial) ask(initial) }
     // Each turn is several list items (day header, question, answer): scroll to the last item, not to the turn's number.
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) { kotlinx.coroutines.delay(50); list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) } }
+    // And again when the newest answer lands (a reminder to confirm, a screen, a kept card), so it isn't left below the fold.
+    val last = turns.lastOrNull()
+    LaunchedEffect(last, last?.busy, last?.agent != null, last?.screen != null, last?.saved != null) {
+        if (last != null && !last.busy) { kotlinx.coroutines.delay(120); list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+    }
 
     Box(Modifier.fillMaxSize().background(t.canvas)) {
     // A soft pastel glow behind the conversation (Gemini / Nova).
@@ -327,20 +443,30 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                                 onCloud = { graph.scope.launch(Dispatchers.Main) { d.understanding = null; turn.busy = true; turn.status = "Asking Gemini in the cloud, names hidden"
                                     showDevice(d, graph.device.understandInCloud(d.request)); turn.busy = false } },
                                 onSearchNotes = { ask(turn.question, app.kept.agent.Intent.MEMORY) },
-                                onOpenClock = { runCatching { ctx.startActivity(android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)) } })
+                                onOpenClock = { timer -> runCatching { ctx.startActivity(android.content.Intent(
+                                    if (timer) android.provider.AlarmClock.ACTION_SHOW_TIMERS else android.provider.AlarmClock.ACTION_SHOW_ALARMS)) } })
                         }
                     }
                     turn.general?.let { g ->
                         Box(Modifier.padding(top = 8.dp)) {
-                            GeneralCard(g, graph.device.canUseCloud,
-                                onCloud = { graph.scope.launch(Dispatchers.Main) { g.cloudBusy = true; g.cloud = graph.general.answerInCloud(g.message, history(turn)); g.cloudBusy = false } },
+                            val needsPlan = g.reply is app.kept.agent.GeneralAgent.Reply.NeedsWeb || g.webOpen
+                            val plan by androidx.compose.runtime.produceState<app.kept.agent.GeneralAgent.WebPlan?>(null, needsPlan, g.include) {
+                                value = if (needsPlan) runCatching { graph.general.webPlan(g.message, history(turn), g.include) }.getOrNull() else null
+                            }
+                            GeneralCard(g, graph.device.canUseCloud, plan,
+                                onSearch = { p -> graph.scope.launch(Dispatchers.Main) { g.webBusy = true; g.web = graph.general.search(p); g.webBusy = false } },
                                 onSearchNotes = { ask(turn.question, app.kept.agent.Intent.MEMORY) })
                         }
                     }
                     turn.health?.let { h -> Box(Modifier.padding(top = 8.dp)) { HealthCard(h, graph, onOpenHealth, onLedger) } }
+                    turn.saved?.let { sv -> Box(Modifier.padding(top = 8.dp)) {
+                        SavedCard(sv, graph, onOpenNote, onAskInstead = if (turn.question.isNotBlank() && sv.photoPath == null && !sv.reading) ({ ask(turn.question, allowSave = false) }) else null,
+                            onAsk = { ask(it) })
+                    } }
+                    turn.choice?.let { c -> Box(Modifier.padding(top = 8.dp)) { PhotoChoiceCard(c, onMeal = { pickedPhoto(turn, c, true) }, onKeep = { pickedPhoto(turn, c, false) }) } }
                     KeptSide(graph, turn, onCite = { c -> trace = turn to c }, onOpenNote = onOpenNote, onOpenActions = onOpenActions,
                         onAsk = { ask(it) }, notif = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                        onCalendar = { d -> addToCalendar(d) })
+                        onCalendar = { d -> addToCalendar(d) }, onReflect = onReflect)
                 }
             }
         }
@@ -350,22 +476,16 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             Box(Modifier.fillMaxWidth().heightIn(min = 28.dp)) {
                 if (draft.isEmpty()) Text(if (voice.listening) "Listening…" else "Ask or tell Kept anything…", style = MaterialTheme.typography.bodyLarge,
                     color = if (voice.listening) t.link else t.faint)
-                BasicTextField(draft, { draft = it }, Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
+                BasicTextField(draft, { draft = it }, Modifier.fillMaxWidth().focusRequester(inputFocus), textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
                     cursorBrush = SolidColor(t.link), maxLines = 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { ask(draft) }))
             }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToolDisc(Icons.Outlined.PhotoCamera, "Add a photo") { onCapture() }
+                AttachButton(photosRef)
                 Spacer(Modifier.width(8.dp))
                 // The mic talks to Kept (on-device speech recognition); "Speak a note" on Home records a voice note.
                 Box(Modifier.size(40.dp).clip(CircleShape).background(if (voice.listening) t.link else t.fill)
-                    .clickable(onClickLabel = if (voice.listening) "Stop listening" else "Speak to Kept") {
-                        when {
-                            voice.listening -> voice.stop()
-                            ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> voice.start()
-                            else -> { pendingPermission = { ok -> if (ok) voice.start() }; permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-                        }
-                    }, contentAlignment = Alignment.Center) {
+                    .clickable(onClickLabel = if (voice.listening) "Stop listening" else "Speak to Kept") { listenNow() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Mic, null, tint = if (voice.listening) t.inkLabel else t.text, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.weight(1f))
@@ -397,11 +517,9 @@ private fun Welcome(starters: List<String>, onPick: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Mascot(120.dp, Modifier.align(Alignment.CenterHorizontally))
         Text("Hi there,", style = MaterialTheme.typography.titleMedium, color = t.muted, modifier = Modifier.padding(top = 4.dp))
-        Text(androidx.compose.ui.text.buildAnnotatedString {
-            append("What should we ")
-            withStyle(SpanStyle(color = t.faint)) { append("remember ") }
-            append("today?")
-        }, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 2.dp, bottom = 18.dp))
+        Text("What's on your mind?", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 2.dp))
+        Text("Ask about your notes, keep something, or have the phone do it.", style = MaterialTheme.typography.bodyMedium, color = t.muted,
+            modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
         starters.forEachIndexed { i, s ->
             Row(Modifier.padding(start = if (i % 2 == 1) 36.dp else 0.dp, bottom = 10.dp).softCard(t).clickable { onPick(s) }
                 .padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -409,7 +527,7 @@ private fun Welcome(starters: List<String>, onPick: (String) -> Unit) {
                     s.startsWith("Who") -> Icons.Outlined.Person to t.violet
                     "receipt" in s -> Icons.Outlined.Description to t.danger
                     "calories" in s -> Icons.Outlined.Restaurant to t.mint
-                    "timer" in s -> Icons.Outlined.Timer to t.link
+                    "timer" in s || "time is it" in s -> Icons.Outlined.Schedule to t.link
                     "spend" in s || "money" in s -> Icons.Outlined.Payments to t.mint
                     s.startsWith("Plan") || "week" in s -> Icons.Outlined.CalendarMonth to t.amber
                     else -> Icons.Outlined.TaskAlt to t.link
@@ -427,7 +545,8 @@ private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
 private fun Mine(turn: Turn) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.End) {
-        Text(turn.question, style = MaterialTheme.typography.bodyLarge, color = t.inkLabel, modifier = Modifier.widthIn(max = 300.dp)
+        turn.photo?.let { p -> Box(Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(24.dp))) { PhotoView(p, maxHeight = 220.dp, maxSide = 640) } }
+        if (turn.question.isNotBlank()) Text(turn.question, style = MaterialTheme.typography.bodyLarge, color = t.inkLabel, modifier = Modifier.widthIn(max = 300.dp)
             .clip(RoundedCornerShape(24.dp)).background(t.mine).padding(horizontal = 18.dp, vertical = 12.dp))
         Text(Instant.ofEpochMilli(turn.at).atZone(ZoneId.systemDefault()).format(TIME).lowercase(), style = MaterialTheme.typography.labelSmall,
             color = t.faint, modifier = Modifier.padding(top = 3.dp, end = 8.dp))
@@ -437,7 +556,8 @@ private fun Mine(turn: Turn) {
 /** Kept's side of a turn: what it's doing, the screen it designed, its cited reply, and what it looked at. */
 @Composable
 private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit,
-                     onAsk: (String) -> Unit, notif: () -> Unit, onCalendar: (app.kept.retrieval.FoundDoc) -> Unit = {}) {
+                     onAsk: (String) -> Unit, notif: () -> Unit, onCalendar: (app.kept.retrieval.FoundDoc) -> Unit = {},
+                     onReflect: ((String) -> Unit)? = null) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -446,6 +566,7 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
             onConfirm = { p -> scope.launch {
                 if (p.args.dueAt != null && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notif()
                 turn.auditId = graph.agent.execute(p)
+                if (turn.auditId != null) briefConfirmed(graph, ctx, turn)
             } },
             onCancel = { turn.agent = null; turn.done = "Cancelled. Nothing was changed." },
             onUndo = { id -> scope.launch { turn.undone = graph.agent.undo(id) } }, onOpenActions = onOpenActions) }
@@ -455,7 +576,9 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                 app.kept.ui.a2ui.KeptSurfaceHost(sc.messages, onEvent = { e ->
                     val c = e.context
                     when (e.type) {
-                        "submit" -> scope.launch { turn.done = runCatching { submitForm(graph, c, ctx, notif) }.getOrElse { "Couldn't do that: ${it.message}" } }
+                        "submit" -> scope.launch {
+                            turn.done = runCatching { submitForm(graph, c, ctx, notif).also { briefConfirmed(graph, ctx, turn) } }.getOrElse { "Couldn't do that: ${it.message}" }
+                        }
                         "prepare" -> scope.launch { (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { onAsk("Prepare me for ${it.canonicalName}") } }
                         "remind" -> (c["text"] as? String)?.let { onAsk("Remind me to ${it.trimEnd('.')}") }
                         "open_note" -> (c["noteId"] as? Number)?.toLong()?.let(onOpenNote)
@@ -466,8 +589,8 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
         }
 
         turn.outcome?.takeUnless { it is AskOutcome.NotFound && turn.screen != null }?.let { o -> Reply(o, onCite) }
-        (turn.outcome as? AskOutcome.Documents)?.docs?.forEach { d ->
-            DocResultCard(d, onOpen = { onOpenNote(d.noteId) }, onAddToCalendar = { onCalendar(d) })
+        (turn.outcome as? AskOutcome.Documents)?.docs?.takeIf { it.isNotEmpty() }?.let { docs ->
+            DocResultsCard(docs, onOpen = { onOpenNote(it.noteId) }, onAddToCalendar = { onCalendar(it) })
         }
         if (turn.busy) Dots()
         turn.done?.let { d ->
@@ -492,11 +615,14 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
             if (o is AskOutcome.Found) shown.forEach { c -> NotePhoto(graph, c.result.noteId) }
         }
         val meta = buildList {
-            turn.screen?.let { add(if (it.source == "cloud") "Screen designed by Gemini from the shape of your data" else "Screen built on this phone") }
+            turn.screen?.let { add(if (it.source == "cloud") "Laid out by Gemini, which saw no names or values" else "Laid out on this phone") }
             (o as? AskOutcome.Answer)?.let { add(if (it.source == Source.IN_CLOUD) "Answered by cloud Gemini with names hidden" else "Answered on this phone") }
         }
         if (meta.isNotEmpty() && !turn.busy) Text(meta.joinToString(". ") + ".", style = MaterialTheme.typography.labelSmall, color = t.faint,
             modifier = Modifier.padding(horizontal = 12.dp))
+        // R7.8: the phone's model saw a handful of notes; a question about weeks or months gets Reflect's whole view.
+        if (onReflect != null && !turn.busy && (o is AskOutcome.Answer || o is AskOutcome.NotFound) &&
+            app.kept.agent.RouterRules.spansWeeks(turn.question)) Box(Modifier.padding(top = 4.dp)) { ReflectOffer { onReflect(turn.question) } }
     }
 }
 
@@ -513,7 +639,7 @@ private fun Reply(o: AskOutcome, onCite: (Citation) -> Unit) {
         is AskOutcome.Documents -> {
             val about = o.query.about.takeIf { it.isNotEmpty() }?.joinToString(" ") { "“$it”" }?.let { " that mentions $it" } ?: ""
             if (o.docs.isEmpty()) "I couldn't find a ${o.query.label}$about on this phone." to false
-            else (if (o.docs.size == 1) "Here's the ${o.query.label}$about." else "Here's what I found, best match first.") to false
+            else (if (o.docs.size == 1) "Here's the ${o.query.label}$about." else if (o.query.newest) "Here's your latest ${o.query.label}, then the ones before." else "Here's what I found, best match first.") to false
         }
     }
     val link = TextLinkStyles(SpanStyle(color = t.link, fontWeight = FontWeight.SemiBold))
@@ -643,6 +769,11 @@ private fun NotePhoto(graph: AppGraph, noteId: Long) {
 }
 
 /** A GenUI form was submitted: validate on-device and act (the user already reviewed and confirmed the fields). */
+/** A Home suggestion acted on here is done once the user confirms it (not when they tapped it on Home). */
+private fun briefConfirmed(graph: AppGraph, ctx: android.content.Context, turn: Turn) {
+    turn.briefKey?.let { app.kept.genui.Brief(graph, ctx).mark(it, "done"); turn.briefKey = null }
+}
+
 private suspend fun submitForm(graph: AppGraph, f: Map<String, Any?>, ctx: android.content.Context, askNotif: () -> Unit): String {
     fun v(k: String) = f[k]?.toString()?.trim().orEmpty()
     val fmt = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.UK)
@@ -673,5 +804,18 @@ private suspend fun submitForm(graph: AppGraph, f: Map<String, Any?>, ctx: andro
             "Logged £%.2f for %s.".format(amt, v("what"))
         }
         else -> error("unknown form")
+    }
+}
+
+/** Under an answer about weeks or months: Reflect looks across all of them (in the cloud, redacted, after a preview). */
+@Composable
+private fun ReflectOffer(onClick: () -> Unit) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().softCard(t).clickable(onClickLabel = "Reflect on this", onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconDisc(Icons.Outlined.Insights, t.violet, 36.dp); Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Reflect on this", style = MaterialTheme.typography.titleSmall)
+            Text("That answer used a few notes. Reflect looks across all your weeks, without your names or words.", style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
     }
 }

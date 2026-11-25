@@ -170,11 +170,24 @@ class AiClient(
     }
 
     /** Router (raw message, so ONLY_ON_DEVICE): device | memory | general. */
-    suspend fun route(message: String): AiResult<RouteDecision> {
+    suspend fun route(message: String, withSave: Boolean = true): AiResult<RouteDecision> {
         val t0 = SystemClock.elapsedRealtime()
         return nanoRetry {
-            val r = onDevice.generateObject(RouteDecision.firebaseAISchema(), Prompts.route(message))
+            val r = onDevice.generateObject(RouteDecision.firebaseAISchema(), Prompts.route(message, withSave))
             AiResult(r.getObject() ?: RouteDecision("memory"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /**
+     * What a photo shows, decided by Gemini Nano on the phone (ONLY_ON_DEVICE), so only meals go on to the cloud:
+     * receipts, letters and everything else never leave the phone.
+     */
+    suspend fun photoKind(photo: android.graphics.Bitmap): AiResult<PhotoKind> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry {
+            val c = com.google.firebase.ai.type.content { image(photo); text(Prompts.photoKind()) }
+            val r = onDevice.generateObject(PhotoKind.firebaseAISchema(), c)
+            AiResult(r.getObject() ?: PhotoKind("other"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
         }
     }
 
@@ -196,14 +209,35 @@ class AiClient(
         }
     }
 
-    /** General agent in the cloud: ONLY_IN_CLOUD over a sealed, redacted payload (the user asked for it). */
-    suspend fun generalCloud(payload: CloudPayload): AiResult<String> {
+    /**
+     * Web search (Firebase AI Logic grounding with Google Search, ONLY_IN_CLOUD) over a sealed, redacted payload; the user
+     * tapped for it. Returns the answer with what Google requires an app to show: the sources, which sentence each one
+     * supports, and the Search suggestions widget.
+     */
+    suspend fun webSearch(payload: CloudPayload): AiResult<WebGrounded> {
         requireCloud()
         val t0 = SystemClock.elapsedRealtime()
+        suspend fun run(modelName: String) = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = modelName, tools = listOf(com.google.firebase.ai.type.Tool.googleSearch()),
+        ).generateContent(payload.text)
         try {
-            val r = cloudCall { it.generateContent(payload.text) }
-            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
+            // Search quota is per model on the Gemini API: when the main model's is used up (or it's busy), try the fallback.
+            val r = try { run(cloudModelName).also { lastCloudModel = cloudModelName } } catch (e: Exception) {
+                val m = e.message.orEmpty().lowercase()
+                android.util.Log.w("KeptWeb", "$cloudModelName: ${e.javaClass.simpleName}: ${m.take(200)}")
+                if (e is com.google.firebase.ai.type.QuotaExceededException || "quota" in m || "high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m)
+                    run(policy().cloudFallbackModel).also { lastCloudModel = policy().cloudFallbackModel }
+                else throw e
+            }
+            val g = r.candidates.firstOrNull()?.groundingMetadata
+            return AiResult(WebGrounded(
+                text = r.text?.trim().orEmpty(),
+                sources = g?.groundingChunks.orEmpty().map { c -> WebSource(c.web?.title ?: c.web?.domain ?: "Source", c.web?.uri, c.web?.domain) },
+                supports = g?.groundingSupports.orEmpty().mapNotNull { s -> s.segment.text.takeIf { it.isNotBlank() }?.let { it to s.groundingChunkIndices } },
+                queries = g?.webSearchQueries.orEmpty(),
+                widget = g?.searchEntryPoint?.renderedContent,
+            ), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { android.util.Log.w("KeptWeb", "web search failed: ${e.javaClass.simpleName}: ${e.message?.take(400)}"); throw AiException(classify(e), e) }
     }
 
     /**
@@ -320,7 +354,8 @@ class AiClient(
             val m = buildString { var c: Throwable? = e; while (c != null) { append(c.message ?: ""); append(' '); c = c.cause } }
             return when {
                 "BACKGROUND_USE_BLOCKED" in m -> AiFailure.BACKGROUND_BLOCKED
-                "QUOTA_EXCEEDED" in m || "BATTERY_USE_QUOTA" in m -> AiFailure.QUOTA
+                "QUOTA_EXCEEDED" in m || "BATTERY_USE_QUOTA" in m || e is com.google.firebase.ai.type.QuotaExceededException ||
+                    "exceeded your current quota" in m -> AiFailure.QUOTA
                 "ErrorCode 9]" in m || "BUSY" in m -> AiFailure.BUSY
                 "ErrorCode 11]" in m -> AiFailure.POLICY
                 "606" in m || "FEATURE_NOT_FOUND" in m || "NOT_AVAILABLE" in m || "not downloaded" in m.lowercase() -> AiFailure.MODEL_UNAVAILABLE
@@ -329,3 +364,10 @@ class AiClient(
         }
     }
 }
+
+/** One web page Google Search grounded an answer on. [uri] opens it (a Google redirect to the page). */
+data class WebSource(val title: String, val uri: String?, val domain: String?)
+
+/** A grounded answer: text, sources, which sentence each source supports (segment text → source indices), the widget. */
+data class WebGrounded(val text: String, val sources: List<WebSource>, val supports: List<Pair<String, List<Int>>>,
+                       val queries: List<String>, val widget: String?)

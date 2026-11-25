@@ -60,9 +60,9 @@ import java.util.Locale
 
 /** The title a note shows in lists: a photo or document's own title (from NoteDoc), else its first sentence. */
 fun listTitle(n: NoteRow, doc: DocTitle?): Pair<String, String> {
-    if (doc != null && doc.title.isNotBlank()) return doc.title to ""
+    if (doc != null && (doc.title.isNotBlank() || doc.merchant != null)) return DocNames.of(doc.type, doc.title, doc.merchant).let { it.title to it.what }
     if (n.text.isBlank()) return (if (n.kind == Note.Kind.PHOTO || n.kind == Note.Kind.DOCUMENT) "Reading it on this phone…" else "Transcribing…") to ""
-    return noteTitle(n.text)
+    return shortNoteTitle(n.text)
 }
 
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
@@ -70,7 +70,7 @@ fun timeOf(n: NoteRow): String = Instant.ofEpochMilli(n.createdAt).atZone(ZoneId
 
 /** A small square preview: the photo or the PDF's first page; otherwise the kind's icon. */
 @Composable
-fun NoteThumb(n: NoteRow, size: androidx.compose.ui.unit.Dp = 48.dp) {
+fun NoteThumb(n: NoteRow, size: androidx.compose.ui.unit.Dp = 48.dp, paper: Boolean = n.kind == Note.Kind.DOCUMENT) {
     val t = LocalTokens.current
     val visual = n.mediaPath != null && (n.kind == Note.Kind.PHOTO || n.kind == Note.Kind.DOCUMENT)
     val bmp by produceState<android.graphics.Bitmap?>(null, n.mediaPath) {
@@ -83,7 +83,9 @@ fun NoteThumb(n: NoteRow, size: androidx.compose.ui.unit.Dp = 48.dp) {
     if (b != null) Box(Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(t.fill)
         .border(1.dp, t.line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
         // Paper (receipts, letters) is mostly white: inset it on a tinted tile so it reads as a thumbnail, not noise.
-        Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size - 10.dp).clip(RoundedCornerShape(8.dp)))
+        // A receipt or letter: its top (the shop or sender) reads best; a photo: its middle.
+        Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, alignment = if (paper) Alignment.TopCenter else Alignment.Center,
+            modifier = Modifier.size(size - 10.dp).clip(RoundedCornerShape(8.dp)))
     }
     else IconDisc(kindIcon(n.kind), kindTint(n.kind, t), size)
 }
@@ -98,17 +100,16 @@ fun NoteListRow(n: NoteRow, doc: DocTitle?, onClick: () -> Unit) {
     val t = LocalTokens.current
     val (title, rest) = listTitle(n, doc)
     val detail = when {
-        doc != null -> NoteDocLabel(doc.type)
+        doc != null -> rest
         rest.isNotBlank() -> rest.replace('\n', ' ')
-        n.status == Note.Status.PROCESSED && n.factCount > 0 -> "${n.factCount} remembered"
         else -> kindLabel(n.kind)
     }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        NoteThumb(n)
+        NoteThumb(n, paper = doc != null && doc.type != app.kept.data.NoteDoc.Type.PHOTO)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
@@ -128,7 +129,7 @@ private fun NoteDocLabel(type: String) = app.kept.data.NoteDoc.Type.label(type)
 @Composable
 fun NoteGroup(rows: List<NoteRow>, docs: Map<Long, DocTitle>, onOpen: (Long) -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().softCard(t).padding(vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().flatCard(t).padding(vertical = 4.dp)) {
         rows.forEachIndexed { i, n ->
             NoteListRow(n, docs[n.id]) { onOpen(n.id) }
             if (i < rows.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 74.dp).height(1.dp).background(t.line))
@@ -153,7 +154,7 @@ fun NotesScreen(notes: List<NoteRow>, docs: Map<Long, DocTitle>, onOpen: (Long) 
             (q.isEmpty() || n.text.lowercase().contains(q) || docs[n.id]?.title?.lowercase()?.contains(q) == true) }
     }
     val present = remember(notes) { notes.map { it.kind }.toSet() }
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.notes).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

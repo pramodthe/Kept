@@ -57,6 +57,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicTextField
 import app.kept.AppGraph
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -72,10 +77,14 @@ val MOODS = listOf("calm", "happy", "tired", "anxious", "low")
 @Composable
 fun DateMoodRow(date: LocalDate, onDate: (LocalDate) -> Unit, mood: String?, onMood: (String?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        AssistChip(onClick = { picking = true }, label = { Text(dayLabel(date.toString())) },
-            leadingIcon = { Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp)) })
-        MOODS.forEach { m -> FilterChip(selected = mood == m, onClick = { onMood(if (mood == m) null else m) }, label = { Text(m) }) }
+    val t = LocalTokens.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(t.card).clickable(onClickLabel = "Change the date") { picking = true }
+            .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(16.dp)); Spacer(Modifier.size(6.dp))
+            Text(dayLabel(date.toString()), style = MaterialTheme.typography.labelLarge)
+        }
+        MOODS.forEach { m -> ChoicePill(m.replaceFirstChar { it.uppercase() }, mood == m) { onMood(if (mood == m) null else m) } }
     }
     if (picking) {
         val state = rememberDatePickerState(
@@ -104,26 +113,21 @@ fun WriteScreen(graph: AppGraph, onDone: (Long?) -> Unit) {
     var text by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now()) }
     var mood by remember { mutableStateOf<String?>(null) }
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text("New note") },
-            navigationIcon = { IconButton(onClick = { onDone(null) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
-            actions = {
-                Button(enabled = text.isNotBlank(), onClick = {
-                    scope.launch { onDone(graph.notes.addText(text, date, mood)) }
-                }, modifier = Modifier.padding(end = 8.dp)) { Text("Keep") }
-            },
-        )
-    }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp).fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DateMoodRow(date, { date = it }, mood, { mood = it })
-            OutlinedTextField(
-                value = text, onValueChange = { text = it },
-                placeholder = { Text("What happened? Who did you see? What do you need to remember?") },
-                modifier = Modifier.fillMaxWidth().weight(1f), textStyle = MaterialTheme.typography.bodyLarge,
-            )
-            PrivacyNote()
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().pageWash(t, Fur.notes).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SubpageBar("New note", onBack = { onDone(null) }) {
+            InkPill("Keep", enabled = text.isNotBlank()) { scope.launch { onDone(graph.notes.addText(text, date, mood)) } }
         }
+        DateMoodRow(date, { date = it }, mood, { mood = it })
+        // A page to write on: white, no box around it, the words in the note's own type.
+        Box(Modifier.fillMaxWidth().weight(1f).clip(CardRadius).background(t.card).padding(20.dp)) {
+            if (text.isEmpty()) Text("What happened? Who did you see? What do you need to remember?", style = WordsStyle.copy(fontSize = 18.sp, lineHeight = 26.sp), color = t.faint)
+            androidx.compose.foundation.text.BasicTextField(text, { text = it }, textStyle = WordsStyle.copy(fontSize = 18.sp, lineHeight = 26.sp, color = t.text),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(t.link), modifier = Modifier.fillMaxSize())
+        }
+        PrivacyNote()
+        Spacer(Modifier.size(4.dp))
     }
 }
 
@@ -173,23 +177,22 @@ fun VoiceScreen(graph: AppGraph, onDone: (Long?) -> Unit) {
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Voice note") },
-            navigationIcon = { IconButton(onClick = { graph.recorder.stop(); onDone(null) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } })
-    }) { pad ->
-        Column(Modifier.padding(pad).padding(24.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val t = LocalTokens.current
+    Box(Modifier.fillMaxSize().pageWash(t, Fur.you)) {
+        Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            SubpageBar("Voice note", onBack = { graph.recorder.stop(); onDone(null) })
             DateMoodRow(date, { date = it }, mood, { mood = it })
             Spacer(Modifier.weight(1f))
             val pulse by animateFloatAsState(if (phase == "recording") 1f + level * 0.6f else 1f, label = "pulse")
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(200.dp)) {
-                Box(Modifier.size(140.dp).scale(pulse).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer))
+                Box(Modifier.size(140.dp).scale(pulse).clip(CircleShape).background(if (phase == "recording") t.danger.copy(alpha = 0.14f) else t.violet.copy(alpha = 0.12f)))
                 IconButton(
                     enabled = hasMic && phase in setOf("idle", "recording", "error"),
                     onClick = { if (phase == "recording") stop() else start() },
-                    modifier = Modifier.size(104.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.size(104.dp).clip(CircleShape).background(if (phase == "recording") t.danger else t.ink),
                 ) {
                     Icon(if (phase == "recording") Icons.Outlined.Stop else Icons.Outlined.Mic,
-                        if (phase == "recording") "Stop" else "Record", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(48.dp))
+                        if (phase == "recording") "Stop" else "Record", tint = t.inkLabel, modifier = Modifier.size(48.dp))
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -203,7 +206,7 @@ fun VoiceScreen(graph: AppGraph, onDone: (Long?) -> Unit) {
                 style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.weight(1f))
-            Text("The audio never leaves your phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("The recording never leaves your phone.", style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.padding(bottom = 16.dp))
         }
     }
 }

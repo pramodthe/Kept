@@ -27,7 +27,7 @@ data class CalEvent(val title: String, val start: LocalDateTime, val end: LocalD
 sealed interface DeviceResult {
     /** Kept did it. [undo] when Android lets it be reversed. */
     data class Done(val message: String, val undo: DeviceUndo? = null, val events: List<CalEvent>? = null,
-                    val free: List<Pair<LocalDateTime, LocalDateTime>>? = null, val clock: Boolean = false) : DeviceResult
+                    val free: List<Pair<LocalDateTime, LocalDateTime>>? = null, val clock: Boolean = false, val timer: Boolean = false) : DeviceResult
     /** Another app is open, prefilled; the user finishes there (T2, or Kept's fallback). */
     data class Opened(val message: String) : DeviceResult
     data class NeedsPermission(val permissions: List<String>, val why: String, val skipLabel: String) : DeviceResult
@@ -54,7 +54,7 @@ class DeviceExecutor(private val context: Context) {
             DeviceTool.SET_TIMER -> {
                 val i = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, p.seconds!!).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 a["label"]?.let { i.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-                if (start(i)) DeviceResult.Done("Timer set for ${DeviceValidator.duration(p.seconds)}", clock = true)
+                if (start(i)) DeviceResult.Done("Timer set for ${DeviceValidator.duration(p.seconds)}", clock = true, timer = true)
                 else DeviceResult.Failed("No clock app on this phone can set timers.")
             }
             DeviceTool.SET_ALARM -> {

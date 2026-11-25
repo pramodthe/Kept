@@ -86,6 +86,8 @@ data class Reflection(
 @Serializable
 @Generable(description = "One observation about the user's life")
 data class Claim(
+    @Guide(description = "A short headline for this observation, at most 6 words, in plain words. Keep tokens like [PERSON_n] unchanged.")
+    val headline: String = "",
     @Guide(description = "One or two sentences addressed to the user as 'you'. Keep tokens like [PERSON_n] unchanged.")
     val text: String,
     @Guide(description = "Ids of the facts that support this observation, exactly as written in the outline, e.g. f12")
@@ -152,9 +154,19 @@ data class XRelation(
 @Serializable
 @Generable(description = "Which helper should handle the user's message")
 data class RouteDecision(
-    @Guide(description = "One of: device, memory, health, general")
+    @Guide(description = "One of: device, memory, health, save, general")
     val intent: String,
 )
+
+/** One camera for everything: Gemini Nano sorts the photo on the phone before anything else happens. */
+@Serializable
+@Generable(description = "What a photo mainly shows")
+data class PhotoKind(
+    @Guide(description = "One of: meal (food or a drink on a plate, in a bowl, a box or a cup, ready to eat), document (a receipt, letter, bill, ticket, form, label, screen or any page with writing), other (anything else)")
+    val kind: String,
+) {
+    companion object
+}
 
 /**
  * Gemini Nano has no function calling on Android (Firebase AI Logic hybrid, on-device), so device actions use

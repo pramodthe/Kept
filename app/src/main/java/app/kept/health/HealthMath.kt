@@ -51,12 +51,13 @@ object HealthMath {
         val raw = when (p.goal) { "lose" -> t - daily; "gain" -> t + daily; else -> t }
         val floor = floor(p.sex)
         val kcal = maxOf(raw, floor)
+        fun k(v: Int) = "%,d".format(java.util.Locale.UK, v)
         val why = when (p.goal) {
-            "lose" -> "About $t kcal a day keeps your weight steady; $daily less loses about ${fmt(p.weeklyRateKg)} kg a week"
-            "gain" -> "About $t kcal a day keeps your weight steady; $daily more gains about ${fmt(p.weeklyRateKg)} kg a week"
-            else -> "About $t kcal a day keeps your weight steady"
+            "lose" -> "About ${k(t)} kcal a day keeps your weight steady; ${k(daily)} less loses about ${fmt(p.weeklyRateKg)} kg a week"
+            "gain" -> "About ${k(t)} kcal a day keeps your weight steady; ${k(daily)} more gains about ${fmt(p.weeklyRateKg)} kg a week"
+            else -> "That's about what keeps your weight steady"
         }
-        return Target(kcal, if (raw < floor) "$why. Kept doesn't suggest less than $floor kcal a day." else why, raw < floor)
+        return Target(kcal, if (raw < floor) "$why. Kept doesn't suggest less than ${k(floor)} kcal a day." else why, raw < floor)
     }
 
     /** kcal burned by walking, when nothing measured it: about 0.0005 kcal per step per kg (≈ 350 kcal for 10,000 steps at 70 kg). */

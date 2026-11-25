@@ -85,15 +85,17 @@ object Prompts {
         Question: {{question}}
     """, "sources" to sources, "question" to question)
 
-    const val REFLECT_VERSION = "reflect.v1"
+    const val REFLECT_VERSION = "reflect.v3"
 
-    /** Reflect (design.md §6.5): redacted, quote-free outline of facts grouped by week. */
+    /**
+     * Reflect (R8, R26.5): a redacted subgraph, never quotes or note text. First the people and how they relate, then
+     * one line per fact by week, each marked with what the graph knows: a promise kept or still open, a plan replaced,
+     * one thing leading to another.
+     */
     fun reflect(question: String, window: String, outline: String): String = fill("""
-        You help someone notice patterns in their own life. Below is a redacted outline of facts from their
-        private diary for $window, grouped by week. People, places and organisations appear only as tokens
-        like [PERSON_n] (n is a number); keep the tokens exactly as written and never guess who they are.
-        Reason about patterns across weeks: what repeats, what changed, what seems connected.
-        Every claim must cite the fact ids (like f12) that support it. Do not invent facts.
+        You help someone see patterns in their own life. Below is a redacted outline of what Kept, their private notes app, learned from their notes, receipts and documents for $window: first the people in it and how they relate to the user ("you"), then one line per fact, week by week. A line may say that a promise was kept or is still open, that a plan was later replaced, or that one thing led to another.
+        People, places, organisations and other names appear only as tokens like [PERSON_n] or [NAME_n] (n is a number). Keep the tokens exactly as written and never guess who or what they are.
+        Answer their question with 2 to 5 observations about patterns across the weeks: what repeats, what changed, what seems connected. Give each a headline of at most 6 words and one or two sentences that speak to them as "you". Cite the fact ids (like f12) behind each observation. Do not invent facts.
         Be warm and specific, not clinical. Do not give medical advice.
 
         Outline:
@@ -179,18 +181,31 @@ object Prompts {
     """, "meal" to description)
 
     /** Trims the template's indentation first, then inserts user content verbatim (multi-line safe). */
-    const val ROUTE_VERSION = "route.v2"
+    const val ROUTE_VERSION = "route.v4"
 
-    /** Router (spec/agent-architecture.md §3.1): only for messages the rules could not place. */
-    fun route(message: String): String = fill("""
+    /**
+     * Router (spec/agent-architecture.md §3.1): only for messages the rules could not place. [withSave] false leaves out
+     * `save`, for a message that is a request or a question (asked again when Nano chose `save` for one).
+     */
+    fun route(message: String, withSave: Boolean = true): String = fill("""
         Kept is a private assistant on the user's phone. Decide which helper should handle this message.
         - device: the user wants the phone to DO something now: alarm, timer, flashlight, calendar, call, text, email, maps, directions, settings, music, volume, open an app, take a photo.
-        - memory: the user asks about their OWN life: their notes, people they know, what they did, said, decided, bought or promised, or plans they made.
-        - health: the user's own food, calories, diet, weight, steps, exercise or fitness.
+        - memory: the user ASKS about their OWN life: their notes, people they know, what they did, said, decided, bought or promised, or plans they made.
+        - health: the user's own food, calories, diet, weight, steps, exercise or fitness.{{save}}
         - general: anything else: facts about the world, explanations, advice, writing help, maths, jokes, chit-chat.
 
         Message: {{message}}
-    """, "message" to message)
+    """, "message" to message, "save" to if (withSave) "\n- save: the user TELLS Kept something about their life to keep, and asks nothing: a fact, a plan, what happened, a promise, a number, where they put something. Never a request or a command." else "")
+
+    const val PHOTO_KIND_VERSION = "photokind.v1"
+
+    /** Sorts a photo on the phone: a meal goes to the health agent, anything else is kept as a note. */
+    fun photoKind(): String = fill("""
+        Look at this photo and say what it mainly shows.
+        - meal: food or a drink someone is about to eat or has just eaten (a plate, a bowl, a takeaway box, a snack, a coffee).
+        - document: a receipt, letter, bill, ticket, form, prescription, label, screenshot or any page where the writing matters.
+        - other: anything else (people, places, things, pets).
+    """)
 
     const val DEVICE_VERSION = "device.v3"
 
@@ -233,11 +248,25 @@ object Prompts {
         Answer the user's message directly and briefly: at most 120 words, plain sentences, no headings.
         This reply does not use the user's notes. Never invent facts about the user or the people they know; if they ask about their own life, say you can look it up in their notes.
         For health questions give general information only and suggest asking a doctor or pharmacist about their own situation.
-        You cannot see live data (weather, news, prices); say so if asked. If you don't know, say so.
+        You cannot see live data (weather, news, prices, opening hours); if asked, say briefly that Kept can search the web for it. If you don't know, say so.
         {{history}}
         User: {{message}}
         Kept:
     """, "message" to message, "today" to today, "history" to history)
+
+    const val WEB_VERSION = "web.v1"
+
+    /** Web search (cloud Gemini grounded on Google Search): the user's question, redacted, plus the date and their time zone. */
+    fun webSearch(message: String, today: String, zone: String, history: String): String = fill("""
+        You are Kept, a friendly assistant on the user's phone. It is {{today}} in the user's time zone ({{zone}}).
+        Search Google and answer with current, accurate information. Answer directly and briefly: at most 120 words, plain
+        sentences, no headings, no markdown, no lists unless they ask for one. Use the user's time zone for times and
+        dates unless they name another place. Some names appear as tokens like [PLACE_1] or [PERSON_1]: keep them exactly
+        as written and never guess what they stand for; if the answer depends on one, say what you'd need to know.
+        {{history}}
+        User: {{message}}
+        Kept:
+    """, "message" to message, "today" to today, "zone" to zone, "history" to history)
 
     const val HEALTH_VERSION = "health.v2"
 

@@ -268,12 +268,17 @@ class Agent(
 
     companion object {
         /** Cheap check before spending a Nano call: does this read like an instruction rather than a question? */
-        private val ACTION_START = Regex("^\\s*(remind me|add (a |an |another )?(quick )?(to-?do|reminder|task|note)|new (to-?do|reminder|task|note)\\b|(create|take|make|jot down|write) (a |an )?(quick )?note|note that|note to self|jot down|write down|mark|tick off|i've (done|paid|finished|called|sent)|move|reschedule|rename|delete|trash|restore|undelete|append|add to (my|the) note|set (a )?reminder)", RegexOption.IGNORE_CASE)
+        private val ACTION_START = Regex("^\\s*(remind me|remember to|don't forget to|add (a |an |another )?(quick )?(to-?do|reminder|task|note)|new (to-?do|reminder|task|note)\\b|(create|take|make|jot down|write) (a |an )?(quick )?note|note that|note to self|jot down|write down|mark|tick off|i've (done|paid|finished|called|sent)|move|reschedule|rename|delete|trash|restore|undelete|append|add to (my|the) note|set (a )?reminder)", RegexOption.IGNORE_CASE)
         fun looksLikeAction(text: String) = ACTION_START.containsMatchIn(text)
 
-        private val COMMAND_WORDS = Regex("^(?:please\\s+)?(?:(?:add|take|make|create|write|jot down|new)\\s+(?:a\\s+|an\\s+|another\\s+)?(?:quick\\s+)?(?:note|to-?do|reminder|task)(?:\\s+(?:to self|for me))?|note to self|note that|jot down|write down|remind me)\\s*(?:(?:to|that|saying|about)\\b|[:,-])?\\s*",
+        private val COMMAND_WORDS = Regex("^(?:please\\s+)?(?:(?:add|take|make|create|write|jot down|new)\\s+(?:a\\s+|an\\s+|another\\s+)?(?:quick\\s+)?(?:note|to-?do|reminder|task)(?:\\s+(?:to self|for me))?|note to self|note that|jot down|write down|remind me|remember|don't forget)\\s*(?:(?:to|that|saying|about)\\b|[:,-])?\\s*",
             RegexOption.IGNORE_CASE)
         /** The model sometimes copies the whole request: "Add a note to call my parents" is saved as "Call my parents". */
         fun cleanText(text: String): String = text.trim().replace(COMMAND_WORDS, "").trim().trimEnd('.').replaceFirstChar { it.uppercase() }
+
+        private val SAVE_WORDS = Regex("^(?:(?:hey|hi|ok|okay)\\b,?\\s*)?(?:kept\\b,?\\s*)?(?:please\\s+)?(?:remember(?:\\s+that)?|don't forget that|note to self|note(?:\\s+that)?|jot (?:this |that )?down|write (?:this |that )?down|(?:add|take|make|create|write|new)\\s+(?:a |an |another )?(?:quick\\s+)?note(?:\\s+(?:to self|for me))?|save (?:this|that)|keep (?:this|that))\\b\\s*(?:(?:to|that|saying|about)\\b|[:,-])?\\s*",
+            RegexOption.IGNORE_CASE)
+        /** What to keep when the user says "Remember that Mum's birthday is 3 March": "Mum's birthday is 3 March". */
+        fun cleanSave(text: String): String = text.trim().replace(SAVE_WORDS, "").trim().trimEnd('.').replaceFirstChar { it.uppercase() }
     }
 }

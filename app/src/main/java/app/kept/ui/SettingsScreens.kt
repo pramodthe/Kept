@@ -1,6 +1,12 @@
 package app.kept.ui
 
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Assistant
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -31,6 +37,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
@@ -69,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.room.withTransaction
 import androidx.work.WorkManager
 import app.kept.AppGraph
@@ -100,64 +114,79 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
     var demo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { nano = graph.ai.modelStatus() }
 
-    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Spacer(Modifier.height(8.dp))
-        Text("Kept", style = MaterialTheme.typography.headlineMedium)
-        Text("Remembers for you. Tells no one.", style = MaterialTheme.typography.titleLarge)
-        Text("Say or write anything — Kept turns it into memories you can ask about. Your notes are understood by Gemini Nano on this phone. " +
-            "Only if you explicitly ask for a deeper reflection does a redacted outline (no names, no quotes) go to the cloud — and you see it first.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        StepCard("1 · On-device AI (Gemini Nano)", nano.contains("AVAILABLE") && !nano.contains("UN"), when {
-            nanoProgress in 0f..0.999f -> "Downloading… ${(nanoProgress * 100).toInt()}%"
-            else -> "Status: $nano"
-        }, nanoProgress) {
-            OutlinedButton(onClick = {
-                scope.launch {
-                    graph.ai.downloadModel()?.collect { s ->
-                        when (s) {
-                            is DownloadStatus.DownloadStarted -> nanoProgress = 0f
-                            is DownloadStatus.DownloadInProgress -> nanoProgress = 0.5f
-                            is DownloadStatus.DownloadCompleted -> nanoProgress = 1f
-                            is DownloadStatus.DownloadFailed -> nano = "download failed"
-                            else -> {}
-                        }
-                    }
-                    val ms = runCatching { graph.ai.warmUp() }.getOrNull()
-                    nano = graph.ai.modelStatus() + (ms?.let { " · warmed up in $it ms" } ?: "")
+    val t = LocalTokens.current
+    val nanoReady = nano.contains("AVAILABLE") && !nano.contains("UN")
+    val searchReady = embedder == "ready" || embedder.startsWith("verified") || embedder.startsWith("downloaded")
+    fun getNano() = scope.launch {
+        graph.ai.downloadModel()?.collect { st ->
+            when (st) {
+                is DownloadStatus.DownloadStarted -> nanoProgress = 0f
+                is DownloadStatus.DownloadInProgress -> nanoProgress = 0.5f
+                is DownloadStatus.DownloadCompleted -> nanoProgress = 1f
+                is DownloadStatus.DownloadFailed -> nano = "download failed"
+                else -> {}
+            }
+        }
+        runCatching { graph.ai.warmUp() }
+        nano = graph.ai.modelStatus()
+    }
+    fun getSearch() = scope.launch {
+        embedProgress = 0f
+        embedder = try { ModelDownloader.download(ctx, onProgress = { embedProgress = it }) } catch (e: Exception) { embedProgress = -1f; "failed: ${e.message}" }
+        app.kept.pipeline.EmbedWorker.kick(ctx)
+    }
+    Column(Modifier.fillMaxSize().pageWash(t, Fur.welcome, 0.26f).systemBarsPadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Spacer(Modifier.height(24.dp))
+            Mascot(112.dp)
+            Text("Remembers for you.\nTells no one.", style = MaterialTheme.typography.displaySmall)
+            Text("Tell it anything, by voice, text or photo. It keeps it, organises it and finds it again when you ask, all on this phone.",
+                style = MaterialTheme.typography.bodyLarge, color = t.muted)
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.fillMaxWidth().flatCard(t).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SetupRow(Icons.Outlined.PhoneAndroid, "Understands your notes on this phone", when {
+                    nanoReady -> "Ready"; nanoProgress in 0f..0.999f -> "Getting it ready…"; nano == "checking…" -> "Checking…"; else -> "Needs a one-time download"
+                }, nanoReady, nanoProgress, if (nanoReady || nanoProgress in 0f..0.999f) null else ("Get it" to { getNano() }))
+                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(t.line))
+                SetupRow(Icons.Outlined.Search, "Finds notes by meaning", when {
+                    searchReady -> "Ready"; embedProgress in 0f..0.999f -> "Downloading… ${(embedProgress * 100).toInt()}%"; embedder.startsWith("failed") -> "Didn't download. Try again."
+                    else -> "A 184 MB download, once"
+                }, searchReady, embedProgress, if (searchReady || embedProgress in 0f..0.999f) null else ("Download" to { getSearch() }))
+                Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(t.line))
+                SetupRow(Icons.Outlined.Lock, "Asks before anything leaves", "Only Reflect and web search use the cloud, names hidden, and you see what goes first.", true, -1f, null)
+            }
+            // Optional: a ready-made memory to try Kept with, before writing anything.
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(t.violet.copy(alpha = 0.08f))
+                .clickable(enabled = demo == null) { scope.launch { val n = DemoMemoryLoader.load(ctx, graph); demo = "Added $n demo notes. Kept is organising them now." } }
+                .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconDisc(Icons.Outlined.AutoAwesome, t.violet, 40.dp); Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (demo == null) "Try it with Maya's notes" else "Maya's notes added", style = MaterialTheme.typography.titleSmall)
+                    Text(demo ?: "40 made-up notes from a demo persona, clearly marked. Optional.", style = MaterialTheme.typography.bodySmall, color = t.muted)
                 }
-            }) { Text("Download & warm up") }
+            }
+            Spacer(Modifier.height(8.dp))
         }
-        StepCard("2 · On-device search model (EmbeddingGemma, 184 MB)", embedder == "ready" || embedder.startsWith("verified") || embedder.startsWith("downloaded"),
-            if (embedProgress in 0f..0.999f) "Downloading… ${(embedProgress * 100).toInt()}%" else embedder, embedProgress) {
-            OutlinedButton(enabled = embedProgress !in 0f..0.999f, onClick = {
-                scope.launch {
-                    embedProgress = 0f
-                    embedder = try { ModelDownloader.download(ctx, onProgress = { embedProgress = it }) } catch (e: Exception) { embedProgress = -1f; "failed: ${e.message}" }
-                    app.kept.pipeline.EmbedWorker.kick(ctx)
-                }
-            }) { Text("Download") }
-        }
-        StepCard("3 · Try it with a demo memory (optional)", demo != null, demo ?: "40 synthetic diary notes from “Maya” — clearly marked as demo data", -1f) {
-            OutlinedButton(onClick = { scope.launch { val n = DemoMemoryLoader.load(ctx, graph); demo = "Queued $n notes — they'll be organised while Kept is open" } }) { Text("Load demo memory") }
-        }
-        Button(onClick = { Onboarding.markDone(ctx); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Start") }
+        Text("Start", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink)
+                .clickable { Onboarding.markDone(ctx); onDone() }.padding(vertical = 16.dp))
     }
 }
 
 @Composable
-private fun StepCard(title: String, done: Boolean, status: String, progress: Float, action: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
-                    tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp)); Text(title, style = MaterialTheme.typography.titleSmall)
+private fun SetupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, status: String, done: Boolean, progress: Float, action: Pair<String, () -> Unit>?) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(icon, if (done) t.ok else t.link, 40.dp); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = if (status == "Ready") t.ok else t.muted)
             }
-            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (progress in 0f..0.999f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            if (!done) action()
+            action?.let { (label, act) -> InkPill(label, onClick = act) }
         }
+        if (progress in 0f..0.999f) LinearProgressIndicator(progress = { progress }, color = t.link, trackColor = t.fill2,
+            modifier = Modifier.fillMaxWidth().padding(start = 52.dp).clip(RoundedCornerShape(50)))
     }
 }
 
@@ -181,10 +210,10 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
         if (uri != null) scope.launch { fgBusy = true; runCatching { graph.device.functionGemma.import(uri) }; fgInstalled = graph.device.functionGemma.isInstalled(); fgBusy = false }
     }
 
-    Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+    Column(Modifier.fillMaxSize().pageWash(t, Fur.you).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("You", style = MaterialTheme.typography.displaySmall)
-        Row(Modifier.fillMaxWidth().softCard(t).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().softCard(t).cardWash(Fur.you, 0.12f).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Mascot(72.dp)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -195,35 +224,103 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
         }
         Text("Your memory", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
-            YouRow(Icons.Outlined.Hub, t.violet, "Knowledge graph", "People, places and things in your notes, and how they connect", onGraph)
+            YouRow(Icons.Outlined.Hub, t.violet, "People, places and things", "Everything in your notes, and how it connects", onGraph)
             YouRow(Icons.Outlined.HelpOutline, t.amber, "Check what Kept learned",
                 if (toCheck > 0) "$toCheck facts Kept wasn't sure it read right" else "Everything Kept learned is confirmed", onReview, last = true)
+        }
+        // Kept beyond the app: each row hands the choice to Android or the launcher; the user confirms there.
+        Text("Kept everywhere", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        var morning by remember { mutableStateOf(app.kept.genui.MorningBrief.enabled(ctx)) }
+        val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) { app.kept.genui.MorningBrief.set(ctx, true); morning = true }
+        }
+        val homeAlias = android.content.ComponentName(ctx, "app.kept.launcher.KeptHomeChoice")
+        var showModels by remember { mutableStateOf(false) }
+        var tileNote by remember { mutableStateOf<String?>(null) }
+        var tilePending by remember { mutableStateOf(false) }
+        var homeOn by remember { mutableStateOf(ctx.packageManager.getComponentEnabledSetting(homeAlias) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED) }
+        YouGroup {
+            // Kept Home: offered to Android as a home app only while this is on; Android's own screen is where the user picks it.
+            YouSwitch(Icons.Outlined.Home, t.link, "Kept as your home screen",
+                "The box, Kept suggests and your apps on your home screen. Turn off to go back.", homeOn) { on ->
+                ctx.packageManager.setComponentEnabledSetting(homeAlias,
+                    if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP)
+                homeOn = on
+                if (on) runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
+            }
+            YouRow(Icons.Outlined.Visibility, t.violet, "Preview Kept Home", "See it without changing your home screen", onClick = {
+                ctx.startActivity(android.content.Intent(ctx, app.kept.launcher.HomeActivity::class.java))
+            })
+            YouSwitch(Icons.Outlined.WbSunny, t.amber, "Morning brief", "At 8:00, a notification with what Kept suggests today. Made on this phone.", morning) { on ->
+                if (on && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else { app.kept.genui.MorningBrief.set(ctx, on); morning = on }
+            }
+            val widgets = ctx.getSystemService(android.appwidget.AppWidgetManager::class.java)
+            if (widgets?.isRequestPinAppWidgetSupported == true) YouRow(Icons.Outlined.Widgets, t.link, "Add Kept to your home screen",
+                "A box on the launcher: type, speak or snap without opening the app", onClick = {
+                widgets.requestPinAppWidget(android.content.ComponentName(ctx, app.kept.capture.TellWidget::class.java), null, null)
+            })
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                YouRow(Icons.Outlined.Mic, t.violet, "Add Kept to the swipe-down panel", "A button next to Wi-Fi and the torch: tap it in any app and speak to Kept", onClick = {
+                    // Android asks "Add tile?". Some phones (realme / ColorOS) never show it and never answer: then, after a
+                    // moment, say how to add it by hand instead of doing nothing.
+                    tileNote = null; tilePending = true
+                    val sbm = ctx.getSystemService(android.app.StatusBarManager::class.java)
+                    runCatching {
+                        sbm!!.requestAddTileService(android.content.ComponentName(ctx, app.kept.capture.AskTileService::class.java), "Ask Kept",
+                            android.graphics.drawable.Icon.createWithResource(ctx, app.kept.R.drawable.ic_k_mic), ctx.mainExecutor) { result ->
+                            android.util.Log.i("KeptTile", "add tile result $result")
+                            tilePending = false
+                            tileNote = when (result) {
+                                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Added. Swipe down from the top of the screen to find Ask Kept."
+                                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "It's already in your swipe-down panel."
+                                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> null
+                                else -> TILE_BY_HAND
+                            }
+                        }
+                    }.onFailure { tilePending = false; tileNote = TILE_BY_HAND }
+                    scope.launch { kotlinx.coroutines.delay(2500); if (tilePending) { tilePending = false; tileNote = TILE_BY_HAND } }
+                })
+                tileNote?.let { n ->
+                    Text(n, style = MaterialTheme.typography.bodySmall, color = t.text,
+                        modifier = Modifier.padding(start = 52.dp, bottom = 12.dp).clip(RoundedCornerShape(14.dp)).background(t.violet.copy(alpha = 0.08f)).padding(12.dp))
+                }
+            }
+            YouRow(Icons.Outlined.Assistant, t.mint, "Make Kept your assistant", "In Settings › Default apps › Digital assistant app. Then the assist gesture opens Kept.", {
+                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+                    .onFailure { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+            }, last = true)
         }
         Text("Privacy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
             YouRow(Icons.Outlined.Lock, t.link, "What left this phone", "Every cloud request, with its exact payload", onLedger, last = true)
         }
-        Text("On this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        // The models and tools behind Kept: one row, opened on demand (status, the optional FunctionGemma model, the demo
+        // memory and the model lab), so the page stays about the user.
+        Text("How Kept works", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
-            YouStatus("Gemini Nano", "Notes, questions, actions", nano, nano.startsWith("AVAILABLE"))
-            YouStatus("EmbeddingGemma 300M", "Search", if (graph.embedder.isAvailable()) "ready" else "not downloaded", graph.embedder.isAvailable())
-            val stt = SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
-            YouStatus("Speech to text", "Voice notes", if (stt) "on-device" else "unavailable, type instead", stt)
-            YouStatus("ML Kit text recognition", "Photos and receipts", "bundled", true)
-            YouStatus("Cloud Gemini", "Screens, Reflect, Deep look", if (graph.cloudConfigured) "redacted only, ${policy.cloudModelName}" else "not configured", graph.cloudConfigured)
-            YouStatus("FunctionGemma 270M", "Phone actions, on this phone (optional)", if (fgBusy) "copying" else if (fgInstalled) "ready" else "not added", fgInstalled)
-            YouStatus("Pipeline", "Policy: ${policy.source}", drainer.lastError ?: "no problems", drainer.lastError == null, last = true)
+            val nanoOk = nano.startsWith("AVAILABLE")
+            YouRow(Icons.Outlined.Memory, t.violet, "The AI on this phone",
+                if (showModels) "What each model does, and whether it's ready" else if (nanoOk) "Gemini Nano is ready. Tap for every model and tool." else "Gemini Nano: ${nano.lowercase()}",
+                { showModels = !showModels }, last = !showModels)
+            if (showModels) {
+                YouStatus("Gemini Nano", "Understands your notes, questions and requests", nano, nanoOk)
+                YouStatus("EmbeddingGemma", "Finds notes by meaning", if (graph.embedder.isAvailable()) "ready" else "not downloaded", graph.embedder.isAvailable())
+                val stt = SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
+                YouStatus("Speech to text", "Turns voice notes into text", if (stt) "on this phone" else "unavailable, type instead", stt)
+                YouStatus("Text recognition (ML Kit)", "Reads photos, receipts and letters", "built in", true)
+                YouStatus("FunctionGemma", "Phone commands, on this phone (optional)", if (fgBusy) "copying" else if (fgInstalled) "ready" else "not added", fgInstalled)
+                YouStatus("Gemini in the cloud", "Reflect, web search and answer layouts, only redacted", if (graph.cloudConfigured) "ready · ${policy.cloudModelName}" else "not set up", graph.cloudConfigured)
+                YouStatus("Organising notes", "Runs in the background on this phone", drainer.lastError ?: "no problems", drainer.lastError == null)
+                if (!fgInstalled) YouRow(Icons.Outlined.TaskAlt, t.mint, "Add the FunctionGemma model", "Mobile Actions .litertlm from Hugging Face (Gemma terms). Phone commands work without it.",
+                    { fgImport.launch(arrayOf("*/*")) })
+                YouRow(Icons.Outlined.TaskAlt, t.amber, "Load Maya's demo memory", "40 synthetic notes from the demo persona, organised on this phone", onDemo)
+                YouRow(Icons.Outlined.Science, t.muted, "Model lab", "Benchmarks and model checks", onLab, last = true)
+            }
         }
-        if (!fgInstalled) YouGroup {
-            YouRow(Icons.Outlined.TaskAlt, t.mint, "Add the FunctionGemma model", "Mobile Actions .litertlm from Hugging Face (Gemma terms). Phone actions work without it.",
-                { fgImport.launch(arrayOf("*/*")) }, last = true)
-        }
-        Text("Demo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
-        YouGroup {
-            YouRow(Icons.Outlined.TaskAlt, t.amber, "Load Maya's demo memory", "40 synthetic notes from the persona, organised on this phone", onDemo)
-            YouRow(Icons.Outlined.Science, t.muted, "Model lab", "Benchmarks and model checks", onLab, last = true)
-        }
-        Row(Modifier.fillMaxWidth().softCard(t).clickable { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().flatCard(t).clickable { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.DeleteOutline, t.danger, 40.dp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Delete everything", style = MaterialTheme.typography.titleMedium, color = t.danger)
@@ -233,29 +330,31 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
     }
     if (confirm) {
         var typed by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Delete everything?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("All notes, recordings, photos, memories, to-dos and the ledger will be permanently deleted from this phone. This cannot be undone. Downloaded models are kept.")
-                    OutlinedTextField(typed, { typed = it }, label = { Text("Type DELETE to confirm") }, singleLine = true)
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { confirm = false }, containerColor = t.canvas) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconDisc(Icons.Outlined.DeleteOutline, t.danger, 48.dp)
+                Text("Delete everything?", style = MaterialTheme.typography.headlineSmall)
+                Text("Every note, recording, photo, memory and to-do, and the record of what left this phone, is deleted from this phone for good. " +
+                    "It can't be undone. Downloaded models are kept.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
+                SoftField(typed, { typed = it }, "Type DELETE to confirm", Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { confirm = false }
+                        .padding(horizontal = 14.dp, vertical = 11.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Delete everything", style = MaterialTheme.typography.labelLarge, color = if (typed == "DELETE") Color.White else t.muted,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (typed == "DELETE") t.danger else t.fill2)
+                            .clickable(enabled = typed == "DELETE") { confirm = false; scope.launch { deleteEverything(ctx, graph); onDeleted() } }
+                            .padding(horizontal = 18.dp, vertical = 11.dp))
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = typed == "DELETE", onClick = {
-                    confirm = false
-                    scope.launch { deleteEverything(ctx, graph); onDeleted() }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
+            }
+        }
     }
 }
 
 @Composable
 private fun YouGroup(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().softCard(LocalTokens.current).padding(horizontal = 16.dp, vertical = 4.dp)) { content() }
+    Column(Modifier.fillMaxWidth().flatCard(LocalTokens.current).padding(horizontal = 16.dp, vertical = 4.dp)) { content() }
 }
 
 @Composable
@@ -273,18 +372,33 @@ private fun YouRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: 
 }
 
 @Composable
+private fun YouSwitch(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, sub: String, on: Boolean,
+                      onChange: (Boolean) -> Unit) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconDisc(icon, tint, 40.dp); Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = t.muted)
+        }
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = onChange)
+    }
+    Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(t.line))
+}
+
+@Composable
 private fun YouStatus(name: String, role: String, value: String, ok: Boolean, last: Boolean = false) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall)
-            Text(role, style = MaterialTheme.typography.bodySmall, color = t.muted)
-        }
+    // Name and role on the left, the status on its own line underneath, so a long status never squeezes the role.
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
+        Text(role, style = MaterialTheme.typography.bodySmall, color = t.muted)
         Row(Modifier.clip(RoundedCornerShape(50)).background(if (ok) t.ok.copy(alpha = 0.10f) else t.fill).padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(if (ok) t.ok else t.faint)); Spacer(Modifier.width(6.dp))
-            Text(value.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = if (ok) t.ok else t.muted, maxLines = 1,
-                modifier = Modifier.widthIn(max = 160.dp), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(value.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = if (ok) t.ok else t.muted, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
     if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
@@ -310,7 +424,7 @@ fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val items by graph.db.graph().observeReview().collectAsState(initial = emptyList())
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             PageHeader("Check what Kept learned", if (items.isEmpty()) "All checked" else "${items.size} to check", onBack = onBack)
@@ -319,7 +433,7 @@ fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
                 style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
         }
         if (items.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().softCard(t).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().flatCard(t).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Nothing to check", style = MaterialTheme.typography.titleMedium)
                 Text("Everything Kept learned from your notes is confirmed.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
@@ -342,3 +456,7 @@ fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
         }
     }
 }
+
+/** When the phone won't show Android's "Add tile?" prompt: the same thing, by hand. */
+private const val TILE_BY_HAND = "Your phone didn't show the prompt, so add it by hand: swipe down twice from the top, tap the pencil (Edit), " +
+    "find Ask Kept with Kept's mic, and drag it up into your tiles."

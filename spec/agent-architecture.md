@@ -16,6 +16,8 @@
 | 7 | Multi-step planner | **Rules only (2026-11-24).** A message that splits into 2–4 parts the rules each parse completely runs as that many steps, one card each. A model-written plan is not built. A short reply to the device agent's question also finishes a request ("Set an alarm" → "What time?" → "6:30"). | Deterministic, no model call, and nothing runs that a single command couldn't. A model planner needs per-request cloud consent and a checklist UI. |
 | 8 | Alarms on a later day | **Become a Kept reminder**, and the card says why. | Android's `ACTION_SET_ALARM` only rings at the *next* occurrence of a time. |
 | 9 | Build | **arm64-v8a only.** | Kept needs Gemini Nano and ships LadybugDB for arm64. The debug APK went from 385 MB to 185 MB. |
+| 10 | Telling vs asking (2026-11-25) | **A sixth route, `SAVE`: kept at once as a note, with Undo.** Rules catch "remember that…", "note: …", "add a note to…" and plain statements (no question, no request, no chit-chat, at least three words, a verb of being/having/doing/saying or a possessive; a number alone doesn't count). Nano's router (`route.v4`) can also answer `save`, but never for a request or a question: then it is asked again without that option (B14 run 4). "Remember to…" stays a to-do. The card offers *Undo* and *I was asking*, which delete the note and what was learned only from it; *I was asking* then routes the message again with `save` turned off. | One box on Home only works if a statement is kept instead of searched for. Saving a note is what Write does without a confirmation, and it's undoable. A 256-phrase probe showed only intended changes. |
+| 11 | One camera (2026-11-25) | **Gemini Nano sorts each photo on the phone first** (`photokind.v1`, image + text, `ONLY_ON_DEVICE`): meal → health agent (then Gemini in the cloud for calories); document or other → a photo note read by on-device OCR. If Nano can't look, the user picks. If Gemini says a "meal" isn't food, it becomes a photo note. | One way in for photos, without sending receipts and letters to the cloud to find out what they are. |
 
 Found and fixed along the way: `DateResolver` read "7am" (no space) as 7 **pm**, which also affected reminders (regression tests added).
 
@@ -80,6 +82,8 @@ flowchart TB
 - **Model path:** add `intent: DEVICE | MEMORY | CAPTURE | GENERAL | PLAN` to the `ParsedQuery` structured output that Ask *already* requests from Nano. That avoids a second Nano call, which matters because of the burst limit.
 - When it's unsure between two intents, it asks: "Do you want me to set that up, or look it up in your notes?"
 - The assistant's mic becomes **input to the assistant** (speech-to-text, then the router). The Home mic stays as "Speak a note".
+
+- **Built (2026-11-25):** `Intent { DEVICE, KEPT_ACTION, MEMORY, GENERAL, HEALTH, SAVE }`. Order in `RouterRules.quick`: greeting → explicit save ("remember that…") → health / device commands → retrieval → Kept actions → device-like → health topic → strong general → personal question → world question → statement (`SAVE`) → Nano. See decision 10.
 
 ### 3.2 Device agent (function calling)
 

@@ -32,7 +32,7 @@ class HealthMathTest {
         val t = HealthMath.target(small, today)!!
         assertEquals(1200, t.kcal)
         assertTrue(t.clamped)
-        assertTrue(t.why.contains("1200"))
+        assertTrue(t.why.contains("1,200"))
     }
 
     @Test fun ownTargetWins() {

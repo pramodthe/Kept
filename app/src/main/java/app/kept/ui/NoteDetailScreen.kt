@@ -82,6 +82,7 @@ import app.kept.data.EvidenceSpan
 import app.kept.data.Fact
 import app.kept.data.FactEntityName
 import app.kept.data.Note
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -94,7 +95,8 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val note by graph.db.notes().observe(noteId).collectAsState(initial = null)
-    val facts by graph.db.graph().observeFactsForNote(noteId).collectAsState(initial = emptyList())
+    val facts by remember(noteId) { graph.db.graph().observeFactsForNote(noteId).map { fs -> fs.filterNot { app.kept.extract.FactText.isEmpty(it.summary) } } }
+        .collectAsState(initial = emptyList())
     val spans by graph.db.graph().observeEvidenceForNote(noteId).collectAsState(initial = emptyList())
     val ents by graph.db.graph().observeEntitiesForNote(noteId).collectAsState(initial = emptyList())
     val doc by graph.db.docs().observe(noteId).collectAsState(initial = null)
@@ -139,7 +141,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                     Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 14.dp))
                 }
                 item {
-                    Column(Modifier.fillMaxWidth().softCard(t).padding(horizontal = 18.dp, vertical = 6.dp)) {
+                    Column(Modifier.fillMaxWidth().flatCard(t).padding(horizontal = 18.dp, vertical = 6.dp)) {
                         Property(Icons.Outlined.CalendarMonth, "Date", java.time.LocalDate.parse(n.noteDate).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.UK)))
                         Property(kindIcon(n.kind), "Captured as", listOfNotNull(kindLabel(n.kind), n.sourceApp,
                             doc?.pages?.takeIf { it > 1 }?.let { "$it pages" }).joinToString(", "))
@@ -155,7 +157,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                         if (people.isNotEmpty()) PropertyChips(Icons.Outlined.Person, "People", people.map { it.name }, t.violet)
                         if (other.isNotEmpty()) PropertyChips(Icons.Outlined.Place, "Places and things", other.map { it.name }.take(6), t.mint)
                         Property(Icons.Outlined.Lock, "Status", when (n.status) {
-                            Note.Status.PROCESSED -> if (facts.isEmpty()) "Nothing to remember" else "${facts.size} things remembered, on this phone"
+                            Note.Status.PROCESSED -> if (facts.isEmpty()) "Nothing to remember" else "${facts.size} ${if (facts.size == 1) "thing" else "things"} remembered, on this phone"
                             Note.Status.FAILED -> "Couldn't organise"
                             else -> "Organising on this phone"
                         }, last = true)
@@ -184,15 +186,9 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
 
     if (deepLook) DeepLookSheet(graph, n.text) { deepLook = false }
 
-    if (editing) {
-        var text by remember { mutableStateOf(n.text) }
-        AlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text(if (n.kind == Note.Kind.VOICE) "Correct transcript" else "Edit note") },
-            text = { OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().height(260.dp)) },
-            confirmButton = { TextButton(onClick = { editing = false; scope.launch { graph.notes.updateText(noteId, text) } }) { Text("Save & re-organise") } },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
-        )
+    if (editing) EditSheet(if (n.kind == Note.Kind.VOICE) "Correct the transcript" else "Edit note", n.text, "Save",
+        note = "Kept organises the note again on this phone after you save.", minLines = 6, onDismiss = { editing = false }) { text ->
+        editing = false; scope.launch { graph.notes.updateText(noteId, text) }
     }
 }
 
@@ -268,7 +264,7 @@ private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, sug
             }
             SourceBadge(f.inferenceSource)
         }
-        Text(f.summary, style = MaterialTheme.typography.titleMedium)
+        Text(app.kept.extract.FactText.clean(f.summary), style = MaterialTheme.typography.titleMedium)
         f.reason?.let { Text("Why: $it", style = MaterialTheme.typography.bodyMedium, color = t.muted) }
         f.due?.let { Text("Due ${dayLabel(it)}", style = MaterialTheme.typography.bodyMedium, color = accent) }
         if (ents.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

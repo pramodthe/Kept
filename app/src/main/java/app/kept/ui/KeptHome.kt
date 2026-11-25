@@ -179,11 +179,38 @@ fun IconDisc(icon: ImageVector, tint: Color, size: Dp = 44.dp) {
     }
 }
 
+private val ABBREV = Regex("(?i)(?:^|\\s)(?:dr|mr|mrs|ms|mx|prof|st|no|vs|etc|e\\.g|i\\.e|approx|appt|dept|est|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)$")
+
+/** Where sentences end: . ! ? or a line break, but not the full stop of an abbreviation or a decimal number ("Dr.", "2.5"). */
+private fun sentenceEnds(t: String): Sequence<Int> = Regex("[.!?\\n]").findAll(t).map { it.range.first }.filter { i ->
+    t[i] != '.' || (!ABBREV.containsMatchIn(t.substring(0, i)) && !(i > 0 && t[i - 1].isDigit() && i + 1 < t.length && t[i + 1].isDigit()))
+}
+
+/**
+ * A title short enough for one line of a list (about 28 characters): the first sentence if it fits, else words up to
+ * the limit, never ending on "and" / "the"; the rest of the note follows as the second line.
+ */
+fun shortNoteTitle(text: String, max: Int = 26): Pair<String, String> {
+    val t = text.trim().replace(Regex("^Page \\d+\\s*\\n"), "").replace(Regex("\\s+"), " ")
+    val sentence = sentenceEnds(t).firstOrNull { it in 6..max }
+    var end = sentence ?: if (t.length <= max) t.length else t.lastIndexOf(' ', max).takeIf { it >= 12 } ?: max
+    var title = t.take(end).trim().trimEnd(',', ';', ':', '-')
+    if (sentence == null && end < t.length) {
+        val weak = Regex("\\s+(?:and|or|but|the|a|an|to|of|for|with|at|in|on|is|was|my|her|his|their|our|that|so)$", RegexOption.IGNORE_CASE)
+        while (weak.containsMatchIn(title)) title = title.replace(weak, "")
+        end = title.length
+    }
+    return title.replaceFirstChar { it.uppercase() } to t.drop(end).trimStart('.', '!', '?', ' ').trim()
+}
+
 fun noteTitle(text: String): Pair<String, String> {
     // A multi-page document's text starts with "Page 1": that is not a title.
     val t = text.trim().replace(Regex("^Page \\d+\\s*\\n"), "")
-    val end = Regex("[.!?\\n]").find(t)?.range?.first?.takeIf { it in 12..90 } ?: minOf(t.length, 60)
-    val title = t.take(end).trim().trimEnd(',', ';', ':')
+    // The first sentence end that makes a title of 12–90 characters ("Mum called." is too short; take the next one);
+    // otherwise cut at a word boundary, never inside a word ("…visit on t" / "he 29th.").
+    val end = sentenceEnds(t).firstOrNull { it in 12..90 }
+        ?: if (t.length <= 60) t.length else t.lastIndexOf(' ', 60).takeIf { it >= 20 } ?: 60
+    val title = t.take(end).trim().trimEnd(',', ';', ':').replaceFirstChar { it.uppercase() }
     return title to t.drop(end).trimStart('.', '!', '?', ' ', '\n')
 }
 

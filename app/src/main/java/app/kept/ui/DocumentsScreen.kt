@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,7 +87,7 @@ fun DocumentsScreen(graph: AppGraph, onBack: () -> Unit, onOpen: (Long) -> Unit)
         val q = query.trim().lowercase()
         all.filter { d -> (type == null || d.type == type) && (q.isEmpty() || listOfNotNull(d.title, d.merchant, d.text, d.total).any { it.lowercase().contains(q) }) }
     }
-    LazyColumn(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.documents).statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
         item {
             PageHeader("Documents", if (docs == null) null else "${all.size} receipts, letters and photos, read on this phone", onBack = onBack)
             Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -124,7 +125,7 @@ fun DocumentsScreen(graph: AppGraph, onBack: () -> Unit, onOpen: (Long) -> Unit)
         shown.groupBy { monthOf(it) }.forEach { (month, rows) ->
             item(key = "m-$month") { GroupTitle(month) }
             item(key = "g-$month") {
-                Column(Modifier.fillMaxWidth().softCard(t).padding(vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().flatCard(t).padding(vertical = 4.dp)) {
                     rows.forEachIndexed { i, d ->
                         DocRowItem(d) { onOpen(d.noteId) }
                         if (i < rows.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 90.dp).height(1.dp).background(t.line))
@@ -164,9 +165,11 @@ private fun DocRowItem(d: DocRow, onClick: () -> Unit) {
         }.getOrNull() } }
     }
     val reading = d.type == null && d.text.isBlank()
-    val title = d.title?.takeIf { it.isNotBlank() } ?: if (reading) "Reading it on this phone…" else noteTitle(d.text).first.ifBlank { "Document" }
+    val name = if (d.title.isNullOrBlank() && d.merchant.isNullOrBlank()) null else DocNames.of(d.type, d.title, d.merchant)
+    val title = name?.title ?: if (reading) "Reading it on this phone…" else shortNoteTitle(d.text).first.ifBlank { "Document" }
     val printed = d.docDate?.let { runCatching { LocalDate.parse(it.take(10)).format(DAY) }.getOrNull() }
-    val detail = listOfNotNull(d.type?.let { NoteDoc.Type.label(it) } ?: kindLabel(d.kind), d.merchant?.takeIf { it.isNotBlank() && !it.equals("null", true) },
+    // What it was for, and the amount; the kind is already in the title ("Argos receipt").
+    val detail = listOfNotNull(name?.what?.takeIf { it.isNotBlank() } ?: (if (name == null) d.type?.let { NoteDoc.Type.label(it) } ?: kindLabel(d.kind) else null),
         d.total?.takeIf { it.isNotBlank() && !it.equals("null", true) }).joinToString(" · ")
     val appt = d.appointmentAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(LocalDateTime.now()) }
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open $title", onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -174,13 +177,14 @@ private fun DocRowItem(d: DocRow, onClick: () -> Unit) {
         Box(Modifier.size(width = 60.dp, height = 72.dp).clip(RoundedCornerShape(12.dp)).background(t.fill).border(1.dp, t.line, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center) {
             val b = bmp
-            if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.size(width = 54.dp, height = 66.dp).clip(RoundedCornerShape(8.dp)))
+            if (b != null) Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                modifier = Modifier.size(width = 54.dp, height = 66.dp).clip(RoundedCornerShape(8.dp)))
             else Icon(Icons.Outlined.Description, null, tint = t.muted)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (printed != null) "Dated $printed" else "Kept ${runCatching { LocalDate.parse(d.noteDate).format(DAY) }.getOrDefault(d.noteDate)}",
                 style = MaterialTheme.typography.labelSmall, color = t.faint)
             appt?.let {
