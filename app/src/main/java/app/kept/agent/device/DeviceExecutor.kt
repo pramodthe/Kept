@@ -141,6 +141,10 @@ class DeviceExecutor(private val context: Context) {
             }
             DeviceTool.OPEN_APP -> openApp(a["app"].orEmpty())
             DeviceTool.TAKE_PHOTO -> DeviceResult.OpenCamera
+            DeviceTool.OPEN_WEBSITE -> if (view(a["url"].orEmpty(), null, a["browser"])) DeviceResult.Opened("Opened ${a["label"]}")
+                else DeviceResult.Failed("No browser on this phone could open ${a["label"]}.")
+            DeviceTool.SEARCH_APP -> if (view(a["url"].orEmpty(), a["alt"], a["browser"])) DeviceResult.Opened("Opened ${a["label"]} results for ${a["query"]}")
+                else DeviceResult.Failed("Couldn't open ${a["label"]}.")
         }
     }
 
@@ -257,6 +261,14 @@ class DeviceExecutor(private val context: Context) {
         }.getOrNull()
     }
 
+    /** Opens a link: in the named browser if it's installed, else wherever Android sends it; [alt] if the first link has no handler. */
+    private fun view(url: String, alt: String?, browser: String?): Boolean {
+        val pkg = WebTargets.browserPackage(browser)
+        fun open(u: String) = (pkg != null && u.startsWith("http") && start(Intent(Intent.ACTION_VIEW, Uri.parse(u)).setPackage(pkg))) ||
+            start(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+        return open(url) || (alt != null && open(alt))
+    }
+
     private fun openApp(name: String): DeviceResult {
         val pm = context.packageManager
         val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -264,7 +276,10 @@ class DeviceExecutor(private val context: Context) {
         fun key(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
         val k = key(name)
         val best = apps.firstOrNull { key(it.first) == k } ?: apps.firstOrNull { key(it.first).startsWith(k) }
-            ?: apps.firstOrNull { k.length >= 3 && key(it.first).contains(k) } ?: return DeviceResult.Failed("I couldn't find an app called $name.")
+            ?: apps.firstOrNull { k.length >= 3 && key(it.first).contains(k) }
+            // Not installed, but a well-known site ("open Wikipedia"): open the website instead.
+            ?: return WebTargets.site(name)?.let { t -> if (view(t.url, null, null)) DeviceResult.Opened("${t.label} isn't installed, so I opened its website") else null }
+                ?: DeviceResult.Failed("I couldn't find an app called $name.")
         val i = pm.getLaunchIntentForPackage(best.second) ?: return DeviceResult.Failed("${best.first} can't be opened from here.")
         return if (start(i)) DeviceResult.Opened("Opened ${best.first}") else DeviceResult.Failed("Couldn't open ${best.first}.")
     }

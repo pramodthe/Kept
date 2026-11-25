@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Timer
@@ -128,6 +129,8 @@ private fun highlightWords(text: String, words: List<String>, mark: Color) = and
 
 /** A device turn in the conversation: what was understood, and what happened. */
 class DeviceTurn(val request: String) {
+    /** "Step 2 of 3" when one message became several commands. */
+    var step by mutableStateOf<String?>(null)
     var understanding by mutableStateOf<Understanding?>(null)
     var result by mutableStateOf<DeviceResult?>(null)
     var auditId by mutableStateOf<Long?>(null)
@@ -153,6 +156,7 @@ fun toolIcon(t: DeviceTool): ImageVector = when (t) {
     DeviceTool.SEND_EMAIL -> Icons.Outlined.Email; DeviceTool.SHOW_MAP -> Icons.Outlined.Map; DeviceTool.DIRECTIONS -> Icons.Outlined.Directions
     DeviceTool.OPEN_WIFI -> Icons.Outlined.Wifi; DeviceTool.OPEN_SETTINGS -> Icons.Outlined.Settings; DeviceTool.MEDIA -> Icons.Outlined.MusicNote
     DeviceTool.VOLUME -> Icons.Outlined.VolumeUp; DeviceTool.OPEN_APP -> Icons.Outlined.Apps; DeviceTool.TAKE_PHOTO -> Icons.Outlined.PhotoCamera
+    DeviceTool.OPEN_WEBSITE -> Icons.Outlined.Language; DeviceTool.SEARCH_APP -> Icons.Outlined.Search
 }
 
 private fun toolTint(t: DeviceTool, k: KeptTokens): Color = when (t.tier) {
@@ -182,6 +186,7 @@ fun DeviceCard(
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            d.step?.let { Meta(it) }
             when (u) {
                 is Understanding.Clarify -> {
                     Text(u.question, style = MaterialTheme.typography.bodyLarge)

@@ -47,4 +47,34 @@ class RouterRulesTest {
         assertEquals(Intent.DEVICE, r("I want to wake up at half six"))
         assertNull(r("Is it going to rain"))
     }
+
+    @Test fun notesAboutCallingAreNotesNotCalls() {
+        listOf("Add a note to call my parents", "Take a note: boiler serviced today", "New to-do: renew passport", "Remind me to call my parents tonight at 7")
+            .forEach { assertEquals(it, Intent.KEPT_ACTION, r(it)) }
+    }
+
+    @Test fun addingToTheCalendarOrContactsIsNotLoggingFood() {
+        listOf("Add lunch with Priya tomorrow at 1pm at Bond Street café to my calendar", "Add a meeting with Gemma on Monday at 2pm to my calendar",
+            "Add Jonah Reid to my contacts with the email jonah@example.com", "add Rosa to my contacts with the email rosa@example.com")
+            .forEach { assertEquals(it, Intent.DEVICE, r(it)) }
+        assertEquals(Intent.HEALTH, r("Add a flat white to my food diary"))
+        assertEquals(Intent.HEALTH, r("Log two eggs and toast for breakfast"))
+    }
+
+    @Test fun websitesSearchesAndMultiStepGoToTheDeviceAgent() {
+        listOf("Open Chrome and go to YouTube", "Go to youtube.com", "Find a kettle on Amazon", "Search YouTube for lo-fi music",
+            "Turn on the flashlight and set a timer for 5 minutes")
+            .forEach { assertEquals(it, Intent.DEVICE, r(it)) }
+        assertEquals(Intent.MEMORY, r("What did I buy on Amazon?"))
+        assertEquals(Intent.MEMORY, r("Find the receipt on Amazon"))
+    }
+
+    @Test fun savedNotesDropTheCommandWords() {
+        assertEquals("Call my parents", Agent.cleanText("Add a note to call my parents"))
+        assertEquals("Boiler serviced today", Agent.cleanText("Take a note: boiler serviced today"))
+        assertEquals("Renew passport", Agent.cleanText("New to-do: renew passport"))
+        assertEquals("The boiler was serviced", Agent.cleanText("Note that the boiler was serviced."))
+        assertEquals("already clean text is left alone", "Call Daniel", Agent.cleanText("Call Daniel"))
+        assertEquals("Notebook for Priya", Agent.cleanText("Notebook for Priya"))
+    }
 }

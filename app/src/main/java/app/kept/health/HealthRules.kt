@@ -21,7 +21,9 @@ sealed interface HealthRequest {
 
 object HealthRules {
     private const val MEAL = "breakfast|lunch|dinner|supper|tea|brunch|a snack|snack|dessert"
-    private val LOG_VERB = Regex("^(?:please )?(?:log|track|add|record|count)\\s+(?:that\\s+)?(?:i\\s+(?:had|ate|drank)\\s+)?(.+?)(?:\\s+(?:to|in|into)\\s+(?:my\\s+)?(?:food|diary|food diary|food log|calories|log))?(?:\\s+(?:for|at)\\s+($MEAL))?$")
+    private val LOG_VERB = Regex("^(?:please )?(log|track|add|record|count)\\s+(?:that\\s+)?(?:i\\s+(?:had|ate|drank)\\s+)?(.+?)(\\s+(?:to|in|into)\\s+(?:my\\s+)?(?:food diary|food log|food|diary|calories|log))?(?:\\s+(?:for|at)\\s+($MEAL))?$")
+    /** Things people "add" that aren't food: "add milk to my shopping list", "add Rosa to my contacts", "add lunch to my calendar". */
+    private val NOT_A_MEAL = Regex("\\b(?:calendar|schedule|agenda|contacts?|shopping list|to-?do list|list|basket|cart|playlist|queue|alarm|timer|note|notes)\\b")
     private val ATE = Regex("^(?:i\\s+)?(?:just\\s+)?(?:had|ate|drank|eaten)\\s+(.+?)\\s+(?:for|at)\\s+($MEAL)$")
     private val ATE_PLAIN = Regex("^(?:i\\s+)?(?:just\\s+)?(?:ate|drank)\\s+(.+)$")
     private val FOR_MEAL_FIRST = Regex("^(?:for|at)\\s+($MEAL)\\s+i\\s+(?:had|ate|drank)\\s+(.+)$")
@@ -57,11 +59,14 @@ object HealthRules {
             if (kg in 25.0..300.0) return HealthRequest.LogWeight(Math.round(kg * 10) / 10.0)
         }
         FOR_MEAL_FIRST.find(t)?.let { return HealthRequest.LogFood(it.groupValues[2], meal(it.groupValues[1])) }
-        LOG_VERB.find(t)?.let { m ->
-            val food = m.groupValues[1].trim()
+        LOG_VERB.find(t)?.takeIf { m ->
+            // "Add" and "record" are everyday verbs: they log food only with a food target ("to my food diary") or a meal ("for lunch").
+            !NOT_A_MEAL.containsMatchIn(t) && (m.groupValues[1] !in setOf("add", "record") || m.groupValues[3].isNotEmpty() || m.groupValues[4].isNotEmpty())
+        }?.let { m ->
+            val food = m.groupValues[2].trim()
             // "add a reminder…", "log my mood" are not food.
             if (!Regex("^(?:a |an |my |the )?(?:reminder|note|event|alarm|timer|task|to-?do|contact|mood|weight|sleep|period|run|walk|workout|thought|idea)s?\\b").containsMatchIn(food) && food.isNotBlank())
-                return HealthRequest.LogFood(food, m.groupValues[2].takeIf { it.isNotEmpty() }?.let(::meal))
+                return HealthRequest.LogFood(food, m.groupValues[4].takeIf { it.isNotEmpty() }?.let(::meal))
         }
         ATE.find(t)?.let { m -> if (!social && !NOT_FOOD.containsMatchIn(m.groupValues[1])) return HealthRequest.LogFood(m.groupValues[1], meal(m.groupValues[2])) }
         ATE_PLAIN.find(t)?.let { m -> if (!social && !NOT_FOOD.containsMatchIn(m.groupValues[1])) return HealthRequest.LogFood(m.groupValues[1], null) }

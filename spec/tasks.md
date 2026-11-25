@@ -355,7 +355,10 @@
   - [x] 52.3 General agent: Nano on the phone (`general.v1`), cloud on tap (redacted, ledger); never sees notes
   - [x] 52.4 Assistant mic = live on-device speech recognition into the conversation
   - [x] 52.5 Fix: `DateResolver` read "7am" as 7 pm
-  - [ ] 52.6 Multi-step planner (cloud function calling, checklist preview)
+  - [x] 52.6a Several phone commands in one message, split by rules (each part must parse completely; messages and events are never split); one card per step, run in order; browser + site and app + search merge into one step (Nov 24)
+  - [ ] 52.6b Model-planned and mixed-agent plans (cloud function calling, checklist preview)
+  - [x] 52.8 Websites and in-app search: `open_website`, `search_in_app` (`WebTargets`: YouTube, Spotify, Amazon, eBay, Google, Play Store, Wikipedia…); shopping opens results only (Nov 24)
+  - [x] 52.9 Fixes: "add a note to call…" is a note, not a call; saved notes drop the command words; "call my parents" asks who; calendar and contact "add …" commands no longer read as food (regression from task 54)
   - [ ] 52.7 Smart-home lights via Google Home APIs
 
 - [x] 47. Second-brain positioning in README, Devpost text and video script (Capture → Organise → Distil → Express; "a second brain that decides with you, and shows why")

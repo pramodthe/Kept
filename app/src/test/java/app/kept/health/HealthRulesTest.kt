@@ -49,6 +49,13 @@ class HealthRulesTest {
             .forEach { assertNull(it, p(it)) }
     }
 
+    @Test fun addingThingsThatArentFood() {
+        listOf("Add milk to my shopping list", "Add lunch with Priya to my calendar tomorrow at 1", "Add Rosa to my contacts", "add a banana to my basket",
+            "Record a voice note", "Add this song to my playlist")
+            .forEach { assertNull(it, p(it)) }
+        assertEquals(HealthRequest.LogFood("a banana", "snack"), p("Add a banana for a snack"))
+    }
+
     @Test fun routerSendsHealthToTheHealthAgent() {
         val names = listOf("priya", "tom", "leeds")
         listOf("How many calories today?", "I had pizza for lunch", "I weigh 68 kg", "How many steps today?")

@@ -113,6 +113,8 @@ class Turn(val question: String, val at: Long = System.currentTimeMillis()) {
     var device by mutableStateOf<DeviceTurn?>(null)
     var general by mutableStateOf<GeneralTurn?>(null)
     var health by mutableStateOf<HealthTurn?>(null)
+    /** The second and later steps when one message became several phone commands. */
+    val moreDevices = androidx.compose.runtime.mutableStateListOf<DeviceTurn>()
 }
 
 /** The conversation lives for the app's lifetime, so switching tabs never loses it. */
@@ -152,14 +154,15 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         pendingPermission?.invoke(res.values.all { it }); pendingPermission = null
     }
+    suspend fun runDeviceNow(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, fallback: Boolean) {
+        d.working = true
+        val (r, audit) = runCatching { graph.device.run(plan, fallback) }
+            .getOrElse { app.kept.agent.device.DeviceResult.Failed("Couldn't do that: ${it.message}") to null }
+        d.working = false; d.result = r; d.auditId = audit
+        if (r is app.kept.agent.device.DeviceResult.OpenCamera) onCapture()
+    }
     fun runDevice(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, fallback: Boolean) {
-        graph.scope.launch(Dispatchers.Main) {
-            d.working = true
-            val (r, audit) = runCatching { graph.device.run(plan, fallback) }
-                .getOrElse { app.kept.agent.device.DeviceResult.Failed("Couldn't do that: ${it.message}") to null }
-            d.working = false; d.result = r; d.auditId = audit
-            if (r is app.kept.agent.device.DeviceResult.OpenCamera) onCapture()
-        }
+        graph.scope.launch(Dispatchers.Main) { runDeviceNow(d, plan, fallback) }
     }
     fun allowAndRun(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, perms: List<String>) {
         pendingPermission = { granted ->
@@ -206,8 +209,25 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             when (route.intent) {
                 app.kept.agent.Intent.DEVICE -> {
                     turn.status = "Understanding the request on this phone"
-                    val d = DeviceTurn(request); turn.device = d
-                    showDevice(d, graph.device.understand(request))
+                    val all = graph.device.understandAll(request)
+                    if (all.size == 1) {
+                        val d = DeviceTurn(request); turn.device = d
+                        showDevice(d, all[0].second)
+                    } else {
+                        // Several commands in one message: each gets its own card and runs in order. Harmless steps run at
+                        // once; after a step opens another app, the rest wait for a tap (Android blocks launches from the background).
+                        val ds = all.mapIndexed { i, (text, _) -> DeviceTurn(text).also { it.step = "Step ${i + 1} of ${all.size}" } }
+                        turn.device = ds.first(); turn.moreDevices += ds.drop(1)
+                        turn.busy = false
+                        var left = false
+                        ds.zip(all).forEach { (d, step) ->
+                            val u = step.second; d.understanding = u
+                            if (!left && u is app.kept.agent.device.Understanding.Ready && u.plan.tier == app.kept.agent.device.Tier.T0 && !u.plan.asReminder) {
+                                runDeviceNow(d, u.plan, false)
+                                if (d.result is app.kept.agent.device.DeviceResult.Opened || d.result is app.kept.agent.device.DeviceResult.OpenCamera) left = true
+                            }
+                        }
+                    }
                     turn.busy = false; return@launch
                 }
                 app.kept.agent.Intent.HEALTH -> {
@@ -299,7 +319,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
                 item(key = "q-${turn.at}") { Mine(turn) }
                 item(key = "a-${turn.at}") {
-                    turn.device?.let { d ->
+                    (listOfNotNull(turn.device) + turn.moreDevices).forEach { d ->
                         Box(Modifier.padding(top = 8.dp)) {
                             DeviceCard(d, graph.device.canUseCloud,
                                 onRun = { p, fb -> runDevice(d, p, fb) }, onAllow = { p, perms -> allowAndRun(d, p, perms) },

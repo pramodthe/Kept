@@ -94,7 +94,7 @@ class Agent(
                 val text = if (request != null && app.kept.extract.Validator.foreignScript(proposed, request))
                     request.trim().replace(Regex("^(?i)(?:please\\s+)?(?:remind me to|add a to-?do to|add a to-?do:?|to-?do:?|note to self:?)\\s+"), "").trimEnd('.', '!')
                         .replaceFirstChar { it.uppercase() }
-                else proposed
+                else cleanText(proposed)
                 val due = s(c.time)?.let { w ->
                     val d = DateResolver.resolve(w, now) ?: return AgentOutcome.Clarify("When exactly is \"$w\"?")
                     if (!d.at.isAfter(now)) return AgentOutcome.Clarify("That time has already passed — when should it be?")
@@ -115,7 +115,8 @@ class Agent(
                 }
             }
             Tool.CREATE_NOTE -> {
-                val text = s(c.text) ?: return AgentOutcome.Clarify("What should the note say?")
+                val text = cleanText(s(c.text) ?: return AgentOutcome.Clarify("What should the note say?"))
+                if (text.isBlank()) return AgentOutcome.Clarify("What should the note say?")
                 AgentOutcome.Preview(plan, tool, PlanArgs(text = text), "Create a note", "“$text”", source)
             }
             Tool.APPEND_TO_NOTE, Tool.RENAME_NOTE, Tool.TRASH_NOTE, Tool.RESTORE_NOTE -> {
@@ -267,7 +268,12 @@ class Agent(
 
     companion object {
         /** Cheap check before spending a Nano call: does this read like an instruction rather than a question? */
-        private val ACTION_START = Regex("^\\s*(remind me|add (a )?(to-?do|reminder|task)|create (a )?note|note that|make a note|write down|mark|tick off|i've (done|paid|finished|called|sent)|move|reschedule|rename|delete|trash|restore|undelete|append|add to (my|the) note|set (a )?reminder)", RegexOption.IGNORE_CASE)
+        private val ACTION_START = Regex("^\\s*(remind me|add (a |an |another )?(quick )?(to-?do|reminder|task|note)|new (to-?do|reminder|task|note)\\b|(create|take|make|jot down|write) (a |an )?(quick )?note|note that|note to self|jot down|write down|mark|tick off|i've (done|paid|finished|called|sent)|move|reschedule|rename|delete|trash|restore|undelete|append|add to (my|the) note|set (a )?reminder)", RegexOption.IGNORE_CASE)
         fun looksLikeAction(text: String) = ACTION_START.containsMatchIn(text)
+
+        private val COMMAND_WORDS = Regex("^(?:please\\s+)?(?:(?:add|take|make|create|write|jot down|new)\\s+(?:a\\s+|an\\s+|another\\s+)?(?:quick\\s+)?(?:note|to-?do|reminder|task)(?:\\s+(?:to self|for me))?|note to self|note that|jot down|write down|remind me)\\s*(?:(?:to|that|saying|about)\\b|[:,-])?\\s*",
+            RegexOption.IGNORE_CASE)
+        /** The model sometimes copies the whole request: "Add a note to call my parents" is saved as "Call my parents". */
+        fun cleanText(text: String): String = text.trim().replace(COMMAND_WORDS, "").trim().trimEnd('.').replaceFirstChar { it.uppercase() }
     }
 }

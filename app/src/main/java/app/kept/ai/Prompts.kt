@@ -192,7 +192,7 @@ object Prompts {
         Message: {{message}}
     """, "message" to message)
 
-    const val DEVICE_VERSION = "device.v2"
+    const val DEVICE_VERSION = "device.v3"
 
     /** Device actions with Gemini Nano (structured output). Times and durations are copied, never computed. */
     fun device(request: String, today: String): String = fill("""
@@ -216,6 +216,8 @@ object Prompts {
         - set_volume: option = up, down, mute, unmute or max.
         - open_app: app = the app's name.
         - take_photo.
+        - open_website: place = the web address or the site's name; option = the browser, if said.
+        - search_in_app: search inside an app or site. app = which one (YouTube, Spotify, Amazon, Google, "web"…); title = what to search for.
         - none: the request is not something to do on the phone.
         Asking or telling a person something ("ask Rosa if…", "tell Tom…", "let Priya know…") is send_message, never a calendar tool.
         Copy names, places, times, durations and message words exactly as the user wrote them. Never compute dates.

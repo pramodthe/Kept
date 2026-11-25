@@ -65,6 +65,10 @@ class DeviceAgent(
         return DeviceValidator.validate(call, now)
     }
 
+    /** One understanding per step: several when the rules split the message ("turn on the torch and set a timer for 5 minutes"). */
+    suspend fun understandAll(request: String, now: LocalDateTime = LocalDateTime.now()): List<Pair<String, Understanding>> =
+        DeviceRules.steps(request)?.map { it.text to DeviceValidator.validate(it.call, now) } ?: listOf(request to understand(request, now))
+
     /** Cloud fallback, only on the user's tap: native function calling over the redacted request, logged in the ledger. */
     suspend fun understandInCloud(request: String, now: LocalDateTime = LocalDateTime.now()): Understanding {
         val scope = Redactor.scopeFrom(db.retrieval().aliases())
@@ -141,6 +145,8 @@ class DeviceAgent(
             DeviceTool.OPEN_SETTINGS -> mapOf("panel" to d.option)
             DeviceTool.MEDIA, DeviceTool.VOLUME -> mapOf("action" to d.option)
             DeviceTool.OPEN_APP -> mapOf("app" to (d.app ?: d.title))
+            DeviceTool.OPEN_WEBSITE -> mapOf("site" to (d.place ?: d.title ?: d.app), "browser" to d.option)
+            DeviceTool.SEARCH_APP -> mapOf("app" to d.app, "query" to (d.title ?: d.message), "browser" to d.option)
             else -> emptyMap()
         }
         return DeviceCall(tool, a.mapNotNull { (k, v) -> v?.let { k to it } }.toMap(), Engine.NANO)

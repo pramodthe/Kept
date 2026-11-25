@@ -66,7 +66,14 @@ enum class DeviceTool(val id: String, val tier: Tier, val description: String, v
         Param("action", "One of: up, down, mute, unmute, max.", true))),
     OPEN_APP("open_app", Tier.T0, "Opens an app on the phone.", "Open app", listOf(
         Param("app", "The app's name.", true))),
-    TAKE_PHOTO("take_photo", Tier.T0, "Takes a photo and keeps it as a note.", "Photo");
+    TAKE_PHOTO("take_photo", Tier.T0, "Takes a photo and keeps it as a note.", "Photo"),
+    OPEN_WEBSITE("open_website", Tier.T0, "Opens a website in the browser.", "Website", listOf(
+        Param("site", "The web address (e.g. 'bbc.co.uk') or the site's name (e.g. 'YouTube').", true),
+        Param("browser", "The browser to use, if said, e.g. 'Chrome'."))),
+    SEARCH_APP("search_in_app", Tier.T0, "Searches inside an app or site (YouTube, Spotify, Amazon, Google, Play Store, Wikipedia…) and shows the results.", "Search", listOf(
+        Param("app", "The app or site to search, e.g. 'YouTube'. 'web' for a web search.", true),
+        Param("query", "What to search for.", true),
+        Param("browser", "The browser to use, if said.")));
 
     companion object {
         fun of(id: String?) = id?.trim()?.lowercase()?.let { s -> entries.firstOrNull { it.id == s } }

@@ -65,7 +65,9 @@ object DeviceValidator {
                     text = mapOf("first_name" to first, "last_name" to last, "phone_number" to phone, "email" to email))
             }
             DeviceTool.CALL -> {
-                val p = c.arg("person") ?: return ask("Who should I call?")
+                // "Call my parents" names two people; a short reply ("mum") is appended to the request, so drop the group word.
+                val p = (c.arg("person") ?: return ask("Who should I call?")).replace(Regex("^(?i)(?:parents|folks)\\s+(?=\\S)"), "").replaceFirstChar { it.uppercase() }
+                if (GROUP.matches(p)) return ask("Who exactly? Say a name, like “Mum” or “Dad”.")
                 ready("Call $p", null, text = mapOf("person" to p))
             }
             DeviceTool.SEND_MESSAGE -> {
@@ -112,8 +114,25 @@ object DeviceValidator {
                 ready("Open $app", text = mapOf("app" to app))
             }
             DeviceTool.TAKE_PHOTO -> ready("Take a photo", "It's kept as a note, organised on this phone.")
+            DeviceTool.OPEN_WEBSITE -> {
+                val site = c.arg("site") ?: c.arg("url") ?: return ask("Which website?")
+                val t = WebTargets.site(site) ?: return ask("What's the web address for $site?")
+                val browser = c.arg("browser")?.takeIf { WebTargets.browserPackage(it) != null }
+                ready("Open ${t.label}" + (browser?.let { " in ${it.replaceFirstChar { ch -> ch.uppercase() }}" } ?: ""), null,
+                    text = mapOf("url" to t.url, "label" to t.label, "browser" to browser))
+            }
+            DeviceTool.SEARCH_APP -> {
+                val q = c.arg("query") ?: return ask("What should I search for?")
+                val t = WebTargets.search(c.arg("app"), q)
+                val browser = c.arg("browser")?.takeIf { WebTargets.browserPackage(it) != null }
+                ready("Search ${t.label} for $q", if (t.shopping) "Kept opens the results. You choose and pay." else null,
+                    text = mapOf("url" to t.url, "alt" to t.alt, "label" to t.label, "query" to q, "browser" to browser))
+            }
         }
     }
+
+    /** Words for several people at once: a call needs one. */
+    private val GROUP = Regex("^(?i)(?:parents|folks|family|everyone|everybody|them|the kids|kids)$")
 
     private val PANEL_LABEL = mapOf("wifi" to "Wi-Fi settings", "bluetooth" to "Bluetooth settings", "internet" to "internet settings",
         "volume" to "volume controls", "nfc" to "NFC settings", "battery" to "battery settings", "display" to "display settings",

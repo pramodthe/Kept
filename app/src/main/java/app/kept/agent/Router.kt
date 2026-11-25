@@ -24,8 +24,11 @@ object RouterRules {
         val raw = text.lowercase().replace('’', '\'').trim()
         if (GREETING.containsMatchIn(raw) && raw.split(Regex("\\s+")).size <= 6) return Intent.GENERAL
         // Food, weight and questions about calories or steps: the health agent answers from the user's own logs.
-        if (app.kept.health.HealthRules.parse(text) != null) return Intent.HEALTH
-        if (DeviceRules.parse(text) != null) return Intent.DEVICE
+        val device = DeviceRules.parse(text)
+        val health = app.kept.health.HealthRules.parse(text)
+        // "Add lunch with Priya to my calendar tomorrow at 1" is a calendar event, not a meal: a complete phone command wins over logging food.
+        if (health != null && !(health is app.kept.health.HealthRequest.LogFood && device != null)) return Intent.HEALTH
+        if (device != null || DeviceRules.steps(text) != null) return Intent.DEVICE
         // Retrieving something Kept stored (a receipt, a letter, a photo) is a memory request, never a phone command.
         if (DeviceRules.isRetrieval(text)) return Intent.MEMORY
         if (Agent.looksLikeAction(text)) return Intent.KEPT_ACTION

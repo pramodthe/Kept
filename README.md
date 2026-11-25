@@ -119,10 +119,18 @@ Every message first goes to a **router** on the phone. Rules decide most message
 | **Health** | Your food, calories, weight, steps and exercise | "I had two slices of pizza for lunch", "How many calories today?", "What should I have for dinner?" | Rules + your health log on the phone; Gemini Nano for open questions; meal estimates by Gemini in the cloud ([below](#health-meals-movement-and-goals)) |
 | **General** | Everything else | "What's the capital of Peru?", "Translate good morning into Spanish" | Gemini Nano on the phone; cloud Gemini only if you tap "Ask Gemini in the cloud". It never sees your notes. |
 
-**What the device agent can do: 20 phone tools.**
+**What the device agent can do: 22 phone tools.**
 - **Instant:** flashlight on/off, timer, show alarms, read the calendar for a day, find free time.
 - **Maps and settings:** show a place, directions (driving, walking, cycling, transit), Wi-Fi and other settings panels.
 - **Media and apps:** play/pause/skip, volume, open an app by name, take a photo (it becomes a note).
+- **Websites and searches:**
+  - "Go to youtube.com", "Open bbc.co.uk in Chrome", "Go to YouTube".
+  - "Search YouTube for lo-fi music", "Play lo-fi on Spotify", "Find a kettle on Amazon", "Google flights to Rome". Kept opens the results in 17 apps and sites, including YouTube, Spotify, Amazon, eBay, Google, the Play Store and Wikipedia.
+  - Shopping stops at the results page: you choose and pay. Kept never buys.
+- **Several steps in one message:** "Turn on the flashlight and set a timer for 5 minutes" becomes two cards, "Step 1 of 2" and "Step 2 of 2", run in order.
+  - "Open Chrome and go to YouTube" is understood as one action: YouTube, in Chrome.
+  - Once a step has opened another app, later steps wait for a tap, because Android doesn't let an app in the background open things.
+  - A message or event with "and" in its own words ("Text Daniel I'm late and I'll call later") is never split.
 - **Changes your phone:** an alarm, a calendar event.
 - **Involves other people:** a new contact, a call, a text message, an email.
 
@@ -139,7 +147,7 @@ Every message first goes to a **router** on the phone. Rules decide most message
 - **Every action is in the Activity log** with what was understood, by which engine, and Undo where possible.
 
 **How a command is understood (cheapest and most private first):**
-1. **Rules**: about 60 phrasings for flashlight, timers, alarms, calendar, calls, texts, email, maps, settings, media, volume and apps. Instant, no model.
+1. **Rules**: about 70 phrasings for flashlight, timers, alarms, calendar, calls, texts, email, maps, settings, media, volume, apps, websites and searches. Instant, no model.
 2. **FunctionGemma 270M** on LiteRT-LM: Google's function-calling Gemma, in its "Mobile Actions" fine-tune. Optional: see [Setup](#setup).
    - Real on-device function calling for its seven tools.
    - Because its training data contains no "no action" examples, it always calls a tool. So it is never the router; Kept only asks it about requests the router already classified as phone actions in its domain.
@@ -329,7 +337,7 @@ Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-on
 | **Route a message** (only when rules can't) | raw message | `ONLY_ON_DEVICE` | `RouteDecision`: device / memory / health / general |
 | **Understand a phone command** | raw request | `ONLY_ON_DEVICE` | `DeviceIntent` (structured output stands in for function calling, which isn't supported on-device) → validated on-device |
 | **General question** | raw message (+ the last two exchanges) | `ONLY_ON_DEVICE` | text |
-| **Phone command, cloud fallback** (on tap) | **redacted** request + 20 `FunctionDeclaration`s | `ONLY_IN_CLOUD` | a native function call, arguments restored and validated on the phone |
+| **Phone command, cloud fallback** (on tap) | **redacted** request + 22 `FunctionDeclaration`s | `ONLY_IN_CLOUD` | a native function call, arguments restored and validated on the phone |
 | **General question, cloud** (on tap) | **redacted** message | `ONLY_IN_CLOUD` | text, names restored on the phone |
 | **Estimate a meal photo** | the **photo only** (downscaled, no location data) + a fixed prompt | `ONLY_IN_CLOUD`, Nano `ONLY_ON_DEVICE` as fallback | `FoodAnalysis` (items, kcal range, macros) → checked on the phone |
 | **Estimate a typed meal** | **redacted** description | `ONLY_IN_CLOUD`, Nano as fallback | `FoodAnalysis` |
@@ -433,7 +441,7 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 | **Decision traces**: kept promises found / wrong (4 on device) | **4/4** / 0 | — |
 | **B13 generated screens**: valid / relevant / data values in the writer's input | **100%** / **95%** / **0** | — |
 | **B16 documents**: types / appointments / top-1 retrieval / held-out top-1 (run 1) | **8/8** / **2/2** / **12/12** / 5/6 | — |
-| **B14 phone actions**: exact tool + args, full pipeline / held-out / Gemini Nano alone; non-device messages routed to the device agent | **54/54** / **18/18** / 49/54 (0 wrong tools); **0/28** | ≥ 90%, 0 wrong executions |
+| **B14 phone actions**: exact tool + args, full pipeline / held-out / Gemini Nano alone; non-device messages routed to the device agent | **54/54** / 17/18 (18/18 in the run before) / 50/54 (0 wrong tools); **0/28** | ≥ 90%, 0 wrong executions |
 | Latency p50: extraction / Ask / screen writer / graph path query | 7.7 s / 5.4 s / 2.0 s / ~30 ms | ≤ 10 s / ≤ 6 s |
 | Privacy: names found in the real Reflect payload / unredacted characters sent | 0 / 0 | 0 / 0 |
 
@@ -444,7 +452,8 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 - Relationship recall misses facts that need reasoning across sentences.
 - The deterministic supersession and trace rules were checked pair by pair, and every false link found was turned into a unit test.
 - The benchmarks and the first real Reflect also found privacy bugs. Each was **blocked by our own assertions before anything was sent**.
-- B14's main set was used to find and fix phrasing gaps (run 1: 87%). The held-out set was written before the fixes and never tuned on. See [`bench/results/agent/b14.md`](bench/results/agent/b14.md).
+- B14's main set was used to find and fix phrasing gaps (run 1: 87%). The held-out set was written before the fixes and never tuned on. In the latest run (run 3) one held-out phrase went to the memory agent instead, because Gemini Nano's routing differs between runs.
+- The health rules added on 23 Nov read four B14 calendar and contact phrases as food to log. A check before run 3 caught it; it is fixed and covered by tests. See [`bench/results/agent/b14.md`](bench/results/agent/b14.md).
 - The ledger metric counts identifying names (people, places, organisations, health items) plus PII patterns. An earlier version also counted generic things learned later, such as "sofa" and "£950"; those appeared in one redacted Reflect outline sent before they became known entities. They identify no one, so they are no longer counted.
 
 ## Privacy model and honest limits
@@ -491,7 +500,7 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 146 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 157 JVM tests:
    - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
@@ -544,12 +553,12 @@ testdata/maya/           the synthetic golden set
 |---|---|
 | Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
 | Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
-| Router + device agent (20 phone tools, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
+| Router + device agent (22 phone tools, several steps per message, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
 | Health: profile and goals, meals from a photo (Gemini in the cloud, Nano fallback) or words, Health Connect + step counter, weight, health agent | Working on the reference device; photo estimates not yet benchmarked |
 | UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
 | Firebase: AI Logic (Gemini Developer API), App Check (Play Integrity + debug token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
-| Not done | A multi-step planner ("plan dinner and remind me to buy flowers"); smart-home lights; an agent that acts on its own (observe → decide); brief notifications; adding or re-typing an edge by hand |
+| Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); brief notifications; adding or re-typing an edge by hand |
 
 ## Disclosure
 

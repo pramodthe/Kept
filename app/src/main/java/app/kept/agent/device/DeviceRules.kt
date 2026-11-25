@@ -81,6 +81,16 @@ object DeviceRules {
     private val CONTACT_B = Regex("^(?:add|save) (.+?) (?:to|in|as) (?:my |a )?(?:contacts?|new contact)(?: with (?:the )?(?:number|phone|mobile) ([+\\d][\\d ()-]{6,}\\d))?(?:,? (?:with|and) (?:the )?(?:email|e-mail) ([\\w.+-]+@[\\w-]+\\.[\\w.]+))?$")
     /** Messages addressed through someone else's name: "let Priya know…", "tell Daniel I'm…", "ask Tom if…". */
     private val MESSAGE_VIA = Regex("^(?:let [a-z'-]+(?: [a-z'-]+)? know\\b|ask [a-z'-]+(?: [a-z'-]+)? (?:if|whether|to|what|when|where|how)\\b|tell [a-z'-]+(?: [a-z'-]+)? (?:that|i|i'm|i'll|i've|we|we're)\\b)")
+    // Search inside an app or site: "find a kettle on Amazon", "search YouTube for lo-fi", "google flights to Rome".
+    private val SEARCH_ON = Regex("^(?:search|search for|look up|look for|find|find me|play|watch|listen to|shop for|buy|browse)(?: for)? (.+?) (?:on|in|at|from) (?:the )?(${WebTargets.SEARCHABLE})(?: app| website| site)?$")
+    private val SEARCH_APP_FOR = Regex("^(?:search|check)(?: on| in)? (?:the )?(${WebTargets.SEARCHABLE})(?: app| website| site)? for (.+)$")
+    private val GOOGLE_IT = Regex("^google (.+)$")
+    private val SEARCH_ONLINE = Regex("^(?:search|search for|look up) (.+?) online$")
+    // A website: "go to youtube.com", "open bbc.co.uk in Chrome", "go to YouTube", "open the Wikipedia website".
+    private val WEBSITE = Regex("^(go to|open|visit|browse to|take me to|load|bring up|pull up)(?: the)? (.+?)( website| site| web ?page| homepage)?(?: (?:in|on|with|using) (${WebTargets.BROWSER_WORDS}))?$")
+    /** The second half of "open YouTube and search for lo-fi": a search with no app named. */
+    private val SEARCH_BARE = Regex("^(?:search|search for|look up|look for|find|play|watch|listen to)(?: for)? (.+)$")
+
     private val OPEN_APP = Regex("^(?:open|launch|start|run|fire up) (?:the |my )?(.+?)(?: app| application)?$")
     private val NOT_AN_APP = Regex("\\b(?:note|notes|memory|memories|graph|timeline|ledger|to-?dos?|reminders?|kept|brief|file|door|window)\\b")
 
@@ -139,6 +149,23 @@ object DeviceRules {
 
         if (PHOTO.matches(n)) return call(DeviceTool.TAKE_PHOTO)
 
+        for (r in listOf(MAP_A, MAP_B, MAP_C)) r.matchEntire(n)?.let { return call(DeviceTool.SHOW_MAP, "query" to originalTail(text, it.groupValues[1])) }
+        if (!RETRIEVE.containsMatchIn(n)) {
+            SEARCH_APP_FOR.matchEntire(n)?.let { return call(DeviceTool.SEARCH_APP, "app" to it.groupValues[1], "query" to originalTail(text, it.groupValues[2])) }
+            SEARCH_ON.matchEntire(n)?.let { return call(DeviceTool.SEARCH_APP, "app" to it.groupValues[2],
+                "query" to originalTail(text, it.groupValues[1].replace(Regex("^(?:a |an |some |me a |me an |me some )"), ""))) }
+            SEARCH_ONLINE.matchEntire(n)?.let { return call(DeviceTool.SEARCH_APP, "app" to "web", "query" to originalTail(text, it.groupValues[1])) }
+            GOOGLE_IT.matchEntire(n)?.let { return call(DeviceTool.SEARCH_APP, "app" to "google", "query" to originalTail(text, it.groupValues[1])) }
+        }
+        WEBSITE.matchEntire(n)?.let { m ->
+            val verb = m.groupValues[1]; val target = m.groupValues[2]; val saysSite = m.groupValues[3].isNotEmpty(); val browser = m.groupValues[4].ifEmpty { null }
+            // "Open YouTube" stays an app; a web address, the word "website", a named browser, or "go to / visit" make it a website.
+            val address = WebTargets.looksLikeAddress(target)
+            val known = WebTargets.isKnownSite(target)
+            if (address || (known && (saysSite || browser != null || verb != "open")))
+                return call(DeviceTool.OPEN_WEBSITE, "site" to originalTail(text, target), "browser" to browser)
+        }
+
         DIRECTIONS.matchEntire(n)?.let { m ->
             val mode = when (m.groupValues[2].ifEmpty { m.groupValues[3] }) {
                 "foot", "walking" -> "walking"; "bike", "bicycle", "cycling" -> "bicycling"
@@ -146,7 +173,6 @@ object DeviceRules {
             }
             return call(DeviceTool.DIRECTIONS, "destination" to originalTail(text, m.groupValues[1]), "mode" to mode)
         }
-        for (r in listOf(MAP_A, MAP_B, MAP_C)) r.matchEntire(n)?.let { return call(DeviceTool.SHOW_MAP, "query" to originalTail(text, it.groupValues[1])) }
 
         CALL_GIVE.matchEntire(n)?.let { return call(DeviceTool.CALL, "person" to person(text, it.groupValues[1])) }
         CALL.matchEntire(n)?.let { m ->
@@ -187,7 +213,70 @@ object DeviceRules {
         return null
     }
 
-    private val DEVICE_START = Regex("^(?:turn|switch|flip|set|start|make|create|add|put|schedule|book|call|ring|phone|dial|text|message|sms|whatsapp|email|e-mail|mail|send|navigate|take me|drive me|directions|show|find|open|launch|play|pause|resume|skip|stop|mute|unmute|volume|wake me|save|snap|take|give|draft|write|compose)\\b")
+    // ------------------------------------------------------------------ several steps in one message
+
+    /** One step of a multi-step request: its own words and the call they parse to. */
+    data class Step(val text: String, val call: DeviceCall)
+
+    private val STEP_SEP = Regex("\\s*(?:,\\s*|;\\s*|\\s)(?:and then|and also|and after that|after that|then|and)\\s+|\\s*;\\s*", RegexOption.IGNORE_CASE)
+    /** Tools whose words may themselves contain "and" (a message, an email, an event title): never split those. */
+    private val FREE_TEXT = setOf(DeviceTool.SEND_MESSAGE, DeviceTool.SEND_EMAIL, DeviceTool.CREATE_EVENT, DeviceTool.CREATE_CONTACT)
+
+    /**
+     * "Turn on the flashlight and set a timer for five minutes" → two steps. Returns null unless the message splits
+     * into 2–4 parts that the rules each understand completely; then each part runs as its own command, in order.
+     * "Open Chrome and go to YouTube" becomes one step: YouTube, in Chrome.
+     */
+    fun steps(text: String): List<Step>? {
+        val whole = parse(text)
+        if (whole != null && whole.tool in FREE_TEXT) return null
+        val clean = text.trim().trimEnd('.', '!', '?')
+        val seps = STEP_SEP.findAll(clean).toList().take(6)
+        if (seps.isEmpty()) return null
+        // Try the fewest cuts first, so "an hour and a half" is only split where every part still makes sense.
+        val masks = (1 until (1 shl seps.size)).sortedBy { Integer.bitCount(it) }
+        for (mask in masks) {
+            if (Integer.bitCount(mask) > 3) continue
+            val parts = ArrayList<String>(); var from = 0
+            seps.forEachIndexed { i, m -> if (mask and (1 shl i) != 0) { parts += clean.substring(from, m.range.first).trim(); from = m.range.last + 1 } }
+            parts += clean.substring(from).trim()
+            if (parts.any { it.isEmpty() }) continue
+            val out = ArrayList<Step>()
+            var ok = true
+            for (p in parts) {
+                val prev = out.lastOrNull()
+                val c = parse(p) ?: followUp(p, prev?.call)
+                if (c == null) { ok = false; break }
+                val merged = prev?.let { merge(it.call, c) }
+                if (merged != null) out[out.lastIndex] = Step(prev.text + " and " + p, merged) else out += Step(p, c)
+            }
+            if (ok && (out.size >= 2 || (out.size == 1 && parts.size >= 2))) return out
+        }
+        return null
+    }
+
+    /** "…and search for lo-fi" right after "open YouTube": the search belongs to that app. */
+    private fun followUp(part: String, prev: DeviceCall?): DeviceCall? {
+        if (prev?.tool != DeviceTool.OPEN_APP) return null
+        val m = SEARCH_BARE.matchEntire(norm(part)) ?: return null
+        return DeviceCall(DeviceTool.SEARCH_APP, mapOf("app" to (prev.arg("app") ?: return null), "query" to originalTail(part, m.groupValues[1])), Engine.RULES)
+    }
+
+    /** Opening a browser and then a site or a search is one action in that browser; opening an app and searching it is one search. */
+    private fun merge(a: DeviceCall, b: DeviceCall): DeviceCall? {
+        if (a.tool != DeviceTool.OPEN_APP) return null
+        val app = a.arg("app") ?: return null
+        return when {
+            WebTargets.isBrowser(app) && b.tool == DeviceTool.OPEN_WEBSITE -> b.copy(args = b.args + ("browser" to app))
+            WebTargets.isBrowser(app) && b.tool == DeviceTool.SEARCH_APP && b.arg("app")?.let { WebTargets.isBrowser(it) } == true ->
+                b.copy(args = b.args + ("app" to "web") + ("browser" to app))
+            WebTargets.isBrowser(app) && b.tool == DeviceTool.SEARCH_APP -> b.copy(args = b.args + ("browser" to app))
+            b.tool == DeviceTool.SEARCH_APP && b.arg("app").equals(app, true) -> b
+            else -> null
+        }
+    }
+
+    private val DEVICE_START = Regex("^(?:turn|switch|flip|set|start|make|create|add|put|schedule|book|call|ring|phone|dial|text|message|sms|whatsapp|email|e-mail|mail|send|navigate|take me|drive me|directions|show|find|open|launch|play|pause|resume|skip|stop|mute|unmute|volume|wake me|save|snap|take|give|draft|write|compose|shoot|drop|fire off|ping)\\b")
     private val DEVICE_NOUN = Regex("\\b(?:flash ?light|torch|lights?|alarm|timer|calendar|diary|schedule|agenda|meeting|appointment|event|wi-?fi|bluetooth|nfc|volume|sound|music|song|track|playlist|podcast|maps?|directions|route|contact|number|photo|picture|camera|app|settings|text|message|sms|email|e-mail|call|ring)\\b")
 
     /** "Find / show me / where's … my receipt, the photo of the letter, the scan…": retrieving something Kept stored. */
