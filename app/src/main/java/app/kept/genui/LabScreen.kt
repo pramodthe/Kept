@@ -15,7 +15,9 @@ import java.util.Locale
  */
 object LabScreen {
     private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
-    private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.UK)
+    private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+    /** Under a bar: the month over the year ("Sep" / "2026"), so four or more reports fit side by side. */
+    private val BAR = DateTimeFormatter.ofPattern("MMM'\n'yyyy", Locale.US)
 
     private fun status(s: LabParser.Status) = when (s) {
         LabParser.Status.HIGH -> "high"; LabParser.Status.LOW -> "low"; LabParser.Status.IN_RANGE -> "in"; LabParser.Status.UNKNOWN -> "unknown"
@@ -56,7 +58,7 @@ object LabScreen {
             put("status", status(r.status)); put("note", now.noteId)
             before?.let { put("last", it.result.value); put("lastDate", it.date.format(MONTH)) }; put("trend", trend(r.number, before?.result?.number))
             put("items", JsonArray(points.map { p ->
-                buildJsonObject { put("label", p.date.format(MONTH)); put("value", p.result.number); put("display", p.result.value); put("status", status(p.result.status)) }
+                buildJsonObject { put("label", p.date.format(BAR)); put("value", p.result.number); put("display", p.result.value); put("status", status(p.result.status)) }
             }))
         }
         return GenUiEngine.compile(listOf(Part("p0", "LabTest", "d.test", null)), Dataset(buildJsonObject { put("test", record) }))

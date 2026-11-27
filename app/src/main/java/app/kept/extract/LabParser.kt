@@ -65,9 +65,12 @@ object LabParser {
                 value == null -> VALUE.find(c)?.let { m ->
                     value = (m.groupValues[1] + m.groupValues[2]).trim(); number = num(m.groupValues[2]); flag = m.groupValues[3].ifBlank { null }
                 } ?: return null
-                unit == null && range == null && UNIT.matches(fixUnit(c)) -> unit = fixUnit(c)
-                // A short unit-like cell before the range that OCR garbled past fixing: kept as read rather than dropped.
-                unit == null && range == null && LOOSE_UNIT.matches(c) -> unit = c
+                // A flag column can sit between the value and the unit ("6.8 | H | mIU/L"): a flag is never a unit.
+                FLAG.matches(c) -> flag = c
+                // A known unit always wins, even over a garbled cell taken before it ("Ir" read for a flag, then "g/L").
+                range == null && UNIT.matches(fixUnit(c)) && (unit == null || !UNIT.matches(unit!!)) -> unit = fixUnit(c)
+                // A unit-like cell (it has "/" or "%") that OCR garbled past fixing: kept as read rather than dropped.
+                unit == null && range == null && LOOSE_UNIT.matches(c) && (c.contains('/') || c.contains('%')) -> unit = c
                 range == null && RANGE.matches(c) -> {
                     val m = RANGE.find(c)!!
                     range = if (m.groupValues[1].isNotEmpty()) "${m.groupValues[1]} – ${m.groupValues[2]}"
@@ -75,7 +78,6 @@ object LabParser {
                     if (m.groupValues[1].isNotEmpty()) { low = num(m.groupValues[1]); high = num(m.groupValues[2]) }
                     else { val v = num(m.groupValues[4]); if (m.groupValues[3].startsWith("<") || m.groupValues[3] == "≤") high = v else low = v }
                 }
-                Regex("(?i)^(H|L|HH|LL|High|Low|\\*)$").matches(c) -> flag = c
                 else -> {}
             }
         }
@@ -92,6 +94,7 @@ object LabParser {
 
     private fun num(s: String) = s.replace(',', '.').toDouble()
 
+    private val FLAG = Regex("(?i)^(H|L|HH|LL|High|Low|\\*|A|N)$")
     private val LOOSE_UNIT = Regex("^[A-Za-zµ%][A-Za-z0-9µ/^.²³⁹×x ]{0,13}$")
 
     /** Units as OCR often misreads them ("mlUL", "mmo/L", "umoI/L"), put back to what's printed. */
@@ -105,6 +108,9 @@ object LabParser {
             Regex("^nmo[lIi1]?/[Ll]$").matches(t) -> "nmol/L"
             Regex("^pmo[lIi1]?/[Ll]$").matches(t) -> "pmol/L"
             Regex("^mmo[lIi1]?/mo[lIi1]$").matches(t) -> "mmol/mol"
+            // Cell counts as doctors write them: "x10^9/L" → "×10⁹/L".
+            Regex("^[x×]10\\^?9/[Ll]$").matches(t) -> "×10⁹/L"
+            Regex("^[x×]10\\^?12/[Ll]$").matches(t) -> "×10¹²/L"
             else -> c.trim()
         }
     }

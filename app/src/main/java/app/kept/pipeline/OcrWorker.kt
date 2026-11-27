@@ -62,9 +62,17 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
-            return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            // Halve only while the result stays at least [maxSide]: small print on a lab report or receipt needs the pixels
+            // (halving "until under 1,600" turned a 1,700 px page into 850 px and lost the text).
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+            val bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: error("cannot decode ${file.name}")
+            // A see-through image (a screenshot or a PNG from a patient portal) reads as black text on black: put it on white.
+            if (!bmp.hasAlpha()) return bmp
+            val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }
+            bmp.recycle()
+            return flat
         }
 
         /** A PDF, page by page (at most [maxPages]): rendered on the phone, then read with the same on-device OCR. */

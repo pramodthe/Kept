@@ -58,4 +58,27 @@ class LabParserTest {
         assertEquals("mIU/L", r["tsh"]!!.unit); assertEquals("mmol/L", r["sodium"]!!.unit)
         assertEquals(Status.LOW, r["freet4"]!!.status); assertEquals(Status.HIGH, r["cholesterol"]!!.status)
     }
+
+    @Test fun flagColumnBeforeUnitsAndBracketedRanges() {
+        val r = LabParser.parse("""
+            FULL BLOOD COUNT
+            Haemoglobin | 109 | L | g/L | (115-165)
+            White Cell Count | 11.8 | H | x10^9/L | (4.0-11.0)
+            Platelets | 250 | | x10^9/L | (150-400)
+            MCV | 79 | L | fL | (80-100)
+            UREA & ELECTROLYTES
+            Creatinine | 72 | | umol/L | (45-84)
+        """.trimIndent()).associateBy { it.key }
+        assertEquals(setOf("haemoglobin", "wbc", "platelets", "mcv", "creatinine"), r.keys)
+        assertEquals("×10⁹/L", r["wbc"]!!.unit); assertEquals(Status.HIGH, r["wbc"]!!.status); assertEquals("4.0 – 11.0", r["wbc"]!!.range)
+        assertEquals("g/L", r["haemoglobin"]!!.unit); assertEquals(Status.LOW, r["haemoglobin"]!!.status)
+        assertEquals("fL", r["mcv"]!!.unit); assertEquals(Status.IN_RANGE, r["creatinine"]!!.status)
+    }
+
+    @Test fun ocrNoiseNeverBecomesAUnitOrAValue() {
+        val r = LabParser.parse("Haemoglobin | 109 | Ir | g/L | (115-165)\nBilirubin | umol/L | (0-21)\nMCV | 79 | fL | (80-100)").associateBy { it.key }
+        assertEquals("g/L", r["haemoglobin"]!!.unit); assertEquals(Status.LOW, r["haemoglobin"]!!.status)
+        assertNull(r["bilirubin"])   // no value read: dropped, never guessed
+        assertEquals(Status.LOW, r["mcv"]!!.status)
+    }
 }
