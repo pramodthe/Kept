@@ -154,6 +154,7 @@ object ConversationStore {
             }
         }
         t.health?.let { h -> (h.text ?: h.logged)?.let { lines += it } }
+        (t.task?.result as? app.kept.agent.TextTaskAgent.Result.Done)?.let { lines += it.text }
         when (val a = t.agent) {
             is AgentOutcome.Preview -> lines += if (t.auditId != null) "Done: ${a.summary}" + if (t.undone) " (undone)" else "" else "Offered: ${a.summary} (not confirmed)"
             is AgentOutcome.Clarify -> lines += a.question
@@ -167,6 +168,8 @@ object ConversationStore {
     }
 
     private fun summaryFoot(t: Turn): String? = when {
+        t.task?.result is app.kept.agent.TextTaskAgent.Result.Done -> (t.task!!.result as app.kept.agent.TextTaskAgent.Result.Done).let {
+            "${t.task!!.request.label}, " + if (it.cloud) "written by cloud Gemini with names hidden" else "written on this phone by Gemini Nano" }
         t.device != null -> "Phone command"
         t.general?.web is GeneralAgent.Reply.Web -> "Searched with Google by Gemini in the cloud"
         (t.general?.reply as? GeneralAgent.Reply.Text)?.by == "clock" -> "From this phone's clock"

@@ -143,8 +143,16 @@ class Turn(val question: String, photo: String? = null, val at: Long = System.cu
     /** A saved turn's one-line record of what can't come back live (a phone command, a health answer…). */
     var pastReply: String? = null
     var pastFoot: String? = null
+    /** Summarise / rewrite / translate / proofread a text (a pinned note, Kept's last result, or text after a colon). */
+    var task by mutableStateOf<TaskTurn?>(null)
     /** Part of the debug catalogue tour ([CatalogTour]): shown, never saved. */
     var tour = false
+}
+
+/** A text task in the conversation: what was asked, on which text, and the result once it's written. */
+class TaskTurn(val request: app.kept.agent.TextTask.Request, val source: String, val of: String) {
+    var result by mutableStateOf<app.kept.agent.TextTaskAgent.Result?>(null)
+    var working by mutableStateOf(false)
 }
 
 /** The one conversation: kept in memory while the app runs and saved on the phone ([ConversationStore]). */
@@ -241,6 +249,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     fun history(before: Turn) = turns.takeWhile { it !== before }.filter { it.marker == null }.takeLast(2).mapNotNull { tr ->
         ((tr.general?.web as? app.kept.agent.GeneralAgent.Reply.Web)?.text?.replace(Regex("\\s?\\[\\d+]"), "")
             ?: (tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text ?: tr.health?.text
+            ?: (tr.task?.result as? app.kept.agent.TextTaskAgent.Result.Done)?.text
             ?: tr.pastReply)?.takeIf { tr.question.isNotBlank() }?.let { tr.question to it }
     }
 
@@ -262,6 +271,31 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             // With a note or insight pinned, a question is about it: no keeping statements unless asked ("remember…"), and
             // what would go to the general agent goes to memory, which has the pinned sources.
             val pin = focus
+            // Summarise / rewrite / translate / proofread: on the text itself, not on facts remembered about it.
+            val task = if (forced == null) app.kept.agent.TextTask.parse(question) else null
+            if (task != null) {
+                val lastResult = turns.takeWhile { it !== turn }.lastOrNull { it.task?.result is app.kept.agent.TextTaskAgent.Result.Done }
+                    ?.let { (it.task!!.result as app.kept.agent.TextTaskAgent.Result.Done).text }
+                // An adjustment ("make it more formal", "now in Japanese") works on what Kept just wrote; a new piece
+                // (a summary, "as an email to Tom") is made from the note.
+                val justWrote = turns.takeWhile { it !== turn }.lastOrNull { it.marker == null }
+                    ?.let { (it.task?.result as? app.kept.agent.TextTaskAgent.Result.Done)?.text }
+                    ?.takeIf { app.kept.agent.TextTask.adjusts(task) }
+                val source: Pair<String, String>? = task.inline?.let { it to "your text" }
+                    ?: justWrote?.let { it to "the last result" }
+                    ?: pin?.let { f ->
+                        val text = f.insight ?: f.noteIds.mapNotNull { graph.db.notes().get(it)?.text?.takeIf { t -> t.isNotBlank() } }.joinToString("\n\n")
+                        text.takeIf { it.isNotBlank() }?.let { it to (if (f.insight != null) "this insight" else "this note") }
+                    }
+                    ?: lastResult?.let { it to "the last result" }
+                if (source != null) {
+                    android.util.Log.i("KeptRouter", "\"$question\" → TEXT_TASK ${task.kind} on ${source.second}")
+                    val tt = TaskTurn(task, source.first, source.second); turn.task = tt
+                    turn.status = "Writing it on this phone with Gemini Nano"
+                    tt.result = graph.textTask.onDevice(task, source.first)
+                    turn.busy = false; return@launch
+                }
+            }
             val route = (forced?.let { app.kept.agent.Router.Decision(it, "user") }
                 ?: graph.router.route(question, allowSave && (pin == null || app.kept.agent.RouterRules.isSave(question))))
                 .let { r -> if (pin != null && forced == null && r.intent == app.kept.agent.Intent.GENERAL && !app.kept.agent.WorldClock.asks(question)) r.copy(intent = app.kept.agent.Intent.MEMORY) else r }
@@ -510,6 +544,9 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                         }
                     }
                     turn.health?.let { h -> Box(Modifier.padding(top = 8.dp)) { HealthCard(h, graph, onOpenHealth, onLedger) } }
+                    turn.task?.let { tt -> Box(Modifier.padding(top = 8.dp)) { TaskCard(tt, graph.device.canUseCloud,
+                        onCloud = { graph.scope.launch(Dispatchers.Main) { tt.working = true; tt.result = graph.textTask.inCloud(tt.request, tt.source); tt.working = false } },
+                        onLedger = onLedger) } }
                     turn.saved?.let { sv -> Box(Modifier.padding(top = 8.dp)) {
                         SavedCard(sv, graph, onOpenNote, onAskInstead = if (turn.question.isNotBlank() && sv.photoPath == null && !sv.reading) ({ ask(turn.question, allowSave = false) }) else null,
                             onAsk = { ask(it) })
@@ -619,6 +656,49 @@ private fun Marker(text: String) {
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.PushPin, null, tint = t.violet, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
             Text(text, style = MaterialTheme.typography.labelMedium, color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * A text task's result: what it is ("Summary", "In Spanish"), the text, where it was written, and Copy. When Gemini
+ * Nano can't do it on the phone, the card says why and offers cloud Gemini with names hidden (nothing goes until tapped).
+ */
+@Composable
+private fun TaskCard(tt: TaskTurn, canUseCloud: Boolean, onCloud: () -> Unit, onLedger: () -> Unit) {
+    val t = LocalTokens.current
+    val ctx = LocalContext.current
+    Row(verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${tt.request.label}, from ${tt.of}", style = MaterialTheme.typography.labelMedium, color = t.muted)
+            when (val r = tt.result) {
+                is app.kept.agent.TextTaskAgent.Result.Done -> {
+                    androidx.compose.foundation.text.selection.SelectionContainer { Text(r.text, style = MaterialTheme.typography.bodyLarge) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (r.cloud) "Written by cloud Gemini. Names were hidden before it went and put back on this phone." else "Written on this phone by Gemini Nano. Nothing was sent.",
+                            style = MaterialTheme.typography.bodySmall, color = t.faint, modifier = Modifier.weight(1f).let { if (r.cloud) it.clickable(role = Role.Button, onClick = onLedger) else it })
+                        Spacer(Modifier.width(8.dp))
+                        Text("Copy", style = MaterialTheme.typography.labelMedium, color = t.text, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
+                            .clickable(role = Role.Button) {
+                                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText(tt.request.label, r.text))
+                            }.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+                is app.kept.agent.TextTaskAgent.Result.NeedsCloud -> {
+                    Text(r.why, style = MaterialTheme.typography.bodyLarge)
+                    if (canUseCloud) {
+                        Text("Cloud Gemini can do it. Names from your notes are hidden before it goes and put back here, and it's listed in What left this phone.",
+                            style = MaterialTheme.typography.bodySmall, color = t.muted)
+                        if (tt.working) Text("Asking cloud Gemini…", style = MaterialTheme.typography.bodySmall, color = t.link)
+                        else InkPill("Use cloud Gemini, names hidden", onClick = onCloud)
+                    }
+                }
+                is app.kept.agent.TextTaskAgent.Result.Failed -> Text("${r.why}.", style = MaterialTheme.typography.bodyLarge, color = t.danger)
+                null -> Text("Writing…", style = MaterialTheme.typography.bodyLarge, color = t.muted)
+            }
         }
     }
 }
