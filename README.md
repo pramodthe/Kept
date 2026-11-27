@@ -274,6 +274,16 @@ Kept keeps a private health log next to your memory, and the assistant can talk 
 
 - These cards are **laid out on the phone only**, chosen from the kind of question. They're left out of the catalogue menu the cloud layout writer sees, so cloud Gemini never learns a health screen exists (a unit test checks this).
 
+**Blood tests from your lab reports**
+- Add a lab report to Documents (a PDF or a photo). Kept reads it on the phone: ML Kit finds the text, the lines are put back into table rows by their position on the page, and **rules** (no model) take each test, value, unit and printed reference range. A row without a unit or a range isn't taken as a result.
+- **High, low or in range is worked out in code** from the report's own range. The numbers are copied from the page, never written by a model. Common OCR misreads of units ("mlUL" for mIU/L) are corrected.
+- Nothing is stored apart from the document: each report is read again when needed, so adding or deleting one shows at once.
+- In the assistant, or from **Blood tests** on the Health tab:
+  - "Show my blood test results" gives **LabReport**: how many results are high, low and in range, with the ones outside the range first, each with its range and the value last time (↑ or ↓).
+  - Tap one, or ask "What's my TSH?", for **LabTest**: the latest value against the lab's range and every earlier report as bars.
+  - "Explain my TSH result" (or the button on the card) has **Gemini Nano explain it on the phone**: what the test measures, and that the result is above or below the lab's range. The facts in the prompt come from the report and code. Kept says plainly that it doesn't diagnose, and ends with "Ask your doctor what it means for you." Lab results never go to the cloud.
+- The sample reports used in the demo are fictional and say so on the page.
+
 **How a meal photo is estimated**
 1. The photo is shrunk to 1,024 px. Re-encoding it drops the location and camera data.
 2. **Gemini in the cloud** (Firebase AI Logic, `ONLY_IN_CLOUD`, structured output `FoodAnalysis`) names each food, estimates portions and returns kcal with a low–high range, protein, carbs, fat, fibre, sugars, sodium and a one-line note.

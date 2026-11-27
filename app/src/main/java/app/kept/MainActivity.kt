@@ -151,7 +151,8 @@ class MainActivity : ComponentActivity() {
                         "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.ui.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
                         "ledger" -> LedgerScreen(graph) { back() }
                         "health" -> androidx.compose.runtime.key(healthStart) {
-                            app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart)
+                            app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart,
+                                onAsk = { q -> askRequest.value = q; screen = "ask" })
                         }
                         "actions" -> ActionsScreen(graph, onOpenNote = { noteId = it; screen = "detail" }) { back() }
                         "documents" -> app.kept.ui.DocumentsScreen(graph, onBack = { back() }, onOpen = { noteId = it; screen = "detail" })

@@ -296,6 +296,42 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     turn.busy = false; return@launch
                 }
             }
+            // Blood tests: the user's own lab reports, read on the phone. A report, one test, or a plain-words explanation.
+            if (forced == null) {
+                val reports = runCatching { graph.labs.all() }.getOrDefault(emptyList())
+                val tests = reports.flatMap { it.results }.distinctBy { it.key }.map { it.key to app.kept.health.LabRules.names(it) }
+                when (val la = if (reports.isEmpty()) null else app.kept.health.LabRules.parse(question, tests)) {
+                    null -> {}
+                    app.kept.health.LabRules.Ask.Report -> {
+                        android.util.Log.i("KeptRouter", "\"$question\" → LAB report")
+                        val latest = reports.last(); val out = latest.results.count { it.status == app.kept.extract.LabParser.Status.HIGH || it.status == app.kept.extract.LabParser.Status.LOW }
+                        turn.pastReply = "Your blood test from ${latest.date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK))}: " +
+                            (if (out == 0) "every result is inside the lab's range." else "$out of ${latest.results.size} results are outside the lab's range. Tap one to see it over time.")
+                        turn.pastFoot = "Read from the report on this phone. Nothing was sent."
+                        app.kept.genui.LabScreen.reportMessages(reports)?.let { turn.screen = app.kept.genui.GenUiEngine.Screen(it, emptyList(), "device", 0L, false, emptyList(), "") }
+                        turn.busy = false; return@launch
+                    }
+                    is app.kept.health.LabRules.Ask.Test -> {
+                        android.util.Log.i("KeptRouter", "\"$question\" → LAB test ${la.key}")
+                        turn.pastReply = app.kept.genui.LabScreen.plainFacts(reports, la.key)?.removeSuffix(" Ask your doctor what it means for you.")
+                        turn.pastFoot = "Read from your reports on this phone. Nothing was sent."
+                        app.kept.genui.LabScreen.testMessages(reports, la.key)?.let { turn.screen = app.kept.genui.GenUiEngine.Screen(it, emptyList(), "device", 0L, false, emptyList(), "") }
+                        turn.busy = false; return@launch
+                    }
+                    is app.kept.health.LabRules.Ask.Explain -> {
+                        android.util.Log.i("KeptRouter", "\"$question\" → LAB explain ${la.key}")
+                        turn.status = "Explaining on this phone with Gemini Nano"
+                        // Only on the phone: a lab result never goes to the cloud. The facts in the prompt come from the report and code.
+                        val text = app.kept.genui.LabScreen.explainPrompt(reports, la.key)?.let { p ->
+                            runCatching { app.kept.agent.TextTask.clean(graph.ai.general(p).value) }.getOrNull()?.takeIf { it.isNotBlank() }
+                        }
+                        turn.pastReply = text ?: app.kept.genui.LabScreen.plainFacts(reports, la.key)
+                        turn.pastFoot = if (text != null) "Explained on this phone by Gemini Nano. Nothing was sent. Kept doesn't diagnose."
+                            else "Gemini Nano wasn't available, so these are just the facts from your report."
+                        turn.busy = false; return@launch
+                    }
+                }
+            }
             val route = (forced?.let { app.kept.agent.Router.Decision(it, "user") }
                 ?: graph.router.route(question, allowSave && (pin == null || app.kept.agent.RouterRules.isSave(question))))
                 .let { r -> if (pin != null && forced == null && r.intent == app.kept.agent.Intent.GENERAL && !app.kept.agent.WorldClock.asks(question)) r.copy(intent = app.kept.agent.Intent.MEMORY) else r }
@@ -759,6 +795,8 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                         "prepare" -> scope.launch { (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { onAsk("Prepare me for ${it.canonicalName}") } }
                         "remind" -> (c["text"] as? String)?.let { onAsk("Remind me to ${it.trimEnd('.')}") }
                         "open_note" -> (c["noteId"] as? Number)?.toLong()?.let(onOpenNote)
+                        "lab_test" -> (c["name"] as? String)?.let { onAsk("Show my $it result") }
+                        "lab_explain" -> (c["name"] as? String)?.let { onAsk("Explain my $it result") }
                         // A person's chevron opens their page (asking "Who is …?" again would only draw the same card).
                         "open_entity" -> (c["entityId"] as? Number)?.toLong()?.let { id ->
                             onOpenEntity?.invoke(id) ?: scope.launch { graph.db.memory().entity(id)?.let { onAsk("Who is ${it.canonicalName}?") } }

@@ -35,7 +35,10 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             if (note?.mediaPath == null) { g.queue.done(job); continue }
             try {
                 val file = File(note.mediaPath)
-                val text = (if (note.kind == Note.Kind.DOCUMENT) recognizePdf(applicationContext, file) else recognize(applicationContext, file)).trim()
+                val rows = StringBuilder()
+                val text = (if (note.kind == Note.Kind.DOCUMENT) recognizePdf(applicationContext, file, rows = rows) else recognize(applicationContext, file, rows)).trim()
+                // The same text rebuilt as table rows (left to right, top to bottom), beside the file: lab reports are read from it.
+                runCatching { File(file.path + ".rows.txt").writeText(rows.toString()) }
                 g.notes.updateText(note.id, text.ifBlank { "(photo with no readable text)" })
                 g.queue.done(job)
                 Log.i(TAG, "note ${note.id}: OCR ${text.length} chars")
@@ -65,25 +68,37 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         }
 
         /** A PDF, page by page (at most [maxPages]): rendered on the phone, then read with the same on-device OCR. */
-        suspend fun recognizePdf(context: Context, file: File, maxPages: Int = 12): String {
+        suspend fun recognizePdf(context: Context, file: File, maxPages: Int = 12, rows: StringBuilder? = null): String {
             val n = app.kept.capture.PdfPages.count(file).coerceAtMost(maxPages)
             val pages = mutableListOf<String>()
             for (i in 0 until n) {
-                val t = recognize(context, app.kept.capture.PdfPages.render(file, i)).trim()
+                val t = recognize(context, app.kept.capture.PdfPages.render(file, i), rows).trim()
                 pages += if (n > 1) "Page ${i + 1}\n$t" else t
             }
             return pages.joinToString("\n\n")
         }
 
-        suspend fun recognize(context: Context, file: File): String = recognize(context, loadBitmap(file))
+        suspend fun recognize(context: Context, file: File, rows: StringBuilder? = null): String = recognize(context, loadBitmap(file), rows)
 
-        suspend fun recognize(context: Context, bitmap: Bitmap): String {
+        /**
+         * The text in [bitmap], in ML Kit's block order. When [rows] is given, the same lines are also appended to it
+         * regrouped into visual rows (lines whose middles sit on the same height, left to right, joined with " | "),
+         * so a table's columns stay on one row: "TSH | 6.8 | mIU/L | 0.40 - 4.00".
+         */
+        suspend fun recognize(context: Context, bitmap: Bitmap, rows: StringBuilder? = null): String {
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
                 val image = InputImage.fromBitmap(bitmap, 0)
                 return suspendCancellableCoroutine { cont ->
                     recognizer.process(image)
-                        .addOnSuccessListener { cont.resume(it.text) }
+                        .addOnSuccessListener { r ->
+                            if (rows != null) {
+                                val lines = r.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { it to l.text } }
+                                rows.append(app.kept.extract.LabParser.rows(lines.map { (b, t) -> app.kept.extract.LabParser.Box(b.left, b.top, b.right, b.bottom, t) }))
+                                rows.append("\n")
+                            }
+                            cont.resume(r.text)
+                        }
                         .addOnFailureListener { cont.resumeWithException(it) }
                 }
             } finally { recognizer.close() }

@@ -30,6 +30,9 @@ import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.DinnerDining
 import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1083,13 +1086,136 @@ object KeptCatalog {
         }
     }
 
+    // ------------------------------------------------------------------ lab reports (laid out on the phone only; see LabScreen)
+    @Composable private fun labColor(status: String?) = when (status) { "high" -> T.danger; "low" -> T.link; "in" -> T.mint; else -> T.muted }
+    private fun labWord(status: String?) = when (status) { "high" -> "High"; "low" -> "Low"; "in" -> "In range"; else -> "No range" }
+    private fun arrow(trend: String?) = when (trend) { "up" -> " ↑"; "down" -> " ↓"; else -> "" }
+
+    @Composable
+    private fun StatusPill(status: String?) {
+        val c = labColor(status)
+        Text(labWord(status), style = MaterialTheme.typography.labelMedium, color = c.deep(),
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+
+    @Composable
+    private fun A2uiComponentScope.LabRow(r: Map<String, Any?>) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = "Open ${r["name"]}") {
+            dispatchAction(event("lab_test", mapOf("key" to r["key"], "name" to r["name"])))
+        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("${r["name"]}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(s(r, "range")?.let { "Range $it" }, s(r, "last")?.let { "last time $it${arrow(s(r, "trend"))}" }).joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall, color = T.muted)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${r["value"]}", style = MaterialTheme.typography.titleMedium, color = if (s(r, "status") == "in") T.text else labColor(s(r, "status")).deep())
+                    s(r, "unit")?.let { Spacer(Modifier.width(4.dp)); Text(it, style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                }
+                StatusPill(s(r, "status"))
+            }
+            Icon(Icons.Outlined.ChevronRight, null, tint = T.faint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
+        }
+    }
+
+    /** One lab report: counts of high, low and in range; the results outside the range first; the rest on request. */
+    private object LabReportC : RecordComponent("LabReport", "One blood test report") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val m = obj(d); val rs = list(d)
+            val out = rs.filter { s(it, "status") == "high" || s(it, "status") == "low" }
+            val rest = rs - out.toSet()
+            var all by remember(d) { mutableStateOf(false) }
+            Shell(modifier) {
+                Header(Icons.Outlined.Science, title ?: "Blood test", listOfNotNull(s(m, "lab"), s(m, "about")).joinToString(", "), T.danger)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(Triple("High", "high", "high"), Triple("Low", "low", "low"), Triple("In range", "inRange", "in")).forEach { (label, field, st) ->
+                        val c = labColor(st)
+                        Column(Modifier.weight(1f).clip(K.tile).background(c.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 12.dp)) {
+                            Text("${(m[field] as? Number)?.toInt() ?: 0}", style = MaterialTheme.typography.headlineMedium, color = c.deep())
+                            Text(label, style = MaterialTheme.typography.bodySmall, color = T.muted)
+                        }
+                    }
+                }
+                if (out.isNotEmpty()) Column {
+                    SectionLabel("Outside the lab's range")
+                    out.forEachIndexed { i, r -> if (i > 0) Hairline(); LabRow(r) }
+                }
+                if (rest.isNotEmpty()) {
+                    if (all) Column { SectionLabel("In range"); rest.forEachIndexed { i, r -> if (i > 0) Hairline(); LabRow(r) } }
+                    else Row(Modifier.fillMaxWidth().clip(K.tile).background(T.fill).clickable(role = Role.Button) { all = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show the ${rest.size} in range", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, tint = T.muted)
+                    }
+                }
+                Text("Read from the report on this phone. High and low use the lab's own ranges. Kept explains results; it doesn't diagnose.",
+                    style = MaterialTheme.typography.bodySmall, color = T.faint)
+            }
+        }
+    }
+
+    /** One test: the latest value against the lab's range, the change since last time, every report's value, and Explain. */
+    private object LabTestC : RecordComponent("LabTest", "One blood test result over time") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val m = obj(d); val rs = list(d); val st = s(m, "status")
+            Shell(modifier) {
+                Header(Icons.Outlined.Science, title ?: s(m, "name") ?: "Result", null, labColor(st))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${m["value"]}", style = MaterialTheme.typography.headlineMedium, color = if (st == "in") T.text else labColor(st).deep())
+                        s(m, "unit")?.let { Spacer(Modifier.width(6.dp)); Text(it, style = MaterialTheme.typography.bodyLarge, color = T.muted) }
+                        Spacer(Modifier.width(10.dp)); StatusPill(st)
+                    }
+                    s(m, "about")?.let { Text("Report of $it", style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                    s(m, "range")?.let { Text("The lab's range: $it", style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                    s(m, "last")?.let { Text("Last time (${m["lastDate"]}): $it${arrow(s(m, "trend"))}", style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                }
+                if (rs.size >= 2) {
+                    val values = rs.map { num(it, "value") ?: 0.0 }
+                    val lo = num(m, "low"); val hi = num(m, "high")
+                    val max = (values + listOfNotNull(hi, lo)).max() * 1.15
+                    val line = T.muted; val cols = rs.map { labColor(s(it, "status")) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionLabel("Every report")
+                        Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+                            val slot = size.width / rs.size; val bw = slot * 0.5f
+                            rs.forEachIndexed { i, _ ->
+                                val h = (values[i] / max).toFloat() * size.height
+                                drawRoundRect(cols[i], Offset(i * slot + (slot - bw) / 2, size.height - h), Size(bw, h), CornerRadius(10f, 10f))
+                            }
+                            listOfNotNull(lo, hi).forEach { v -> val y = (size.height - v / max * size.height).toFloat()
+                                drawLine(line, Offset(0f, y), Offset(size.width, y), 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
+                        }
+                        Row(Modifier.fillMaxWidth()) {
+                            rs.forEach { r ->
+                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("${r["display"]}", style = MaterialTheme.typography.labelMedium, color = T.text)
+                                    Text("${r["label"]}", style = MaterialTheme.typography.labelMedium, color = T.faint)
+                                }
+                            }
+                        }
+                        Text("Dashed lines: the lab's range.", style = MaterialTheme.typography.bodySmall, color = T.faint)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(T.ink).clickable(role = Role.Button) {
+                    dispatchAction(event("lab_explain", mapOf("key" to m["key"], "name" to m["name"])))
+                }.padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AutoAwesome, null, tint = T.inkLabel, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Text("Explain this result", style = MaterialTheme.typography.labelLarge, color = T.inkLabel)
+                }
+            }
+        }
+    }
+
     private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
     private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
 
     val components: List<A2uiComponent> = listOf(
         ColumnC, HeadingC, PersonCardC, PersonHeaderC, RelationChipsC, PeopleTableC, PathViewC, StatTilesC, FactListC, TimelineC,
         QuoteCardC, PromiseListC, DecisionCardC, DailyBriefC, MoneySummaryC, PurchaseListC, BarChartC, ReminderFormC, EventFormC, NoteFormC, ExpenseFormC,
-        HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC,
+        HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC, LabReportC, LabTestC,
     )
 
     fun catalog(): A2uiCatalog = androidx.a2ui.compose.ui.A2uiCatalog(ID, components, emptyList(), null, false)
