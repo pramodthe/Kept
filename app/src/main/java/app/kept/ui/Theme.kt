@@ -31,25 +31,26 @@ import app.kept.R
 
 /*
  * Kept's design system (v3): a light grey canvas (#F2F3F5), white cards with 28 dp corners and a soft shadow, ink
- * (#16181D) for text, pills and the current tab, one blue accent (#3D6BFF) for the assistant and links, and violet /
- * amber / mint / red for kinds of things. Inter throughout; large two-tone headlines. Light only.
+ * (#16181D) for text, pills and the current tab, one blue accent (#2F5BEA) for the assistant and links, and violet /
+ * amber / mint / red for kinds of things. Colour goes on the page and in icons, never on a card. Inter throughout;
+ * large two-tone headlines. Light only.
  */
 data class KeptTokens(
     val canvas: Color = Color(0xFFF2F3F5),       // light grey page
     val card: Color = Color(0xFFFFFFFF),         // white cards, 28 dp corners, soft shadow
     val text: Color = Color(0xFF16181D),
-    val muted: Color = Color(0xFF6B7078),
-    val faint: Color = Color(0xFFA0A4AB),
-    val line: Color = Color(0xFFECEEF1),
+    val muted: Color = Color(0xFF595E66),        // secondary text: 5.8:1 on the canvas
+    val faint: Color = Color(0xFF696E76),        // quietest text that still passes 4.5:1 on the canvas
+    val line: Color = Color(0xFFE1E4E9),         // hairlines: card edges and dividers, visible against the canvas
     val fill: Color = Color(0xFFF2F3F5),         // tiles and chips inside white cards
     val fill2: Color = Color(0xFFE6E8EC),
     val theirs: Color = Color(0xFFFFFFFF),       // Kept's bubbles are white cards
     val mine: Color = Color(0xFF16181D),         // your bubbles are ink
     val ink: Color = Color(0xFF16181D),          // solid pills, current tab
     val inkLabel: Color = Color.White,
-    val link: Color = Color(0xFF3D6BFF),         // the accent: assistant, links, focus
-    val ok: Color = Color(0xFF1F9D55),
-    val danger: Color = Color(0xFFE5484D),
+    val link: Color = Color(0xFF2F5BEA),         // the accent: assistant, links, focus (4.9:1 on the canvas)
+    val ok: Color = Color(0xFF177A43),
+    val danger: Color = Color(0xFFC9302F),
     val dangerBg: Color = Color(0xFFFDECEC),
     val highlight: Color = Color(0xFFFFF1B8),    // the exact words of yours Kept relied on
     val violet: Color = Color(0xFF8B5CF6),
@@ -73,7 +74,7 @@ fun Modifier.flatCard(t: KeptTokens = KeptTokens()) = this
 
 /**
  * The mascot's fur as washes. Each part of Kept has its own colours, drawn soft across the top of its page, so the
- * colour tells you where you are; a Home tile carries the wash of the page it opens.
+ * colour tells you where you are. Only pages are washed: cards stay plain white, so they stand clear of the page.
  */
 object Fur {
     val sky = Color(0xFF5AA9F8); val blue = Color(0xFF3D6BFF); val violet = Color(0xFF8B5CF6)
@@ -100,10 +101,6 @@ fun Modifier.pageWash(t: KeptTokens, colors: List<Color>, strength: Float = 0.22
     drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.canvas.copy(alpha = 0f), t.canvas), startY = h * 0.25f, endY = h),
         size = androidx.compose.ui.geometry.Size(size.width, h))
 }
-
-/** A card's wash in its area's colours: strongest at the top-left corner, almost gone at the bottom-right. */
-fun Modifier.cardWash(colors: List<Color>, strength: Float = 0.16f) = this.background(androidx.compose.ui.graphics.Brush.linearGradient(
-    colors.mapIndexed { i, c -> c.copy(alpha = strength * (1f - 0.55f * i / maxOf(1, colors.size - 1))) } + Color.Transparent))
 
 /**
  * A card that answers your finger: it gives a little while pressed and springs back. Doesn't take the touch, so the
@@ -188,7 +185,7 @@ fun factColor(type: String, dark: Boolean): Color = when (type) {
     "Commitment" -> Color(0xFFC22A3C)
     "Instruction" -> Color(0xFF6B4BA1)
     "Feeling" -> Color(0xFFA0407A)
-    "Purchase" -> Color(0xFF1F9D55)
+    "Purchase" -> Color(0xFF177A43)
     else -> Color(0xFF6F6F6F)
 }
 

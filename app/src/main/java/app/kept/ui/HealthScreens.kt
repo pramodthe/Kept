@@ -1,5 +1,8 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -154,7 +157,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
         Row(verticalAlignment = Alignment.CenterVertically) {
             onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }
             Column(Modifier.weight(1f)) {
-                Text("Health", style = MaterialTheme.typography.displaySmall)
+                Text("Health", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
                 Text("Kept on this phone. Only meal photos go to Gemini.", style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
         }
@@ -223,7 +226,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
 @Composable
 fun TodayCard(d: HealthMath.Day, stepSource: String?, profile: HealthProfile?, onSetUp: () -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().softCard(t).cardWash(Fur.health, 0.10f).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().softCard(t).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ring(d.eaten, d.target, Modifier.size(104.dp))
             Spacer(Modifier.width(18.dp))
@@ -232,7 +235,7 @@ fun TodayCard(d: HealthMath.Day, stepSource: String?, profile: HealthProfile?, o
                 Text("${n(d.eaten)} kcal eaten", style = MaterialTheme.typography.headlineSmall)
                 when {
                     d.target == null -> Text(HealthMath.missingHint(profile) ?: "Set up your profile for a daily target", style = MaterialTheme.typography.bodySmall, color = t.link,
-                        modifier = Modifier.clickable(onClick = onSetUp))
+                        modifier = Modifier.clickable(role = Role.Button, onClick = onSetUp))
                     d.left!! >= 0 -> Text("${n(d.left!!)} left of ${n(d.target)}", style = MaterialTheme.typography.bodyMedium, color = t.muted)
                     else -> Text("${n(-d.left!!)} over ${n(d.target)}", style = MaterialTheme.typography.bodyMedium, color = t.amber)
                 }
@@ -305,7 +308,7 @@ private fun Stat(icon: ImageVector, tint: Color, value: String, label: String, m
 @Composable
 private fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(t.fill).clickable(onClick = onClick).padding(vertical = 14.dp),
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(t.fill).clickable(role = Role.Button, onClick = onClick).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, null, tint = t.text, modifier = Modifier.size(22.dp))
         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -374,7 +377,7 @@ fun FoodDraftCard(d: Health.Draft, day: HealthMath.Day?, onLog: (String, Double,
             Text((if (d.source == "cloud") "Estimated by Gemini in the cloud" else "Estimated by Gemini Nano on this phone") +
                 " · ${"%.1f".format(d.latencyMs / 1000.0)} s" + (if (d.source == "cloud" && d.photoPath != null) " · only the photo was sent" else ""),
                 style = MaterialTheme.typography.labelSmall, color = t.faint,
-                modifier = if (onLedger != null && d.source == "cloud") Modifier.clickable(onClick = onLedger) else Modifier)
+                modifier = if (onLedger != null && d.source == "cloud") Modifier.clickable(role = Role.Button, onClick = onLedger) else Modifier)
         }
         d.fallback?.let { Text(it + ".", style = MaterialTheme.typography.labelSmall, color = t.faint) }
         if (d.warnings.isNotEmpty()) Text("Checked on the phone: " + d.warnings.joinToString("; ") + ".", style = MaterialTheme.typography.labelSmall, color = t.amber)
@@ -389,14 +392,14 @@ fun FoodDraftCard(d: Health.Draft, day: HealthMath.Day?, onLog: (String, Double,
 private fun Toggle(label: String, on: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelMedium, color = if (on) t.inkLabel else t.text,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.fill).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
 }
 
 @Composable
 private fun SolidPill(label: String, solid: Boolean = true, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (solid) t.inkLabel else t.text,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (solid) t.ink else t.fill).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp))
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (solid) t.ink else t.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp))
 }
 
 @Composable
@@ -516,7 +519,7 @@ private fun ProfileCard(p: HealthProfile?, onEdit: () -> Unit) {
     val t = LocalTokens.current
     val prof = p ?: HealthProfile()
     val target = HealthMath.target(prof)
-    Column(Modifier.fillMaxWidth().flatCard(t).clickable(onClickLabel = "Edit your targets", onClick = onEdit).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().flatCard(t).clickable(role = Role.Button, onClickLabel = "Edit your targets", onClick = onEdit).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your targets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text("Edit", style = MaterialTheme.typography.labelLarge, color = t.link)
@@ -629,7 +632,7 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
                     Spacer(Modifier.width(8.dp))
                     StepButton(Icons.Outlined.Add, "More steps") { steps = (steps + 500).coerceAtMost(30_000) }
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.fill).clickable { ownOn = !ownOn }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(t.fill).clickable(role = Role.Button) { ownOn = !ownOn }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Set my own calorie target", style = MaterialTheme.typography.titleSmall)
@@ -643,7 +646,7 @@ private fun ProfileSheet(start: HealthProfile, onDismiss: () -> Unit, onSave: (H
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Text("Save targets", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink).clickable { onSave(draft) }.padding(vertical = 16.dp))
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { onSave(draft) }.padding(vertical = 16.dp))
             }
         }
     }
@@ -681,7 +684,7 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String?, on
             Text(l, style = MaterialTheme.typography.labelLarge, color = if (on) t.text else t.muted, maxLines = 1,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.weight(1f).then(if (on) Modifier.shadow(4.dp, RoundedCornerShape(50)) else Modifier).clip(RoundedCornerShape(50))
-                    .background(if (on) t.card else Color.Transparent).clickable { onPick(k) }.padding(vertical = 10.dp))
+                    .background(if (on) t.card else Color.Transparent).clickable(role = Role.Button) { onPick(k) }.padding(vertical = 10.dp))
         }
     }
 }
@@ -695,7 +698,7 @@ private fun ActivityPicker(selected: String, onPick: (String) -> Unit) {
         Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
             ACTIVITY_ORDER.forEachIndexed { i, k ->
                 Box(Modifier.weight(1f).fillMaxHeight(0.36f + 0.16f * i).clip(RoundedCornerShape(8.dp)).background(if (i <= idx) t.mint else t.fill2)
-                    .clickable(onClickLabel = HealthMath.ACTIVITY_LABEL[k]) { onPick(k) })
+                    .clickable(role = Role.Button, onClickLabel = HealthMath.ACTIVITY_LABEL[k]) { onPick(k) })
             }
         }
         Column {
@@ -708,7 +711,7 @@ private fun ActivityPicker(selected: String, onPick: (String) -> Unit) {
 @Composable
 private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Box(Modifier.size(40.dp).clip(CircleShape).background(t.card).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(t.card).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = t.text, modifier = Modifier.size(20.dp))
     }
 }
@@ -719,10 +722,11 @@ private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 private fun TypeMealSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     val t = LocalTokens.current
     var text by remember { mutableStateOf("") }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = t.card) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = t.card,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("What did you eat?", style = MaterialTheme.typography.headlineSmall)
-            SoftField(text, { text = it }, "Two eggs on toast and a latte", Modifier.fillMaxWidth(), singleLine = false, minLines = 2, onCard = true)
+            SoftField(text, { text = it }, "Two eggs on toast and a latte", Modifier.fillMaxWidth(), singleLine = false, minLines = 2, onCard = true, autoFocus = true)
             SolidPill("Work out calories") { if (text.isNotBlank()) onDone(text.trim()) }
         }
     }
@@ -768,14 +772,14 @@ fun HealthCard(h: HealthTurn, graph: AppGraph, onOpenHealth: () -> Unit, onLedge
             }
             h.weightId?.let { id ->
                 if (!h.undone) Text("Undo", style = MaterialTheme.typography.labelLarge, color = t.link,
-                    modifier = Modifier.clickable { scope.launch { graph.health.undoWeight(id); h.undone = true; h.text = "Removed. Your weight wasn't changed." } })
+                    modifier = Modifier.clickable(role = Role.Button) { scope.launch { graph.health.undoWeight(id); h.undone = true; h.text = "Removed. Your weight wasn't changed." } })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.PhoneAndroid, null, tint = t.faint, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(6.dp))
                 Text(when { h.outcome != null -> "Your totals are worked out on this phone"; h.byModel -> "Gemini Nano on this phone, from your health log"
                     else -> "From your own logs, on this phone" },
                     style = MaterialTheme.typography.labelSmall, color = t.faint, modifier = Modifier.weight(1f))
-                Text("Open Health", style = MaterialTheme.typography.labelMedium, color = t.link, modifier = Modifier.clickable(onClick = onOpenHealth))
+                Text("Open Health", style = MaterialTheme.typography.labelMedium, color = t.link, modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHealth))
             }
         }
     }

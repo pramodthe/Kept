@@ -22,7 +22,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Day-1 spikes (tasks.md §5): model status/download/warm-up, hello calls per route,
+ * Day-1 spikes:model status/download/warm-up, hello calls per route,
  * and the extraction benchmark (B1 partial + B8 partial).
  */
 @OptIn(PublicPreviewAPI::class)

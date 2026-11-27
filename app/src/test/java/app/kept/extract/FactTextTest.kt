@@ -24,4 +24,20 @@ class FactTextTest {
         assertTrue(FactText.quoteAddsNothing("Paid Theo back £40 for concert tickets.", "Paid Theo back the £40 for the concert tickets. Finally."))
         assertFalse(FactText.quoteAddsNothing("Decided to take the flat.", "living with my best friend beats living alone anyway"))
     }
+
+    @Test fun answersAndCardsReadAsPlainText() {
+        assertEquals("You spent £10.75 at Waitrose & partners on 17 Oct [3].", FactText.answer("You spent £10.75 at WAITROSE & partners on 2026-10-17 [3].", 2026))
+        assertEquals("Paid on 3 Jan 2025.", FactText.answer("Paid on 2025-01-03.", 2026))
+        assertEquals("NHS letter", FactText.answer("NHS letter", 2026))
+        assertEquals("Things to do this week", FactText.sentence("Things To Do This Week"))
+        assertEquals("Open with Priya", FactText.sentence("Open With Priya").replace("with", "with"))
+    }
+
+    @Test fun promisesAndPurchasesReadAsItems() {
+        assertEquals("Send the deck by Friday", FactText.promise("Promise to send the deck by Friday."))
+        assertEquals("Repeat medication on 18/12", FactText.promise("Commitment to repeat medication on 18/12."))
+        assertEquals("Desk lamp", FactText.item("Purchase of a desk lamp"))
+        assertTrue(FactText.isReceiptTotal("Total cost of purchases at LIGHTHOUSE HOME STORE was £28.49."))
+        assertFalse(FactText.isReceiptTotal("Paid Theo back £40 for concert tickets."))
+    }
 }

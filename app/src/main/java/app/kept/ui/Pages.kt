@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 
 /*
  * The grouped-list language used across Kept (Home, You, To-dos, Documents): white rounded groups, rows with a
@@ -46,10 +51,12 @@ import androidx.compose.ui.unit.dp
 fun PageHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
     val t = LocalTokens.current
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) { IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }
+        // The same round white back button as every other page (a note, Ask, New note).
+        if (onBack != null) { RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
-            // Short titles get the large display style; longer ones wrap at headline size instead of being cut off.
-            Text(title, style = if (title.length <= 12) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium, maxLines = 2)
+            // Short titles get the large display style; longer ones step down a size so they stay on one line where they can.
+            Text(title, style = when { title.length <= 12 -> MaterialTheme.typography.displaySmall; title.length <= 18 -> MaterialTheme.typography.headlineMedium
+                else -> MaterialTheme.typography.headlineSmall }, maxLines = 2, modifier = Modifier.semantics { heading() })
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = t.muted, maxLines = 2) }
         }
         action?.invoke()
@@ -60,7 +67,7 @@ fun PageHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = 
 @Composable
 fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(onClickLabel = label, onClick = onClick)
+    Row(Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
         .padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = t.inkLabel, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = t.inkLabel)
@@ -69,7 +76,7 @@ fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 @Composable
 fun GroupTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = LocalTokens.current.muted, modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, color = LocalTokens.current.muted, modifier = Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp).semantics { heading() })
 }
 
 @Composable
@@ -82,7 +89,7 @@ fun ListGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 fun ListRow(icon: ImageVector, tint: Color, title: String, detail: String?, onClick: () -> Unit, badge: String? = null, last: Boolean = false,
             detailColor: Color? = null) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = title, onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = title, onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         IconDisc(icon, tint, 42.dp); Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -101,15 +108,20 @@ fun ListRow(icon: ImageVector, tint: Color, title: String, detail: String?, onCl
 @Composable
 fun SoftField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, unit: String? = null,
               keyboard: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text, singleLine: Boolean = true,
-              minLines: Int = 1, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, onCard: Boolean = false) {
+              minLines: Int = 1, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, onCard: Boolean = false,
+              autoFocus: Boolean = false) {
     val t = LocalTokens.current
+    // A sheet whose only job is this field opens with the keyboard up (after the sheet has slid in, or focus is lost).
+    val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    val ime = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    if (autoFocus) androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(300); runCatching { focus.requestFocus(); ime?.show() } }
     Row(modifier.clip(RoundedCornerShape(18.dp)).background(if (onCard) t.fill else t.card).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = style, color = t.faint, maxLines = if (singleLine) 1 else 4)
             androidx.compose.foundation.text.BasicTextField(value, onChange, textStyle = style.copy(color = t.text), singleLine = singleLine,
                 minLines = if (singleLine) 1 else minLines, cursorBrush = androidx.compose.ui.graphics.SolidColor(t.link),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboard), modifier = Modifier.fillMaxWidth())
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboard), modifier = Modifier.fillMaxWidth().focusRequester(focus))
         }
         unit?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.padding(start = 6.dp)) }
     }
@@ -121,7 +133,7 @@ fun SubpageBar(title: String, onBack: () -> Unit, action: (@Composable () -> Uni
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
         Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
         action?.invoke()
     }
 }
@@ -131,7 +143,7 @@ fun SubpageBar(title: String, onBack: () -> Unit, action: (@Composable () -> Uni
 fun InkPill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) t.inkLabel else t.muted,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (enabled) t.ink else t.fill2).clickable(enabled = enabled, onClick = onClick)
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (enabled) t.ink else t.fill2).clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 11.dp))
 }
 
@@ -140,7 +152,7 @@ fun InkPill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
 fun ChoicePill(label: String, on: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) t.inkLabel else t.text,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.card).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.card).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
 }
 
 /**
@@ -163,11 +175,11 @@ fun EditSheet(title: String, initial: String, saveLabel: String, onDismiss: () -
             Row(verticalAlignment = Alignment.CenterVertically) {
                 danger?.let { (label, act) ->
                     Text(label, style = MaterialTheme.typography.labelLarge, color = t.danger,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = act).padding(horizontal = 14.dp, vertical = 11.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = act).padding(horizontal = 14.dp, vertical = 11.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Text("Cancel", style = MaterialTheme.typography.labelLarge, color = t.text,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 11.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onDismiss).padding(horizontal = 14.dp, vertical = 11.dp))
                 Spacer(Modifier.width(6.dp))
                 InkPill(saveLabel, enabled = text.isNotBlank()) { onSave(text.trim()) }
             }
@@ -175,3 +187,20 @@ fun EditSheet(title: String, initial: String, saveLabel: String, onDismiss: () -
     }
 }
 
+
+/**
+ * A short message with one way back ("Moved to trash" · Undo), floating at the bottom of the page for a few seconds.
+ * Read out by the screen reader when it appears.
+ */
+@Composable
+fun UndoBar(message: String, modifier: Modifier = Modifier, onUndo: () -> Unit) {
+    val t = LocalTokens.current
+    Row(modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink)
+        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }.padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = t.inkLabel, modifier = Modifier.weight(1f))
+        Text("Undo", style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f)).clickable(role = Role.Button, onClickLabel = "Undo", onClick = onUndo)
+                .padding(horizontal = 18.dp, vertical = 12.dp))
+    }
+}

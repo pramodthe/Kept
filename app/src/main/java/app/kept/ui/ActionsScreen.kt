@@ -1,5 +1,7 @@
 package app.kept.ui
 
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +62,7 @@ import java.util.Locale
  * for you (reminders it set, phone actions), each with Undo where possible.
  */
 @Composable
-fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
+fun ActionsScreen(graph: AppGraph, onOpenNote: (Long) -> Unit = {}, onBack: () -> Unit) {
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val actions by graph.db.actions().observeAll().collectAsState(initial = emptyList())
@@ -78,6 +80,11 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
     val upcoming = open.filter { due(it)?.toLocalDate()?.isAfter(today) == true }.sortedBy { due(it) }
     val anytime = open.filter { due(it) == null }
     val done = actions.filter { it.status == "done" }
+    // Appointments Kept read from documents, for the week ahead: the same ones Home lists under "Coming up", so the
+    // two pages agree. Each opens its document.
+    val docs by graph.db.docs().observeDocuments().collectAsState(initial = emptyList())
+    val appts = docs.mapNotNull { d -> d.appointmentAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+        ?.takeIf { it.isAfter(now) && !it.toLocalDate().isAfter(today.plusDays(7)) }?.let { it to d } }.sortedBy { it.first }
 
     fun toggle(a: ActionItem) = scope.launch {
         val nowDone = a.status != "done"
@@ -93,6 +100,7 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.todos).statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
         item {
             PageHeader("To-dos", when {
+                open.isEmpty() && appts.isNotEmpty() -> "No to-dos · ${appts.size} ${if (appts.size == 1) "appointment" else "appointments"} coming up"
                 open.isEmpty() -> "Nothing to do. Nice."
                 todays.isNotEmpty() || overdue.isNotEmpty() -> "${todays.size + overdue.size} for today · ${open.size} open"
                 else -> "${open.size} open"
@@ -105,7 +113,7 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
                         cursorBrush = SolidColor(t.link), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { add() }), modifier = Modifier.fillMaxWidth())
                 }
-                Box(Modifier.size(40.dp).clip(CircleShape).background(if (draft.isBlank()) t.fill else t.ink).clickable(onClickLabel = "Add", onClick = ::add),
+                Box(Modifier.size(40.dp).clip(CircleShape).background(if (draft.isBlank()) t.fill else t.ink).clickable(role = Role.Button, onClickLabel = "Add", onClick = ::add),
                     contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, "Add", tint = if (draft.isBlank()) t.muted else t.inkLabel) }
             }
             Text("Or ask Kept: “Remind me to call Daniel Thursday at 6” sets a time and a reminder.", style = MaterialTheme.typography.bodySmall,
@@ -115,10 +123,22 @@ fun ActionsScreen(graph: AppGraph, onBack: () -> Unit) {
         section("Today", todays, { toggle(it) }, { editing = it })
         section("Coming up", upcoming, { toggle(it) }, { editing = it })
         section("Anytime", anytime, { toggle(it) }, { editing = it })
+        if (appts.isNotEmpty()) {
+            item(key = "t-appts") { GroupTitle("From your documents") }
+            item(key = "s-appts") {
+                ListGroup {
+                    appts.forEachIndexed { i, (at, d) ->
+                        val day = when (at.toLocalDate()) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> at.format(DAY) }
+                        ListRow(Icons.Outlined.CalendarMonth, t.link, d.appointmentWhat ?: d.title ?: "Appointment", "$day, ${at.format(TIME).lowercase()}",
+                            onClick = { onOpenNote(d.noteId) }, last = i == appts.lastIndex)
+                    }
+                }
+            }
+        }
         if (done.isNotEmpty()) {
             item {
                 Text(if (showDone) "Hide done (${done.size})" else "Show done (${done.size})", style = MaterialTheme.typography.labelLarge, color = t.link,
-                    modifier = Modifier.padding(start = 4.dp, top = 20.dp).clickable { showDone = !showDone })
+                    modifier = Modifier.padding(start = 4.dp, top = 20.dp).clickable(role = Role.Button) { showDone = !showDone })
             }
             if (showDone) section(null, done.take(30), { toggle(it) }, { editing = it })
         }
@@ -173,11 +193,11 @@ private fun TodoRow(a: ActionItem, overdue: Boolean, last: Boolean, onEdit: () -
     val done = a.status == "done"
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(28.dp).clip(CircleShape).then(if (done) Modifier.background(t.ok) else Modifier.border(2.dp, t.fill2, CircleShape))
-            .clickable(onClickLabel = if (done) "Mark not done" else "Mark done", onClick = onToggle), contentAlignment = Alignment.Center) {
+            .clickable(role = Role.Button, onClickLabel = if (done) "Mark not done" else "Mark done", onClick = onToggle), contentAlignment = Alignment.Center) {
             if (done) Icon(Icons.Outlined.Check, null, tint = t.inkLabel, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).clickable(onClickLabel = "Edit", onClick = onEdit)) {
+        Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit)) {
             Text(a.text, style = MaterialTheme.typography.bodyLarge, color = if (done) t.muted else t.text,
                 textDecoration = if (done) TextDecoration.LineThrough else null)
             dueLabel(a)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (overdue && !done) t.danger else t.muted) }
@@ -198,7 +218,7 @@ private fun AuditRow(l: AuditLog, last: Boolean, onUndo: () -> Unit) {
                 (if (undone) " · undone" else ""), style = MaterialTheme.typography.labelSmall, color = t.faint)
         }
         if (l.state == "done") Text("Undo", style = MaterialTheme.typography.labelLarge, color = t.link,
-            modifier = Modifier.padding(start = 12.dp).clickable(onClick = onUndo))
+            modifier = Modifier.padding(start = 12.dp).clickable(role = Role.Button, onClick = onUndo))
     }
     if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
 }

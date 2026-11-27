@@ -1,5 +1,8 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Widgets
@@ -157,7 +160,7 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
             }
             // Optional: a ready-made memory to try Kept with, before writing anything.
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(t.violet.copy(alpha = 0.08f))
-                .clickable(enabled = demo == null) { scope.launch { val n = DemoMemoryLoader.load(ctx, graph); demo = "Added $n demo notes. Kept is organising them now." } }
+                .clickable(role = Role.Button, enabled = demo == null) { scope.launch { val n = DemoMemoryLoader.load(ctx, graph); demo = "Added $n demo notes. Kept is organising them now." } }
                 .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconDisc(Icons.Outlined.AutoAwesome, t.violet, 40.dp); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -169,7 +172,7 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
         }
         Text("Start", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(t.ink)
-                .clickable { Onboarding.markDone(ctx); onDone() }.padding(vertical = 16.dp))
+                .clickable(role = Role.Button) { Onboarding.markDone(ctx); onDone() }.padding(vertical = 16.dp))
     }
 }
 
@@ -212,8 +215,8 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
 
     Column(Modifier.fillMaxSize().pageWash(t, Fur.you).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("You", style = MaterialTheme.typography.displaySmall)
-        Row(Modifier.fillMaxWidth().softCard(t).cardWash(Fur.you, 0.12f).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("You", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
+        Row(Modifier.fillMaxWidth().softCard(t).padding(start = 10.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Mascot(72.dp)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
@@ -302,11 +305,19 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
         Text("How Kept works", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
             val nanoOk = nano.startsWith("AVAILABLE")
+            // The model's own status ("AVAILABLE, nano-v4-fast") in plain words; the raw value stays in the model lab.
+            val nanoShown = when {
+                nanoOk -> "Ready"
+                nano.startsWith("checking") -> "Checking…"
+                nano.contains("DOWNLOADING", true) -> "Downloading"
+                nano.contains("DOWNLOADABLE", true) -> "Not downloaded yet"
+                else -> "Not available on this phone"
+            }
             YouRow(Icons.Outlined.Memory, t.violet, "The AI on this phone",
-                if (showModels) "What each model does, and whether it's ready" else if (nanoOk) "Gemini Nano is ready. Tap for every model and tool." else "Gemini Nano: ${nano.lowercase()}",
+                if (showModels) "What each model does, and whether it's ready" else if (nanoOk) "Gemini Nano is ready. Tap for every model and tool." else "Gemini Nano: ${nanoShown.lowercase()}",
                 { showModels = !showModels }, last = !showModels)
             if (showModels) {
-                YouStatus("Gemini Nano", "Understands your notes, questions and requests", nano, nanoOk)
+                YouStatus("Gemini Nano", "Understands your notes, questions and requests", nanoShown, nanoOk)
                 YouStatus("EmbeddingGemma", "Finds notes by meaning", if (graph.embedder.isAvailable()) "ready" else "not downloaded", graph.embedder.isAvailable())
                 val stt = SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
                 YouStatus("Speech to text", "Turns voice notes into text", if (stt) "on this phone" else "unavailable, type instead", stt)
@@ -320,7 +331,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
                 YouRow(Icons.Outlined.Science, t.muted, "Model lab", "Benchmarks and model checks", onLab, last = true)
             }
         }
-        Row(Modifier.fillMaxWidth().flatCard(t).clickable { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().flatCard(t).clickable(role = Role.Button) { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.DeleteOutline, t.danger, 40.dp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Delete everything", style = MaterialTheme.typography.titleMedium, color = t.danger)
@@ -339,12 +350,12 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
                 SoftField(typed, { typed = it }, "Type DELETE to confirm", Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
-                    Text("Cancel", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { confirm = false }
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { confirm = false }
                         .padding(horizontal = 14.dp, vertical = 11.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Delete everything", style = MaterialTheme.typography.labelLarge, color = if (typed == "DELETE") Color.White else t.muted,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (typed == "DELETE") t.danger else t.fill2)
-                            .clickable(enabled = typed == "DELETE") { confirm = false; scope.launch { deleteEverything(ctx, graph); onDeleted() } }
+                            .clickable(role = Role.Button, enabled = typed == "DELETE") { confirm = false; scope.launch { deleteEverything(ctx, graph); onDeleted() } }
                             .padding(horizontal = 18.dp, vertical = 11.dp))
                 }
             }
@@ -360,7 +371,7 @@ private fun YouGroup(content: @Composable () -> Unit) {
 @Composable
 private fun YouRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, sub: String, onClick: () -> Unit, last: Boolean = false) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconDisc(icon, tint, 40.dp); Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -375,7 +386,7 @@ private fun YouRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: 
 private fun YouSwitch(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, sub: String, on: Boolean,
                       onChange: (Boolean) -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onChange(!on) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconDisc(icon, tint, 40.dp); Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -442,15 +453,15 @@ fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
             Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(f.type, style = MaterialTheme.typography.labelMedium, color = factColor(f.type, false))
                 Text(f.summary, style = MaterialTheme.typography.titleMedium)
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.fill).clickable { onOpenNote(f.noteId) }.padding(12.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.fill).clickable(role = Role.Button) { onOpenNote(f.noteId) }.padding(12.dp)) {
                     Text("From your note · ${dayLabel(f.noteDate)}", style = MaterialTheme.typography.labelSmall, color = t.muted)
                     Text("“${f.quote}”", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Keep", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink)
-                        .clickable { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
+                        .clickable(role = Role.Button) { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
                     Text("Forget", style = MaterialTheme.typography.labelLarge, color = t.text, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
-                        .clickable { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
+                        .clickable(role = Role.Button) { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
                 }
             }
         }

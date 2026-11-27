@@ -113,10 +113,21 @@ class Gatherer(private val g: AppGraph) {
             else g.db.retrieval().factsOfType("Commitment", 20)
         // Open = not kept by a later note (fulfils) and not replaced by a newer promise (supersedes).
         val kept = runCatching { g.db.graph().linkTargets(app.kept.extract.Traces.FULFILS).map { it.factId }.toSet() }.getOrDefault(emptySet())
-        val facts = all.filter { it.id !in kept && it.id !in changed }
+        val facts = all.filter { it.id !in kept && it.id !in changed && !app.kept.extract.FactText.isEmpty(it.summary) }
         val who = personId?.let { g.db.memory().entity(it)?.canonicalName }
         if (personId != null && all.isEmpty()) return null
-        return record("promises", who ?: "you", facts.take(8).map { f -> factRow(f) }, extra = { put("kept", all.count { it.id in kept }) })
+        // As to-dos ("Send the Leeds deck by Thursday night"), each once: a promise whose words are all in a longer one
+        // ("Visit on the 29th" / "Visit Mum on the 29th") is the same promise.
+        val rows = facts.map { it to app.kept.extract.FactText.promise(it.summary) }
+            .sortedByDescending { app.kept.extract.Supersession.words(it.second).size }
+            .fold(mutableListOf<Pair<FactSource, String>>()) { acc, x ->
+                val w = app.kept.extract.Supersession.words(x.second)
+                if (acc.none { app.kept.extract.Supersession.words(it.second).containsAll(w) }) acc += x
+                acc
+            }.sortedByDescending { it.first.factDate ?: it.first.noteDate }
+        return record("promises", who ?: "you", rows.take(8).map { (f, text) ->
+            buildJsonObject { put("date", day(f.factDate ?: f.noteDate)); put("text", text); put("note", f.noteId); put("type", f.type) }
+        }, extra = { put("kept", all.count { it.id in kept }) })
     }
 
     private suspend fun money(start: LocalDate?, end: LocalDate?, today: LocalDate): JsonObject {
@@ -125,7 +136,10 @@ class Gatherer(private val g: AppGraph) {
         var period = if (start == null) "Last 90 days" else "${day(from.toString())} – ${day(to.toString())}"
         if (facts.isEmpty() && start == null) { facts = g.db.retrieval().factsOfType("Purchase", 8); period = "Recent" }
         // Money in is not spending; the same purchase recorded twice (receipt photo + typed note) counts once.
+        // A receipt read item by item also gives its total ("Total cost of purchases … £28.49"): count the items, not both.
+        val noteHasItems = facts.groupBy { it.noteId }.mapValues { (_, fs) -> fs.count { amount(it.summary) != null && !app.kept.extract.FactText.isReceiptTotal(it.summary) } }
         val priced = facts.filterNot { INCOME.containsMatchIn(it.summary) }
+            .filterNot { app.kept.extract.FactText.isReceiptTotal(it.summary) && (noteHasItems[it.noteId] ?: 0) >= 1 }
             .mapNotNull { f -> amount(f.summary)?.let { f to it } }
             .sortedBy { it.first.factDate ?: it.first.noteDate }
             .fold(mutableListOf<Pair<FactSource, Double>>()) { acc, x ->
@@ -150,7 +164,7 @@ class Gatherer(private val g: AppGraph) {
                 buildJsonObject { put("label", if (newMonth) ws.plusDays(6).format(MON) else ""); put("value", v); put("display", gbp(v)) }
             }, extra = { put("label", "By week") }))
             put("purchases", record("purchases", "spending", priced.map { (f, v) ->
-                buildJsonObject { put("date", day(f.factDate ?: f.noteDate)); put("text", stripAmount(f.summary)); put("amount", gbp(v)); put("note", f.noteId) }
+                buildJsonObject { put("date", day(f.factDate ?: f.noteDate)); put("text", app.kept.extract.FactText.item(stripAmount(f.summary))); put("amount", gbp(v)); put("note", f.noteId) }
             }))
         }
     }
@@ -261,7 +275,7 @@ class Gatherer(private val g: AppGraph) {
     }
 
     private fun factRow(f: FactSource) = buildJsonObject {
-        put("date", day(f.factDate ?: f.noteDate)); put("text", f.summary.trimEnd('.')); put("note", f.noteId); put("type", f.type)
+        put("date", day(f.factDate ?: f.noteDate)); put("text", app.kept.extract.FactText.display(f.summary)); put("note", f.noteId); put("type", f.type)
         changed[f.id]?.let { put("changed", "changed ${day(it)}") }
     }
 
@@ -299,7 +313,10 @@ class Gatherer(private val g: AppGraph) {
         Regex("£\\s?(\\d+(?:\\.\\d{1,2})?)|(\\d+(?:\\.\\d{1,2})?)\\s?(?:pounds|GBP)", RegexOption.IGNORE_CASE).find(text)
             ?.let { m -> (m.groupValues[1].ifEmpty { m.groupValues[2] }).toDoubleOrNull() }
     private fun stripAmount(s: String) = s.replace(Regex("\\s*(for|at|of|costing)?\\s*(£\\s?\\d+(\\.\\d{1,2})?|\\d+(\\.\\d{1,2})?\\s?(pounds|GBP))( each)?", RegexOption.IGNORE_CASE), "")
-        .trim().trimEnd('.', ',').ifBlank { s }
+        .trim().trimEnd('.', ',')
+        // What was left before the amount ("… totaling", "… was", "… costing"): not part of what was bought.
+        .replace(Regex("\\s+(?:totall?ing|totals?|was|were|is|costing|costs?|for|at|amounting to|of)$", RegexOption.IGNORE_CASE), "")
+        .ifBlank { s }
 
     companion object {
         private val MONEY = Regex("\\b(spend|spent|spending|cost|paid|money|bought|budget)\\b")
@@ -317,7 +334,7 @@ class Gatherer(private val g: AppGraph) {
         private val EXPENSE = Regex("(?i)\\b(i )?(spent|paid|bought)\\b.*(£\\s?\\d|\\d+\\s?(pounds|GBP))")
         private val NOTE = Regex("(?i)^\\s*(note( that)?|make a note( that)?|jot down|remember that|write down)[:,]?\\s*")
         private val INCOME = Regex("\\b(invoice[sd]?|received|earned|paid me|refund(ed)?|income|salary)\\b", RegexOption.IGNORE_CASE)
-        private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.UK)
+        private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
         private val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.UK)
         private val MON: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
     }

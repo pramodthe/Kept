@@ -1,5 +1,8 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +65,13 @@ import java.util.Locale
 fun listTitle(n: NoteRow, doc: DocTitle?): Pair<String, String> {
     if (doc != null && (doc.title.isNotBlank() || doc.merchant != null)) return DocNames.of(doc.type, doc.title, doc.merchant).let { it.title to it.what }
     if (n.text.isBlank()) return (if (n.kind == Note.Kind.PHOTO || n.kind == Note.Kind.DOCUMENT) "Reading it on this phone…" else "Transcribing…") to ""
-    return shortNoteTitle(n.text)
+    val (title, rest) = shortNoteTitle(n.text)
+    if (rest.isEmpty()) return title to rest
+    // Cut in the middle of a sentence (a voice note with no full stops): the second line starts with "…", so it reads
+    // as the rest of the first and not as a new thought. The title is left alone, so it still fits on one line.
+    val norm = n.text.trim().replace(Regex("\\s+"), " ")
+    val before = norm.dropLast(rest.length).trimEnd().lastOrNull()
+    return if (norm.endsWith(rest) && before != null && before !in ".!?") title to "…$rest" else title to rest
 }
 
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
@@ -104,7 +113,7 @@ fun NoteListRow(n: NoteRow, doc: DocTitle?, onClick: () -> Unit) {
         rest.isNotBlank() -> rest.replace('\n', ' ')
         else -> kindLabel(n.kind)
     }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         NoteThumb(n, paper = doc != null && doc.type != app.kept.data.NoteDoc.Type.PHOTO)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -158,7 +167,7 @@ fun NotesScreen(notes: List<NoteRow>, docs: Map<Long, DocTitle>, onOpen: (Long) 
         item {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Notes", style = MaterialTheme.typography.displaySmall)
+                    Text("Notes", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
                     Text("${notes.size} notes on this phone", style = MaterialTheme.typography.bodyMedium, color = t.muted)
                 }
                 ActionPill(Icons.Outlined.Add, "New note", onWrite)
@@ -171,12 +180,12 @@ fun NotesScreen(notes: List<NoteRow>, docs: Map<Long, DocTitle>, onOpen: (Long) 
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
                         cursorBrush = SolidColor(t.link), modifier = Modifier.fillMaxWidth())
                 }
-                if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear", tint = t.muted, modifier = Modifier.size(20.dp).clickable { query = "" })
+                if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear", tint = t.muted, modifier = Modifier.size(20.dp).clickable(role = Role.Button) { query = "" })
             }
             LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(Filter.entries.filter { it.kinds == null || it.kinds.any { k -> k in present } }) { f ->
                     Text(f.label, style = MaterialTheme.typography.labelLarge, color = if (filter == f) t.inkLabel else t.text,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (filter == f) t.ink else t.card).clickable { filter = f }
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (filter == f) t.ink else t.card).clickable(role = Role.Button) { filter = f }
                             .padding(horizontal = 16.dp, vertical = 9.dp))
                 }
             }

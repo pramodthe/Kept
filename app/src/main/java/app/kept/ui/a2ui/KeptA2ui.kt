@@ -1,5 +1,6 @@
 package app.kept.ui.a2ui
 
+import androidx.compose.ui.semantics.Role
 import android.util.Log
 import androidx.a2ui.compose.runtime.A2uiComponentProperties
 import androidx.a2ui.compose.runtime.A2uiComponentReference
@@ -162,7 +163,7 @@ object KeptCatalog {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Disc(icon, tint)
             Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(app.kept.extract.FactText.sentence(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!meta.isNullOrBlank()) { Spacer(Modifier.width(8.dp)); Chip(meta) }
         }
     }
@@ -196,7 +197,7 @@ object KeptCatalog {
     /** A relationship chip: the other person's avatar, then "sister · Rosa". */
     @Composable
     private fun RelChip(label: String, name: String, onClick: (() -> Unit)? = null) {
-        Row(Modifier.clip(RoundedCornerShape(50)).background(T.fill).let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        Row(Modifier.clip(RoundedCornerShape(50)).background(T.fill).let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
             .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(name.ifBlank { label }, 28); Spacer(Modifier.width(8.dp))
             Text(if (name.isBlank()) label else name, style = MaterialTheme.typography.labelLarge, color = T.text)
@@ -275,7 +276,7 @@ object KeptCatalog {
 
     @Composable
     private fun DatedRow(date: String, text: String, onClick: (() -> Unit)?, changed: String? = null, trailing: @Composable (() -> Unit)? = null) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 4.dp),
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             DateTile(date)
             Spacer(Modifier.width(12.dp))
@@ -327,7 +328,7 @@ object KeptCatalog {
             val p = obj(d); val n = s(p, "name") ?: return
             val rels = list(p["relations"]); val fs = list(p["recent"])
             Shell(modifier) {
-                Row(Modifier.fillMaxWidth().clickable { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }, verticalAlignment = Alignment.CenterVertically) {
                     Avatar(n, 64); Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(n, style = MaterialTheme.typography.headlineSmall)
@@ -355,7 +356,7 @@ object KeptCatalog {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val p = obj(d); val n = s(p, "name") ?: return
             Row(modifier.fillMaxWidth().shadow(18.dp, K.radius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D)).clip(K.radius).background(T.card)
-                .clickable { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                .clickable(role = Role.Button) { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(n, 48); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(n, style = MaterialTheme.typography.titleMedium)
@@ -389,7 +390,7 @@ object KeptCatalog {
                     rs.forEachIndexed { i, r ->
                         if (i > 0) Hairline(56)
                         val nm = s(r, "name") ?: ""
-                        Row(Modifier.fillMaxWidth().clickable { dispatchAction(event("open_entity", mapOf("entityId" to r["entity"]))) }.padding(vertical = 10.dp),
+                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { dispatchAction(event("open_entity", mapOf("entityId" to r["entity"]))) }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Avatar(nm, 44); Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -442,7 +443,7 @@ object KeptCatalog {
                     SectionLabel("Because, in your words")
                     reasons.forEach { r ->
                         Text(r, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().clip(K.tile).background(T.highlight)
-                            .clickable { dispatchAction(event("open_note", mapOf("noteId" to dec["note"]))) }.padding(14.dp))
+                            .clickable(role = Role.Button) { dispatchAction(event("open_note", mapOf("noteId" to dec["note"]))) }.padding(14.dp))
                     }
                 }
                 list(dec["ledTo"]).takeIf { it.isNotEmpty() }?.let { led ->
@@ -491,7 +492,7 @@ object KeptCatalog {
                     }
                     // Icon, title and why on top; the buttons get the card's full width underneath, so they stay on one line.
                     Column(Modifier.fillMaxWidth().shadow(18.dp, K.radius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D))
-                        .clip(K.radius).background(t.card).clickable {
+                        .clip(K.radius).background(t.card).clickable(role = Role.Button) {
                             (r["entity"] as? Number)?.let { dispatchAction(event("open_entity", mapOf("entityId" to it))) }
                                 ?: dispatchAction(event("open_note", mapOf("noteId" to r["note"])))
                         }.padding(16.dp)) {
@@ -511,15 +512,15 @@ object KeptCatalog {
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (action != null) Text(action, style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
                                 modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink)
-                                    .clickable { dispatchAction(event("brief_act", mapOf("key" to r["key"], "act" to r["act"], "title" to r["title"]))) }.padding(horizontal = 16.dp, vertical = 8.dp))
+                                    .clickable(role = Role.Button) { dispatchAction(event("brief_act", mapOf("key" to r["key"], "act" to r["act"], "title" to r["title"]))) }.padding(horizontal = 16.dp, vertical = 8.dp))
                             // Done hides it for good; a meal or a quiet friend only ever waits for later.
                             if (kind != "meal" && kind != "quiet") Text(if (kind == "kept") "Got it" else "Done", style = MaterialTheme.typography.labelLarge,
                                 color = if (action == null) t.inkLabel else t.text,
                                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (action == null) t.ink else t.fill)
-                                    .clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "done"))) }.padding(horizontal = 16.dp, vertical = 8.dp))
+                                    .clickable(role = Role.Button) { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "done"))) }.padding(horizontal = 16.dp, vertical = 8.dp))
                             if (kind != "kept") Text("Later", style = MaterialTheme.typography.labelLarge, color = t.text,
                                 modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
-                                    .clickable { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "later"))) }.padding(horizontal = 16.dp, vertical = 8.dp))
+                                    .clickable(role = Role.Button) { dispatchAction(event("brief", mapOf("key" to r["key"], "action" to "later"))) }.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
                 }
@@ -568,7 +569,7 @@ object KeptCatalog {
                 Column {
                     rs.forEachIndexed { i, r ->
                         val old = s(r, "changed") != null
-                        Row(Modifier.height(IntrinsicSize.Min).fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) {
+                        Row(Modifier.height(IntrinsicSize.Min).fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) {
                             Box(Modifier.width(22.dp).fillMaxHeight()) {
                                 if (i < rs.lastIndex) Box(Modifier.padding(top = 14.dp).width(2.dp).fillMaxHeight().align(Alignment.TopCenter).background(T.fill2))
                                 Box(Modifier.padding(top = 3.dp).size(14.dp).clip(CircleShape).background(if (old) T.fill2 else T.mint).align(Alignment.TopCenter)
@@ -592,7 +593,7 @@ object KeptCatalog {
             Shell(modifier) {
                 Header(Icons.Outlined.FormatQuote, title ?: "In your words", s(obj(d), "about"), T.amber)
                 rs.forEach { r ->
-                    Column(Modifier.fillMaxWidth().clip(K.tile).background(T.fill).clickable { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }
+                    Column(Modifier.fillMaxWidth().clip(K.tile).background(T.fill).clickable(role = Role.Button) { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }
                         .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${r["quote"]}", style = MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis)
                         s(r, "date")?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = T.muted) }
@@ -607,25 +608,26 @@ object KeptCatalog {
             val rs = list(d); val who = s(obj(d), "about")
             Shell(modifier) {
                 val kept = (obj(d)["kept"] as? Number)?.toInt() ?: 0
-                Header(Icons.Outlined.TaskAlt, title ?: if (who != null && who != "you") "Open with $who" else "You said you'd",
+                Header(Icons.Outlined.TaskAlt, title?.takeUnless { it.equals("Things to do", true) } ?: if (who != null && who != "you") "Open with $who" else "You said you'd",
                     "${rs.size} open" + if (kept > 0) ", $kept kept" else "", T.amber)
                 if (rs.isEmpty()) Text("Nothing open. You're clear.", style = MaterialTheme.typography.bodyLarge, color = T.muted)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rs.forEach { r ->
-                        Row(Modifier.fillMaxWidth().clip(K.tile).background(T.fill).clickable { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }
-                            .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, T.faint, CircleShape))
-                            Spacer(Modifier.width(12.dp))
+                Column {
+                    rs.forEachIndexed { i, r ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }
+                            .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, T.fill2, CircleShape))
+                            Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("${r["text"]}", style = MaterialTheme.typography.bodyLarge)
-                                Text("${r["date"]}", style = MaterialTheme.typography.bodySmall, color = T.muted)
+                                Text("Noted ${r["date"]}", style = MaterialTheme.typography.bodySmall, color = T.muted)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Box(Modifier.size(40.dp).clip(CircleShape).background(T.ink).clickable(onClickLabel = "Remind me") { dispatchAction(event("remind", mapOf("text" to r["text"]))) },
-                                contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.NotificationsNone, "Remind me", tint = T.inkLabel, modifier = Modifier.size(18.dp))
+                            Box(Modifier.size(38.dp).clip(CircleShape).background(T.amber.copy(alpha = 0.14f))
+                                .clickable(role = Role.Button, onClickLabel = "Remind me") { dispatchAction(event("remind", mapOf("text" to r["text"]))) }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.NotificationsNone, "Remind me", tint = T.amber.deep(), modifier = Modifier.size(18.dp))
                             }
                         }
+                        if (i < rs.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 36.dp).height(1.dp).background(T.line))
                     }
                 }
             }
@@ -695,7 +697,7 @@ object KeptCatalog {
     /** A tappable value box that opens a picker (date or time). */
     @Composable
     private fun PickerBox(icon: ImageVector, label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
-        Row(modifier.clip(K.tile).background(T.fill).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier.clip(K.tile).background(T.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = T.link, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = T.muted)
@@ -736,7 +738,7 @@ object KeptCatalog {
         val active = enabled && !done
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(50))
             .background(when { done -> T.ok.copy(alpha = 0.12f); active -> T.ink; else -> T.fill })
-            .clickable(enabled = active) { done = true; onClick() }.padding(14.dp),
+            .clickable(role = Role.Button, enabled = active) { done = true; onClick() }.padding(14.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             if (done) { Icon(Icons.Outlined.Check, null, tint = T.ok, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
             Text(if (done) doneLabel else label, style = MaterialTheme.typography.titleSmall, color = when { done -> T.ok; active -> T.inkLabel; else -> T.faint })

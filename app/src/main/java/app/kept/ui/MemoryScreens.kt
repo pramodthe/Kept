@@ -1,5 +1,8 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Add
@@ -149,15 +152,18 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
     val people = remember(stats) { stats.orEmpty().filter { it.type == "person" }.sortedByDescending { it.facts }.take(6) }
 
     Column(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Memory", style = MaterialTheme.typography.displaySmall)
-                Text(if (graphMode) "${onScreen.first} nodes · ${onScreen.second} relationships" else "${stats.orEmpty().size} people, places and things",
+                Text("Memory", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
+                // The same count in both views (everything Kept knows); the map says how much of it is on screen.
+                val total = stats.orEmpty().size
+                Text(if (graphMode) "${onScreen.first} of ${maxOf(total, onScreen.first)} shown · ${onScreen.second} ${if (onScreen.second == 1) "link" else "links"}"
+                    else "$total people, places and things",
                     style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
             if (graphMode) { RoundButton(Icons.Outlined.Schedule, if (showTime) "Hide time" else "Go back in time") { showTime = !showTime }; Spacer(Modifier.width(8.dp)) }
-            RoundButton(if (graphMode) Icons.Outlined.ViewList else Icons.Outlined.Hub, if (graphMode) "Show as a list" else "Show as a graph") { graphMode = !graphMode }
+            RoundButton(if (graphMode) Icons.Outlined.ViewList else Icons.Outlined.Hub, if (graphMode) "Show as a list" else "Show as a map") { graphMode = !graphMode }
         }
         if (graphMode) {
             // Start from: like typing MATCH (n {name: …}) in the Neo4j Browser.
@@ -201,15 +207,23 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                 TABS.forEachIndexed { i, (type, label) ->
                     val n = stats.orEmpty().count { it.type == type }
                     Text("$label $n", style = MaterialTheme.typography.labelLarge, color = if (tab == i) t.inkLabel else t.text,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (tab == i) t.ink else t.card).clickable { tab = i }
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (tab == i) t.ink else t.card).clickable(role = Role.Button) { tab = i }
                             .padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
             val type = TABS[tab].first
-            LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val list = stats.orEmpty().filter { it.type == type }
+            // One quiet list, most mentioned first.
+            LazyColumn(contentPadding = PaddingValues(20.dp)) {
+                val list = stats.orEmpty().filter { it.type == type }.sortedByDescending { it.facts }
                 if (list.isEmpty()) item { Text("Nothing here yet.", color = t.muted) }
-                items(list, key = { it.id }) { e -> EntityRow(e) { onOpenEntity(e.id) } }
+                else item {
+                    Column(Modifier.fillMaxWidth().flatCard(t).padding(vertical = 4.dp)) {
+                        list.forEachIndexed { i, e ->
+                            EntityRow(e) { onOpenEntity(e.id) }
+                            if (i < list.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 72.dp).height(1.dp).background(t.line))
+                        }
+                    }
+                }
             }
         }
     }
@@ -227,9 +241,9 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                 }, style = MaterialTheme.typography.bodySmall, color = t.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Open ${names.first}", style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable { onOpenEntity(r.subjectId); relSheet = null }.padding(horizontal = 18.dp, vertical = 10.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { onOpenEntity(r.subjectId); relSheet = null }.padding(horizontal = 18.dp, vertical = 10.dp))
                     Text("Remove, this is wrong", style = MaterialTheme.typography.labelLarge, color = t.danger,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.dangerBg).clickable {
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(t.dangerBg).clickable(role = Role.Button) {
                             scope.launch { graph.db.graph().rejectRelation(r.id); graph.contextGraph.syncNote(r.noteId) }; relSheet = null
                         }.padding(horizontal = 18.dp, vertical = 10.dp))
                 }
@@ -241,7 +255,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
 @Composable
 private fun StartChip(label: String, selected: Boolean, dot: Color? = null, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(onClick = onClick)
+    Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(role = Role.Button, onClick = onClick)
         .padding(start = if (dot != null) 6.dp else 14.dp, end = 14.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (dot != null) { Box(Modifier.size(18.dp).clip(CircleShape).background(dot), contentAlignment = Alignment.Center) {
             Text(label.take(1), style = MaterialTheme.typography.labelSmall, color = Color.White) }; Spacer(Modifier.width(6.dp)) }
@@ -271,20 +285,26 @@ private fun Scrubber(value: Float, count: Int, modifier: Modifier, onChange: (Fl
 @Composable
 private fun EntityRow(e: EntityStat, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().softCard(t).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val rel = relationshipOf(e.attributesJson)?.takeIf { !it.equals(e.name, ignoreCase = true) }
+    val last = runCatching { java.time.LocalDate.parse(e.lastSeen.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.UK)) }.getOrDefault("")
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(CircleShape).background(typeColor(e.type)), contentAlignment = Alignment.Center) {
-            Text(e.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = Color.White)
+            if (e.type == "person") Text(e.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = Color.White)
+            else Icon(entityIcon(e.type), null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.name, style = MaterialTheme.typography.titleMedium)
-            Text(listOfNotNull(relationshipOf(e.attributesJson), "${e.facts} memories").joinToString(", "), style = MaterialTheme.typography.bodySmall, color = t.muted)
+            Text(e.name, style = MaterialTheme.typography.titleSmall)
+            Text(listOfNotNull(rel?.replaceFirstChar { it.uppercase() }, "${e.facts} ${if (e.facts == 1) "memory" else "memories"}").joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = t.muted)
         }
-        Text(dayLabel(e.lastSeen.take(10)), style = MaterialTheme.typography.bodySmall, color = t.faint)
+        Text(last, style = MaterialTheme.typography.labelSmall, color = t.faint)
     }
 }
 
+/** A person's relationship to the user ("friend", "aunt"), or null when what's stored isn't one (a sentence, the name). */
 fun relationshipOf(json: String) = Regex("\"relationship\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1)
+    ?.takeIf { it.trim().split(Regex("\\s+")).size <= 3 }
 
 /** Colour by family of relationship: family warm, partner pink, friends green, work blue, places and things gold. */
 fun relationColor(predicate: String): Color = when (predicate) {
@@ -317,7 +337,7 @@ internal fun segDist(p: Offset, a: Offset, b: Offset): Float {
 @Composable
 fun FactLine(f: FactSource, onClick: (() -> Unit)? = null) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text("${f.type}, ${dayLabel(f.factDate ?: f.noteDate)}", style = MaterialTheme.typography.labelMedium, color = factColor(f.type, false))
         val summary = app.kept.extract.FactText.clean(f.summary)
         Text(summary, style = MaterialTheme.typography.bodyLarge)
@@ -389,7 +409,7 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
             PageSection("Relationships") {
                 current.forEach { r ->
                     val (s, o) = if (r.outgoing) e.canonicalName to r.other else r.other to e.canonicalName
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onOpenEntity(r.otherId) }.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button) { onOpenEntity(r.otherId) }.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                         Box(Modifier.padding(top = 2.dp).size(36.dp).clip(CircleShape).background(relationColor(r.predicate).copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                             Text(r.other.take(1).uppercase(), style = MaterialTheme.typography.titleSmall, color = relationColor(r.predicate).darker())
                         }
@@ -407,7 +427,7 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
             PageSection("What changed") {
                 changes.groupBy { it.second.id }.values.forEach { chain ->
                     val n = chain.first().second
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onOpenNote(n.noteId) }.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button) { onOpenNote(n.noteId) }.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         chain.map { it.first }.sortedBy { it.factDate ?: it.noteDate }.forEach { o ->
                             Row(verticalAlignment = Alignment.Top) {
                                 Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(t.fill2))
@@ -438,7 +458,7 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
             PageSection("Comes up with") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     related.take(10).forEach { r ->
-                        Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable { onOpenEntity(r.id) }.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                        Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(role = Role.Button) { onOpenEntity(r.id) }.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(24.dp).clip(CircleShape).background(typeColor(r.type)), contentAlignment = Alignment.Center) {
                                 if (r.type == "person") Text(r.name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White)

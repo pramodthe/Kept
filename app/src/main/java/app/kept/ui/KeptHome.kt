@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -58,6 +59,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,6 +102,15 @@ fun Mascot(size: Dp, modifier: Modifier = Modifier, glow: Boolean = true, thinki
     val tr = rememberInfiniteTransition(label = "mascot")
     val bob by tr.animateFloat(-1f, 1f, infiniteRepeatable(tween(if (thinking) 700 else 2200), RepeatMode.Reverse), label = "bob")
     val pulse by tr.animateFloat(0.85f, 1.1f, infiniteRepeatable(tween(if (thinking) 600 else 2600), RepeatMode.Reverse), label = "glow")
+    // Small (an avatar beside a reply, in a pill, in the header): the face close-up in a gradient circle, which reads at
+    // that size; the whole mascot is a smudge there.
+    if (size <= 40.dp && !thinking) {
+        Box(modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF8B5CF6)))),
+            contentAlignment = Alignment.Center) {
+            Image(painterResource(R.drawable.mascot), "Kept", modifier = Modifier.requiredSize(size * 1.6f).offset(y = size * 0.18f))
+        }
+        return
+    }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (glow) Box(Modifier.size(size * (if (still) 1f else pulse)).background(
             Brush.radialGradient(listOf(Color(0x553D6BFF), Color(0x338B5CF6), Color.Transparent)), CircleShape))
@@ -108,7 +122,7 @@ fun Mascot(size: Dp, modifier: Modifier = Modifier, glow: Boolean = true, thinki
 // ---------------------------------------------------------------- nav
 
 /**
- * The bottom bar: four labelled tabs in a white pill, and Ask beside it on the right — Kept's mascot on the assistant
+ * The bottom bar: four tabs in a white pill, each with its name under its icon, and Ask beside it on the right — Kept's mascot on the assistant
  * gradient, ringed in white. Ask opens its own page, so it sits apart from the tabs.
  */
 @Composable
@@ -117,38 +131,37 @@ fun KeptNavBar(current: String, onTab: (String) -> Unit, onAssistant: () -> Unit
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).shadow(20.dp, RoundedCornerShape(50), ambientColor = Color(0x14000000), spotColor = Color(0x2216181D))
-            .clip(RoundedCornerShape(50)).background(t.card).padding(5.dp), horizontalArrangement = Arrangement.SpaceBetween,
+            .clip(RoundedCornerShape(50)).background(t.card).padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             NavItem("Home", Icons.Outlined.Home, current == "timeline") { onTab("timeline") }
-            NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes" || current == "detail") { onTab("notes") }
+            NavItem("Notes", Icons.AutoMirrored.Outlined.Notes, current == "notes") { onTab("notes") }
             NavItem("Health", Icons.Outlined.FavoriteBorder, current == "health") { onTab("health") }
             NavItem("You", Icons.Outlined.Person, current == "settings") { onTab("settings") }
         }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.clickable(onClickLabel = "Ask Kept", onClick = onAssistant), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.clickable(role = Role.Button, onClickLabel = "Ask Kept", onClick = onAssistant), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.shadow(16.dp, CircleShape, ambientColor = Color(0x223D6BFF), spotColor = Color(0x553D6BFF)).size(56.dp).clip(CircleShape)
                 .background(Color.White).padding(3.dp).clip(CircleShape)
                 .background(Brush.linearGradient(listOf(Color(0xFF5B8CFF), Color(0xFF8B5CF6)))), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.mascot), null, modifier = Modifier.size(42.dp).offset(y = 3.dp))
+                // The face, close up: eyes and smile fill the circle, so it reads at this small size.
+                Image(painterResource(R.drawable.mascot), null, modifier = Modifier.requiredSize(80.dp).offset(y = 9.dp))
             }
             Text("Ask", style = MaterialTheme.typography.labelSmall, color = t.text, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
 
-/** A tab: just its icon; the selected one opens into an ink pill with its name (animated, so the change is visible). */
+/** A tab: its icon over its name, so every tab is labelled; the current one sits on an ink pill. */
 @Composable
-private fun NavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.NavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     val bg by androidx.compose.animation.animateColorAsState(if (selected) t.ink else t.card, tween(220), label = "tab")
-    Row(Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClickLabel = label, onClick = onClick)
-        .animateContentSize(tween(220)).padding(horizontal = if (selected) 13.dp else 11.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, label, tint = if (selected) t.inkLabel else t.text, modifier = Modifier.requiredSize(22.dp))
-        androidx.compose.animation.AnimatedVisibility(selected, enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.expandHorizontally(tween(220)),
-            exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.shrinkHorizontally(tween(220))) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = t.inkLabel, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
-        }
+    val fg by androidx.compose.animation.animateColorAsState(if (selected) t.inkLabel else t.text, tween(220), label = "tabLabel")
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(bg)
+        .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = fg, modifier = Modifier.requiredSize(22.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1, softWrap = false)
     }
 }
 
@@ -157,7 +170,7 @@ private fun NavItem(label: String, icon: ImageVector, selected: Boolean, onClick
 @Composable
 fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Box(Modifier.size(48.dp).clip(CircleShape).background(t.card).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape).background(t.card).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = t.text, modifier = Modifier.size(22.dp))
     }
 }
@@ -166,8 +179,8 @@ fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
     val t = LocalTokens.current
     Row(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (action != null) Text(action, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.clickable(onClick = onAction))
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+        if (action != null) Text(action, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.clickable(role = Role.Button, onClick = onAction))
     }
 }
 
@@ -223,7 +236,7 @@ fun NoteCard(n: NoteRow, spans: List<IntRange>, modifier: Modifier = Modifier, o
     val t = LocalTokens.current
     val (title, rest) = noteTitle(n.text)
     val shift = n.text.trim().length - rest.length
-    Column(modifier.fillMaxWidth().softCard(t).clickable(onClick = onClick).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().softCard(t).clickable(role = Role.Button, onClick = onClick).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconDisc(kindIcon(n.kind), kindTint(n.kind, t), 36.dp)
             Spacer(Modifier.width(10.dp))

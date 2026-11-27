@@ -16,6 +16,12 @@ import java.time.LocalDate
 /** A numbered source shown under the answer and passed (redacted) to the model. */
 data class Citation(val n: Int, val result: RankedResult, val line: String)
 
+/**
+ * What a conversation is about, pinned by the user: a note they were reading, or a Reflect insight. Its notes and facts
+ * are always given to the model first, so "what should I do about this?" is answered from them.
+ */
+data class Focus(val label: String, val noteIds: List<Long> = emptyList(), val factIds: List<Long> = emptyList(), val insight: String? = null)
+
 sealed interface AskOutcome {
     val citations: List<Citation>
     val timings: Map<String, Long>
@@ -52,8 +58,13 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         return Query(question, p?.entities.orEmpty(), p?.keywords.orEmpty(), start, end, p?.intent)
     }
 
-    suspend fun ask(question: String, today: LocalDate = LocalDate.now(), onParsed: (Query) -> Unit = {}): AskOutcome =
-        askInternal(question, today, onParsed).also { o ->
+    /**
+     * [history]: the last exchanges (question, answer), so a follow-up ("and what about her?") is searched and answered
+     * with what came before. [focus]: a note or insight the user pinned; its sources come first.
+     */
+    suspend fun ask(question: String, today: LocalDate = LocalDate.now(), onParsed: (Query) -> Unit = {},
+                    history: List<Pair<String, String>> = emptyList(), focus: Focus? = null): AskOutcome =
+        askInternal(question, today, onParsed, history, focus).also { o ->
             val head = when (o) {
                 is AskOutcome.Answer -> "ANSWER[${o.source}] cited=${o.cited} ${o.text}"
                 is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Found -> "FOUND"; is AskOutcome.Documents -> "DOCS ${o.query.types}${o.query.kinds} about=${o.query.about} ${o.query.from}..${o.query.to} → ${o.docs.map { it.noteId }}"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
@@ -61,9 +72,11 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:${it.result.ref}/n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
         }
 
-    private suspend fun askInternal(question: String, today: LocalDate, onParsed: (Query) -> Unit = {}): AskOutcome {
+    private suspend fun askInternal(question: String, today: LocalDate, onParsed: (Query) -> Unit = {},
+                                    history: List<Pair<String, String>> = emptyList(), focus: Focus? = null): AskOutcome {
         val t = LinkedHashMap<String, Long>()
         var t0 = System.currentTimeMillis()
+        val pinned = if (focus == null) emptyList() else pinnedResults(focus)
         // Typed retrieval: a request to find a stored item of a known type ("the receipt for the kettle", "my blood
         // test letter") filters on type and date, then ranks within — no model call, nothing leaves the phone.
         DocQuery.parse(question, today)?.takeIf { FIND.containsMatchIn(question) || FIND_MORE.containsMatchIn(question) }?.let { dq ->
@@ -72,18 +85,23 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             t["docs"] = System.currentTimeMillis() - t0
             return AskOutcome.Documents(dq, docs, emptyList(), t)
         }
-        val q = parse(question, today); t["parse"] = System.currentTimeMillis() - t0
+        // A follow-up leans on the last question: "what about her?" is searched as "Who is Priya? what about her?".
+        val follow = history.lastOrNull()?.takeIf { focus == null && FollowUp.isFollowUp(question) }
+        val q = parse(question, today).let { pq ->
+            if (follow == null) pq else pq.copy(text = follow.first + " " + question, keywords = (pq.keywords + Lexical.keywords(follow.first)).distinct())
+        }; t["parse"] = System.currentTimeMillis() - t0
         lastQuery = q
         onParsed(q)
         t0 = System.currentTimeMillis()
-        val results = ranker.rank(q, k = 12, today = today); t["retrieve"] = System.currentTimeMillis() - t0
+        val pinnedRefs = pinned.map { it.ref }.toSet()
+        val results = pinned + ranker.rank(q, k = 12, today = today).filterNot { it.ref in pinnedRefs }; t["retrieve"] = System.currentTimeMillis() - t0
         // Context packet (§7.4): typed relationships (≤ 20% of the budget) as numbered sources, then the notes.
         t0 = System.currentTimeMillis()
         val packet = graph?.let { runCatching { ContextPacket(db, it).build(q, contextChars() / 5) }.onFailure { e -> Log.w(TAG, "context packet failed", e) }.getOrNull() }
         t["graph"] = System.currentTimeMillis() - t0
         val graphCites = packet?.citations.orEmpty()
         val superseded = runCatching { db.graph().supersededFacts().associate { it.factId to it.changedOn.take(10) } }.getOrDefault(emptyMap())
-        val noteCites = assemble(results, budgetChars = contextChars() - graphCites.sumOf { it.line.length }, peopleFirst = q.isPeople,
+        val noteCites = assemble(results, budgetChars = contextChars() - graphCites.sumOf { it.line.length }, peopleFirst = q.isPeople || pinned.isNotEmpty(),
             startAt = graphCites.size + 1, superseded = superseded)
         if (noteCites.isEmpty() && graphCites.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
         val (changeCites, changeHeader) = changes(graphCites + noteCites, startAt = graphCites.size + noteCites.size + 1)
@@ -99,7 +117,18 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         }
         val sources = packet?.header.orEmpty() + changeHeader + citations.joinToString("\n") { it.line }
         val scope = Redactor.scopeFrom(db.retrieval().aliases())
-        val prompt = Prompts.answer(today.toString(), question, sources)
+        val prompt = Prompts.answer(today.toString(), question, sources,
+            context = buildString {
+                focus?.let { f ->
+                    append("The user is asking about ${if (f.insight != null) "this observation about their weeks" else "this note"}: ${f.label}.")
+                    f.insight?.let { append(" The observation: $it") }
+                    append(" The first sources are from it.\n")
+                }
+                if (history.isNotEmpty()) {
+                    append("Earlier in this conversation:\n")
+                    history.takeLast(2).forEach { (hq, ha) -> append("User: $hq\nKept: ${CITE.replace(ha, "").take(300)}\n") }
+                }
+            })
         val ledgerAt = System.currentTimeMillis()
         val sealed = when (val o = CloudPayload.seal(prompt, scope, ConsentLevel.ANSWER_FALLBACK)) {
             is CloudPayload.Outcome.Blocked -> {
@@ -227,6 +256,16 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
     }
 
     /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */
+    /** A pinned note's chunks and facts (or an insight's facts), first in the sources. */
+    private suspend fun pinnedResults(f: Focus): List<RankedResult> {
+        val trace = RetrievalTrace(mapOf("pinned" to 0), 0, emptyList(), 1.0)
+        val facts = db.retrieval().facts(f.factIds.ifEmpty { f.noteIds.flatMap { id -> db.graph().factsForNoteOnce(id).map { it.id } } })
+            .map { RankedResult(SourceRef(SourceRef.Kind.FACT, it.id), it.noteId, runCatching { LocalDate.parse((it.factDate ?: it.noteDate).take(10)) }.getOrNull(), it, null, trace) }
+        val chunks = if (f.noteIds.isEmpty()) emptyList() else db.retrieval().chunksForNotes(f.noteIds)
+            .map { RankedResult(SourceRef(SourceRef.Kind.CHUNK, it.id), it.noteId, runCatching { LocalDate.parse(it.noteDate.take(10)) }.getOrNull(), null, it, trace) }
+        return (chunks + facts).take(16)
+    }
+
     fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false, startAt: Int = 1,
                  superseded: Map<Long, String> = emptyMap()): List<Citation> {
         val chunksPerNote = HashMap<Long, Int>()
@@ -266,5 +305,15 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */
         private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")
         private val TIME_WORDS = Regex("\\b(today|yesterday|week|month|year|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|last|since|before|after|ago|recently|spring|summer|autumn|winter|\\d{4})\\b")
+    }
+}
+
+/** "And what about her?", "why?", "when was that?": a question that only makes sense after the one before. */
+object FollowUp {
+    private val PRONOUN = Regex("\\b(?:he|she|they|him|her|them|his|hers|their|it|its|that|this|those|these|there|then)\\b", RegexOption.IGNORE_CASE)
+    private val LEAD = Regex("^(?:and|but|so|also|what about|how about|why|when|where|who else|anything else|more)\\b", RegexOption.IGNORE_CASE)
+    fun isFollowUp(q: String): Boolean {
+        val w = q.trim().split(Regex("\\s+")).size
+        return w <= 3 || LEAD.containsMatchIn(q.trim()) || (w <= 9 && PRONOUN.containsMatchIn(q))
     }
 }

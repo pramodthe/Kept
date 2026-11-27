@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -70,7 +71,8 @@ class MainActivity : ComponentActivity() {
         val graph = AppGraph.get(this)
         val cloud = (application as KeptApplication).cloudConfigured
         val first = savedInstanceState == null
-        val autoSpike = if (first) intent.getStringExtra("spike") else null
+        // Benchmarks and model checks run from adb only in debug builds.
+        val autoSpike = if (first && BuildConfig.DEBUG) intent.getStringExtra("spike") else null
         val autoOption = intent.getStringExtra("option")?.let(::optionOf) ?: OnDeviceModelOption.STABLE
         if (first) handleAutomation(graph)
 
@@ -130,6 +132,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val tabbed = screen in app.kept.ui.TABS_MAIN || screen == "detail"
+                    // A note keeps the tab you opened it from lit (Home, or Notes), not always Notes.
+                    var lastTab by rememberSaveable { mutableStateOf("timeline") }
+                    if (screen in app.kept.ui.TABS_MAIN) lastTab = screen
+                    // A note just moved to the trash: offered back for a few seconds.
+                    var trashed by remember { mutableStateOf<Long?>(null) }
+                    androidx.compose.runtime.LaunchedEffect(trashed) { if (trashed != null) { kotlinx.coroutines.delay(7000); trashed = null } }
                     if (capture) app.kept.ui.CaptureSheet(graph, onDismiss = { capture = false }, onSpeak = { screen = "voice" }, onWrite = { screen = "write" },
                         onPhoto = { id -> capture = false; noteId = id; screen = "detail" },
                         onMeal = { capture = false; healthStart = "camera"; screen = "health" })
@@ -140,12 +148,12 @@ class MainActivity : ComponentActivity() {
                     when (screen) {
                         "write" -> WriteScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
-                        "detail" -> NoteDetailScreen(graph, noteId) { back() }
+                        "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.ui.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
                         "ledger" -> LedgerScreen(graph) { back() }
                         "health" -> androidx.compose.runtime.key(healthStart) {
                             app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart)
                         }
-                        "actions" -> ActionsScreen(graph) { back() }
+                        "actions" -> ActionsScreen(graph, onOpenNote = { noteId = it; screen = "detail" }) { back() }
                         "documents" -> app.kept.ui.DocumentsScreen(graph, onBack = { back() }, onOpen = { noteId = it; screen = "detail" })
                         "onboarding" -> app.kept.ui.OnboardingScreen(graph) { screen = "timeline" }
                         "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
@@ -161,7 +169,7 @@ class MainActivity : ComponentActivity() {
                         "entity" -> app.kept.ui.EntityScreen(graph, entityId, onBack = { back() },
                             onOpenNote = { noteId = it; screen = "detail" }, onOpenEntity = { entityId = it })
                         "reflect" -> app.kept.ui.ReflectScreen(graph, reflectQuestion, onBack = { reflectQuestion = null; back() }, onOpenNote = { noteId = it; screen = "detail" },
-                            onQuestionUsed = { reflectQuestion = null })
+                            onQuestionUsed = { reflectQuestion = null }, onAskAbout = { f -> attachRequest.value = app.kept.ui.Attach.About(f) })
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; back() },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
@@ -245,7 +253,8 @@ class MainActivity : ComponentActivity() {
                                 onToggleTodo = { id -> scope.launch {
                                     graph.db.actions().get(id)?.let { a -> graph.db.actions().update(a.copy(status = "done")); graph.reminders.cancel(a.id) }
                                 } },
-                                onPage = { p -> if (p == "health") healthStart = null; screen = p },
+                                // Home's card opens Ask exactly as the Ask button does.
+                                onPage = { p -> if (p == "health") healthStart = null; if (p == "ask") askRequest.value = null; screen = p },
                                 brief = {
                                     // Daily brief (R27): deterministic, from the context graph; refreshed when notes or facts change.
                                     val briefer = remember { app.kept.genui.Brief(graph, applicationContext) }
@@ -279,8 +288,14 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    trashed?.let { id ->
+                        app.kept.ui.UndoBar("Moved to trash", androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                            .let { if (tabbed) it else it.navigationBarsPadding() }) {
+                            trashed = null; scope.launch { graph.notes.restore(id) }
+                        }
                     }
-                    if (tabbed) app.kept.ui.KeptNavBar(screen, onTab = { t -> screen = t }, onAssistant = { askRequest.value = null; screen = "ask" })
+                    }
+                    if (tabbed) app.kept.ui.KeptNavBar(if (screen == "detail") lastTab else screen, onTab = { t -> screen = t }, onAssistant = { askRequest.value = null; screen = "ask" })
                     }
                 }
             }
@@ -294,6 +309,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleAutomation(graph: AppGraph) {
+        // MainActivity is exported (it's the launcher entry). Extras that add notes, read files or send words to the
+        // assistant are accepted only from Kept's own screens (they carry this process's token) or in debug builds (adb).
+        // Shortcuts, the widget, the tile and the assist gesture only open the box, the mic or the camera.
+        val trusted = BuildConfig.DEBUG || intent.getStringExtra(InternalIntent.EXTRA) == InternalIntent.token
+        intent.removeExtra(InternalIntent.EXTRA)
+        if (!trusted) listOf("note", "seed", "ask", "photo", "attach", "say", "attach_uri", "attach_mime", "kept_act", "kept_title", "kept_key", "document")
+            .forEach { intent.removeExtra(it) }
         val note = intent.getStringExtra("note")
         val date = intent.getStringExtra("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
         val seed = intent.getBooleanExtra("seed", false)
@@ -372,4 +394,10 @@ class MainActivity : ComponentActivity() {
             else -> OnDeviceModelOption.STABLE
         }
     }
+}
+
+/** A secret for this process only: intents from Kept's own screens carry it, so other apps can't drive MainActivity. */
+object InternalIntent {
+    const val EXTRA = "kept_internal"
+    val token: String = java.util.UUID.randomUUID().toString()
 }

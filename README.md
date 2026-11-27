@@ -10,7 +10,14 @@
 
 Every fact is backed by an exact quote from your own note.
 
-**One box for everything.** At the top of Home you type, speak or snap, and Kept works out what you meant. Tell it something ("Mum's birthday is 3 March") and it keeps it. Ask ("When is Mum's birthday?") and it answers. Tell the phone to do something and it does it. A photo is sorted by Gemini Nano on the phone first: a meal goes on to Gemini for calories, while a receipt or a letter never leaves the phone. The same box is on the launcher, in Quick Settings, and behind the phone's assist gesture.
+**Why hybrid, and why Kept needs both halves:**
+
+- **The phone does what must stay private, or must touch the phone.** Gemini Nano reads your raw notes and learns the names in them. Phone actions are understood and run on the phone too, so "turn on the flashlight" works at once, with no network.
+- **The cloud does what needs a bigger model.** Cloud Gemini designs the answer screen, reflects across weeks of your life and searches the web.
+- **The first half makes the second one safe.** Kept can hide your names from the cloud only because the model on the phone learned them first. Every cloud request that carries your text goes through one function, `CloudPayload.seal()`, which swaps names for tokens and blocks the request if anything leaks.
+- **We don't trust the small model.** Gemini Nano proposes; code checks every fact against your exact words. Relationship precision goes from 6.5% (Nano alone) to 93.3%.
+
+**Keep things, then ask.** Home opens on what Kept is for; adding and asking happen in **Ask** (the mascot button), where you type, speak or snap, and Kept works out what you meant. Tell it something ("Mum's birthday is 3 March") and it keeps it. Ask ("When is Mum's birthday?") and it answers. Tell the phone to do something and it does it. A photo is sorted by Gemini Nano on the phone first: a meal goes on to Gemini for calories, while a receipt or a letter never leaves the phone. Ask is also on the launcher, in Quick Settings, and behind the phone's assist gesture.
 
 Kept then brings things back to you. **Kept suggests** what's due, what a letter says is coming and the meal you haven't logged, each with one tap: *Remind me*, *Add to calendar*, *Log lunch*. Ask anything and get a cited answer, plus a screen that **cloud Gemini composes for that question** from the *shape* of your data, never from its content. When you want something done (a reminder, a calendar event, a note, an expense), the screen becomes a form you edit and confirm.
 
@@ -23,10 +30,10 @@ Raw text never leaves the phone. The cloud only ever sees redacted text, or no c
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
 <p>
-  <img src="docs/screenshots/home.png" width="200" alt="Home: greeting, assistant card, quick capture and today's brief">
+  <img src="docs/screenshots/home.png" width="200" alt="Home: Kept remembers for you, and what's coming up">
+  <img src="docs/screenshots/reflect.png" width="200" alt="Reflect: four lenses over your weeks">
+  <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with Add to calendar">
   <img src="docs/screenshots/answer-decision.png" width="200" alt="Assistant answering why the Leeds job was turned down, with a decision card">
-  <img src="docs/screenshots/graph.png" width="200" alt="Memory graph in the style of the Neo4j browser">
-  <img src="docs/screenshots/form-reminder.png" width="200" alt="A generated reminder form">
 </p>
 
 ---
@@ -71,9 +78,9 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
 ### Home
 
 - **Greeting and date.**
-- **Tell Kept anything**: one box for everything, with a camera and a mic.
-  - Type or say anything. Kept keeps statements, answers questions and does phone actions, in the assistant's conversation.
-  - Add a photo, and Gemini Nano sorts it on the phone. A meal goes to the health agent; anything else is kept as a note and read on the phone.
+- **Kept remembers for you**: the mascot and one line on what Kept does. There's no text box on Home, so it's never mistaken for a chat; typing and asking live in one place, **Ask** (the mascot button).
+  - In Ask, type or say anything. Kept keeps statements, answers questions and does phone actions, in one conversation.
+  - Add a photo there, and Gemini Nano sorts it on the phone. A meal goes to the health agent; anything else is kept as a note and read on the phone.
 - **Kept suggests**: up to three things, each with one tap.
   - A promise from your notes that is due → *Remind me*.
   - An appointment found in a letter or ticket in the next 7 days → *Add to calendar*.
@@ -92,7 +99,7 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
 
 - Opens on a pastel hero with the animated mascot: "What should we remember today?", plus suggestion chips built from your own memory (people, to-dos, money, plans).
 - **You** type, tap the mic and speak (on-device speech recognition, nothing leaves the phone), or add a photo. Your messages appear in black bubbles on the right.
-- **Each message goes to the right agent** (see [below](#talking-to-kept-four-agents-one-assistant)): phone actions, notes and to-dos, questions about your life, or general questions.
+- **Each message goes to the right agent** (see [below](#talking-to-kept-five-agents-one-assistant)): phone actions, notes and to-dos, questions about your life, your health, or general questions.
 - **Kept** answers on the left in white cards:
   1. a **screen designed for the question** (see the [catalog](#generative-ui-the-component-catalog)): the on-device screen appears at once, and the cloud-written one replaces it about 2 s later;
   2. a **cited reply**, where every `[n]` opens the exact note;
@@ -115,10 +122,12 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
   <img src="docs/screenshots/agent-flashlight.png" width="200" alt="Turn on the flashlight: done, with Undo">
   <img src="docs/screenshots/agent-alarm.png" width="200" alt="Set an alarm for 6:30 tomorrow: one tap to confirm">
   <img src="docs/screenshots/agent-text.png" width="200" alt="Text Daniel: Messages opens prefilled, you send">
-  <img src="docs/screenshots/agent-general.png" width="200" alt="A general question answered on the phone">
+  <img src="docs/screenshots/agent-general.png" width="200" alt="Translate good morning into Spanish: answered on the phone by Gemini Nano">
 </p>
 
 Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. A message that **tells** Kept something instead of asking ("Mum's birthday is 3 March", "Remember that the spare key is under the blue pot", "Note: gate code 4590") is **kept at once as a note**. As Gemini Nano organises it, the card shows the people and things it is now linked to in your memory, and any promise in it with *Remind me*. *Undo* deletes the note and everything learned only from it; *I was asking* does the same, then answers it as a question. Everything else goes to one agent:
+
+The assistant keeps the thread: a follow-up ("What did she pay back?") is searched and answered with the question before it. On a note page, **Ask about this note** pins that note to the conversation, so "What did I promise him?" is answered from it first; Reflect's insights can be pinned the same way.
 
 | Agent | Handles | Example | Runs on |
 |---|---|---|---|
@@ -198,8 +207,9 @@ Kept never adds these on its own: *You › Kept everywhere* opens Android's own 
 Receipts, clinic letters, prescriptions, tickets, bills and warranties are the things you need again at the worst moment. Kept keeps them, works out what each one is, and finds the right one when you ask.
 
 <p>
+  <img src="docs/screenshots/documents.png" width="200" alt="Documents: named by shop and kind, grouped by month, appointments picked out">
   <img src="docs/screenshots/docs-kettle.png" width="200" alt="Show me the receipt for the kettle: the Argos receipt, with kettle highlighted">
-  <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with an Add to calendar button">
+  <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with an Add to calendar link">
   <img src="docs/screenshots/docs-calendar.png" width="200" alt="The blood test handed to the device agent: one tap to add it to the calendar">
   <img src="docs/screenshots/docs-pdf.png" width="200" alt="The clinic letter's PDF pages on the note page">
 </p>
@@ -274,6 +284,8 @@ Estimates are for everyday tracking, not medical advice. Photo estimates can be 
 
 ### Reflect: your weeks from above
 
+<img src="docs/screenshots/reflect.png" width="240" align="right" alt="Reflect: four lenses over your weeks, with what the phone already knows">
+
 Gemini Nano on the phone answers from a handful of notes, so it can say when the dentist is, but not what's been draining you for a month. **Reflect** is the one place Kept asks the cloud, and it never sends your notes.
 - **Pick a lens and a period** (4 weeks, 3 months or a year): *What's draining me*, *What's going well*, *My people* or *What's unfinished*. Each lens shows what the phone already knows ("8 promises still open", "Priya, Tom and 7 others"). You can also type your own question.
 - **See exactly what goes.** Kept builds a redacted outline of the context graph on the phone:
@@ -283,6 +295,9 @@ Gemini Nano on the phone answers from a handful of notes, so it can say when the
   The preview shows the counts, switches to leave out health or money, and the payload itself with every token marked. Nothing is sent until you tap **Send to Gemini**.
 - **Get a reflection, not a chat:** two to five insights, each with a headline, a sentence or two, the people in it (names put back on the phone) and links to the dated notes behind it. The last reflection stays on the phone.
 - **From Ask:** a question about weeks or months ("Who have I been spending time with lately?") gets a *Reflect on this* card under the answer.
+- **Talk an insight through:** *Ask about this* on an insight opens the assistant with that insight and its notes pinned ("Why did I change my mind?"), answered on the phone.
+
+<br clear="right">
 
 ### Memory: the context graph
 
@@ -337,7 +352,7 @@ The graph screen is an **explorer that works like the Neo4j Browser**: you start
 
 ### The privacy ledger
 
-<img src="docs/screenshots/ledger.png" width="240" align="right" alt="The privacy ledger">
+<img src="docs/screenshots/ledger.png" width="240" align="right" alt="What left this phone: names sent without hiding, and every request">
 
 Every request that *could* reach the cloud is listed with its exact payload, its route (stayed on the phone, sent redacted, or blocked), its size and the model. The headline **"Unredacted text sent: N characters"** is recomputed from every sent payload. It counts:
 
@@ -447,7 +462,7 @@ flowchart LR
 - **Generative UI:** described [above](#generative-ui-the-component-catalog) and in [design §14.1](spec/design.md).
 - **Agent:** the model only picks a tool and copies phrases. On-device code checks the allowlist, resolves dates in device time, shows a preview or an editable form, executes in a transaction, and writes an audit entry with an undo payload.
 
-Spec: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/design.md) · [`spec/tasks.md`](spec/tasks.md).
+Spec: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/design.md) · [`spec/agent-architecture.md`](spec/agent-architecture.md).
 
 ## Design system
 
@@ -529,9 +544,11 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
 ./gradlew :app:installDebug
 ```
 
+**Release build:** `./gradlew :app:assembleRelease` gives `app/build/outputs/apk/release/app-release.apk`. It is signed with your own key when a `keystore.properties` file sits at the project root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; never committed), otherwise with the debug key, which is fine for installing and judging but not for a store. Release builds ignore the `adb` test hooks (adding notes, loading the demo, benchmarks) unless they come from Kept's own screens.
+
 1. **On-device only (no Firebase project):** works out of the box.
    - Open Kept. Onboarding checks Gemini Nano (downloading it if needed) and downloads EmbeddingGemma (184 MB, from Google's MediaPipe model storage, SHA-256 verified).
-   - Optionally, Home → ⋯ → **Load Maya's demo memory**.
+   - Optionally, tap **Try it with Maya's notes** on the welcome screen (or You → The AI on this phone → **Load Maya's demo memory**).
    - Without the cloud, screens use the on-device default layout.
 2. **With cloud features (GenUI writer, Reflect, Deep look, cloud fallback, Remote Config):**
    - Create a Firebase project and add an Android app with package `app.kept`.
@@ -544,13 +561,13 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 157 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 210 JVM tests:
    - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
    - validator (including the script check), ontology, relation rules, supersession, traces, brief;
    - GenUI gate, redaction, verifier, dates.
-4. **Launch shortcuts** (useful for demos and benchmarks):
+5. **Launch shortcuts** (useful for demos and benchmarks):
 
    | Command | Does |
    |---|---|
@@ -600,9 +617,9 @@ testdata/maya/           the synthetic golden set
 | Router + device agent (22 phone tools, several steps per message, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
 | Health: profile and goals, meals from a photo (Gemini in the cloud, Nano fallback) or words, Health Connect + step counter, weight, health agent | Working on the reference device; photo estimates not yet benchmarked |
 | UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
-| Firebase: AI Logic (Gemini Developer API), App Check (Play Integrity + debug token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
+| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
-| Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); brief notifications; adding or re-typing an edge by hand |
+| Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
 
 ## Disclosure
 

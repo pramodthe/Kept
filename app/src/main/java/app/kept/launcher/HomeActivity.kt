@@ -118,7 +118,8 @@ class HomeActivity : ComponentActivity() {
         setContent {
             KeptTheme {
                 KeptHome(graph, apps, resets.intValue, isDefault = isDefaultHome(), onLeave = { finish() }) { extras ->
-                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(extras))
+                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(app.kept.InternalIntent.EXTRA, app.kept.InternalIntent.token).apply(extras))
                 }
             }
         }

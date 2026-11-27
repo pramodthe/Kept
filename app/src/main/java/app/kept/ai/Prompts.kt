@@ -62,7 +62,7 @@ object Prompts {
      * Answer prompt (design.md §6.5). Sources and question are already redacted: people and places appear
      * as tokens like [PERSON_1]; the answer must keep those tokens unchanged so they can be restored on-device.
      */
-    fun answer(today: String, question: String, sources: String): String = fill("""
+    fun answer(today: String, question: String, sources: String, context: String = ""): String = fill("""
         You answer questions about the user's own diary using ONLY the numbered sources below. Today is $today.
         Rules:
         - Use only facts stated in the sources. Never guess or add outside knowledge.
@@ -79,11 +79,11 @@ object Prompts {
         - Answer in 1 to 4 short sentences, addressed to the user as "you".
         - If the sources do not answer the question, reply exactly: $NOT_FOUND
 
-        Sources:
+        {{context}}Sources:
         {{sources}}
 
         Question: {{question}}
-    """, "sources" to sources, "question" to question)
+    """, "sources" to sources, "question" to question, "context" to context)
 
     const val REFLECT_VERSION = "reflect.v3"
 

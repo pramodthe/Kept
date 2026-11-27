@@ -82,7 +82,7 @@ class Agent(
     suspend fun validate(c: AgentCall, now: LocalDateTime, source: String = "ON_DEVICE", request: String? = null): AgentOutcome {
         c.clarification?.takeIf { it.isNotBlank() && it.trim().lowercase() != "null" }?.let { return AgentOutcome.Clarify(it) }
         val tool = Tool.of(c.tool) ?: return if (c.tool.trim() == "none") AgentOutcome.Clarify("I'm not sure what to do — could you rephrase?")
-            else AgentOutcome.Failed("tool '${c.tool}' is not allowed")
+            else AgentOutcome.Failed("that isn't something Kept is allowed to do")
         if (!tool.isWrite) return AgentOutcome.Navigate(tool)
         val plan = UUID.randomUUID().toString()
         fun s(x: String?) = x?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() != "null" }
@@ -132,7 +132,7 @@ class Agent(
                     else -> AgentOutcome.Preview(plan, tool, PlanArgs(noteId = note.id), "Restore note from trash", label, source)
                 }
             }
-            else -> AgentOutcome.Failed("unsupported")
+            else -> AgentOutcome.Failed("that isn't something Kept can do yet")
         }
     }
 

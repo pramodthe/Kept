@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -25,6 +27,27 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Your own release key, if you have one: keystore.properties at the project root (never committed) with
+    // storeFile, storePassword, keyAlias and keyPassword. Without it, release builds are signed with the debug key:
+    // fine to install for testing or judging, not for a store.
+    val keystoreFile = rootProject.file("keystore.properties")
+    val keystore: Properties? = if (keystoreFile.exists()) Properties().also { props -> keystoreFile.inputStream().use { props.load(it) } } else null
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = rootProject.file(keystore.getProperty("storeFile"))
+            storePassword = keystore.getProperty("storePassword")
+            keyAlias = keystore.getProperty("keyAlias")
+            keyPassword = keystore.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {

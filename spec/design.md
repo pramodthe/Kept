@@ -1,6 +1,6 @@
 # Kept — Design
 
-> Spec set: [requirements.md](requirements.md) (what & why) · **design.md** (how) · [tasks.md](tasks.md) (do)
+> Spec set: [requirements.md](requirements.md) (what & why) · **design.md** (how)
 > Version 0.8 · 2026-11-22 (context graph §4.4/§7.4/B10 · second brain §7.7/§7.8/B11 · agent §9.4/B12 · A2UI §14.1 and device actions §9.5, B13). Requirement references look like **R7.4** (Requirement 7, criterion 4).
 
 ---
@@ -936,4 +936,3 @@ Record on the reference phone with models pre-downloaded and quota bypass enable
 - Gemma 4 / Nano 4 in AICore: https://developer.android.com/blog/posts/announcing-gemma-4-in-the-ai-core-developer-preview
 - Android hybrid inference (Apr 2026): https://android-developers.googleblog.com/2026/04/Hybrid-inference-and-new-AI-models-are-coming-to-Android.html
 - CozoDB: https://github.com/cozodb/cozo · FalkorDB Lite: https://github.com/FalkorDB/falkordblite · Kuzu: https://github.com/kuzudb/kuzu · LadybugDB: https://github.com/LadybugDB/ladybug · ObjectBox vectors: https://docs.objectbox.io/on-device-vector-search · Qdrant Edge: https://qdrant.tech/documentation/edge/ · sqlite-vec: https://github.com/asg017/sqlite-vec
-- Chrome Built-in AI Challenge 2024 winners: https://developer.chrome.com/blog/ai-challenge-winners

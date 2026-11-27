@@ -1,5 +1,8 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +42,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -53,6 +61,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -161,6 +170,10 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             "How many calories have I had today?", "What time is it in Tokyo?", "Plan dinner with ${people.firstOrNull() ?: "a friend"} next Friday")
     }
 
+    /** A note or insight the user pinned: questions are answered from it first, until they clear it. */
+
+    var focus by remember { mutableStateOf<app.kept.retrieval.Focus?>(null) }
+
     lateinit var photosRef: PhotoTaker
 
     // ---- device agent: run a plan, ask for permissions just in time, undo
@@ -171,7 +184,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
     suspend fun runDeviceNow(d: DeviceTurn, plan: app.kept.agent.device.DevicePlan, fallback: Boolean) {
         d.working = true
         val (r, audit) = runCatching { graph.device.run(plan, fallback) }
-            .getOrElse { app.kept.agent.device.DeviceResult.Failed("Couldn't do that: ${it.message}") to null }
+            .getOrElse { android.util.Log.w("Kept", "device action failed", it); app.kept.agent.device.DeviceResult.Failed("I couldn't do that just now. Try again in a moment.") to null }
         d.working = false; d.result = r; d.auditId = audit
         if (r is app.kept.agent.device.DeviceResult.Done || r is app.kept.agent.device.DeviceResult.Opened) turns.firstOrNull { it.device === d }?.let { briefConfirmed(graph, ctx, it) }
         if (r is app.kept.agent.device.DeviceResult.OpenCamera) photosRef.camera()
@@ -230,7 +243,12 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         val genui = app.kept.genui.GenUiEngine(graph)
         graph.scope.launch(Dispatchers.Main) {
             turn.status = "Working out what you need, on this phone"
-            val route = forced?.let { app.kept.agent.Router.Decision(it, "user") } ?: graph.router.route(question, allowSave)
+            // With a note or insight pinned, a question is about it: no keeping statements unless asked ("remember…"), and
+            // what would go to the general agent goes to memory, which has the pinned sources.
+            val pin = focus
+            val route = (forced?.let { app.kept.agent.Router.Decision(it, "user") }
+                ?: graph.router.route(question, allowSave && (pin == null || app.kept.agent.RouterRules.isSave(question))))
+                .let { r -> if (pin != null && forced == null && r.intent == app.kept.agent.Intent.GENERAL && !app.kept.agent.WorldClock.asks(question)) r.copy(intent = app.kept.agent.Intent.MEMORY) else r }
             android.util.Log.i("KeptRouter", "\"$question\" → ${route.intent} (${route.by})")
             when (route.intent) {
                 app.kept.agent.Intent.DEVICE -> {
@@ -298,7 +316,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             }
             if (route.intent == app.kept.agent.Intent.KEPT_ACTION) {
                 turn.status = "Understanding the request on this phone"
-                val a = try { graph.agent.plan(question) } catch (e: Exception) { AgentOutcome.Failed(e.message ?: "error") }
+                val a = try { graph.agent.plan(question) } catch (e: Exception) { android.util.Log.w("Kept", "plan failed", e); AgentOutcome.Failed("something went wrong on this phone") }
                 if (a is AgentOutcome.Navigate && a.tool == Tool.LIST_ACTIONS) { turn.busy = false; onOpenActions(); return@launch }
                 val p = a as? AgentOutcome.Preview
                 turn.status = "Designing the form"
@@ -307,13 +325,13 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                 if (a !is AgentOutcome.Navigate) { turn.agent = a; turn.busy = false; return@launch }
             }
             turn.outcome = try {
-                graph.ask.ask(question, onParsed = { pq ->
+                graph.ask.ask(question, history = history(turn), focus = pin, onParsed = { pq ->
                     turn.status = "Designing the answer"
                     // Progressive: the on-device screen at once; the cloud-written one replaces it when it arrives.
                     graph.scope.launch(Dispatchers.Main) { runCatching { genui.screen(pq, useCloud = false) }.getOrNull()?.let { if (turn.screen == null) turn.screen = it } }
                     graph.scope.launch(Dispatchers.Main) { runCatching { genui.screen(pq) }.getOrNull()?.takeIf { it.source == "cloud" }?.let { turn.screen = it } }
                 })
-            } catch (e: Exception) { AskOutcome.Failed(e.message ?: "error", emptyList(), emptyMap()) }
+            } catch (e: Exception) { android.util.Log.w("Kept", "ask failed", e); AskOutcome.Failed("", emptyList(), emptyMap()) }
             turn.busy = false
         }
     }
@@ -377,6 +395,8 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             is Attach.Say -> { onConsumed(); ask(a.text) }
             is Attach.Remind -> { onConsumed(); remind(a.text, a.at, a.briefKey) }
             is Attach.Event -> { onConsumed(); addEvent(a.title, a.at, a.briefKey) }
+            // A new subject: a fresh conversation about it (earlier turns would only muddle "it" and "him").
+            is Attach.About -> { onConsumed(); if (turns.lastOrNull()?.busy != true) turns.clear(); focus = a.focus }
             null -> {}
         }
     }
@@ -419,11 +439,17 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                 Spacer(Modifier.width(8.dp))
                 Column {
                     Text("Kept", style = MaterialTheme.typography.titleSmall)
-                    Text(busy?.status ?: "Private, on this phone", style = MaterialTheme.typography.labelSmall, color = if (busy != null) t.link else t.muted, maxLines = 1)
+                    Text(busy?.status ?: "Your notes stay on this phone", style = MaterialTheme.typography.labelSmall, color = if (busy != null) t.link else t.muted, maxLines = 1)
                 }
             }
             Spacer(Modifier.weight(1f))
-            RoundButton(Icons.Outlined.Refresh, "New conversation") { if (turns.lastOrNull()?.busy != true) turns.clear() }
+            // Start over: shown only once there's a conversation to clear, as a labelled pill (a circular arrow reads as "reload").
+            if (turns.isNotEmpty() || focus != null) Row(Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button, onClickLabel = "Start a new conversation") {
+                if (turns.lastOrNull()?.busy != true) { turns.clear(); focus = null }
+            }.padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Add, null, tint = t.text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text("New", style = MaterialTheme.typography.labelLarge)
+            } else Spacer(Modifier.size(48.dp))
         }
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
@@ -471,10 +497,24 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             }
         }
 
+        // What the conversation is pinned to: shown above the composer, cleared with one tap.
+        focus?.let { f ->
+            Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(t.violet.copy(alpha = 0.14f), t.link.copy(alpha = 0.10f)))).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (f.insight != null) Icons.Outlined.Insights else Icons.AutoMirrored.Outlined.Notes, null, tint = t.violet, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (f.insight != null) "Asking about this insight" else "Asking about this note", style = MaterialTheme.typography.labelSmall, color = t.muted)
+                    Text(f.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { focus = null }) { Icon(Icons.Outlined.Close, "Stop asking about this", tint = t.muted, modifier = Modifier.size(18.dp)) }
+            }
+        }
         // The composer: a white card, your words on top, tools and an ink send button below.
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().softCard(t).padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 28.dp)) {
-                if (draft.isEmpty()) Text(if (voice.listening) "Listening…" else "Ask or tell Kept anything…", style = MaterialTheme.typography.bodyLarge,
+                if (draft.isEmpty()) Text(when { voice.listening -> "Listening…"; focus != null -> "Ask about it…"; else -> "Ask or tell Kept anything…" }, style = MaterialTheme.typography.bodyLarge,
                     color = if (voice.listening) t.link else t.faint)
                 BasicTextField(draft, { draft = it }, Modifier.fillMaxWidth().focusRequester(inputFocus), textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
                     cursorBrush = SolidColor(t.link), maxLines = 5,
@@ -485,12 +525,12 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                 Spacer(Modifier.width(8.dp))
                 // The mic talks to Kept (on-device speech recognition); "Speak a note" on Home records a voice note.
                 Box(Modifier.size(40.dp).clip(CircleShape).background(if (voice.listening) t.link else t.fill)
-                    .clickable(onClickLabel = if (voice.listening) "Stop listening" else "Speak to Kept") { listenNow() }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, null, tint = if (voice.listening) t.inkLabel else t.text, modifier = Modifier.size(20.dp))
+                    .clickable(role = Role.Button, onClickLabel = if (voice.listening) "Stop listening" else "Speak to Kept") { listenNow() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Mic, if (voice.listening) "Stop listening" else "Speak to Kept", tint = if (voice.listening) t.inkLabel else t.text, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 val can = draft.isNotBlank() && turns.lastOrNull()?.busy != true
-                Box(Modifier.size(44.dp).clip(CircleShape).background(if (can) t.ink else t.fill).clickable(enabled = can) { ask(draft) },
+                Box(Modifier.size(44.dp).clip(CircleShape).background(if (can) t.ink else t.fill).clickable(role = Role.Button, enabled = can) { ask(draft) },
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.ArrowUpward, "Send", tint = if (can) t.inkLabel else t.faint, modifier = Modifier.size(22.dp))
                 }
@@ -515,13 +555,13 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
 private fun Welcome(starters: List<String>, onPick: (String) -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Mascot(120.dp, Modifier.align(Alignment.CenterHorizontally))
+        Mascot(84.dp, Modifier.align(Alignment.CenterHorizontally))
         Text("Hi there,", style = MaterialTheme.typography.titleMedium, color = t.muted, modifier = Modifier.padding(top = 4.dp))
-        Text("What's on your mind?", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 2.dp))
+        Text("What's on your mind?", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 2.dp).semantics { heading() })
         Text("Ask about your notes, keep something, or have the phone do it.", style = MaterialTheme.typography.bodyMedium, color = t.muted,
-            modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+            modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
         starters.forEachIndexed { i, s ->
-            Row(Modifier.padding(start = if (i % 2 == 1) 36.dp else 0.dp, bottom = 10.dp).softCard(t).clickable { onPick(s) }
+            Row(Modifier.padding(start = if (i % 2 == 1) 36.dp else 0.dp, bottom = 8.dp).softCard(t).clickable(role = Role.Button) { onPick(s) }
                 .padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val (ic, tn) = when {
                     s.startsWith("Who") -> Icons.Outlined.Person to t.violet
@@ -577,7 +617,7 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                     val c = e.context
                     when (e.type) {
                         "submit" -> scope.launch {
-                            turn.done = runCatching { submitForm(graph, c, ctx, notif).also { briefConfirmed(graph, ctx, turn) } }.getOrElse { "Couldn't do that: ${it.message}" }
+                            turn.done = runCatching { submitForm(graph, c, ctx, notif).also { briefConfirmed(graph, ctx, turn) } }.getOrElse { android.util.Log.w("Kept", "form submit failed", it); "I couldn't do that just now. Try again in a moment." }
                         }
                         "prepare" -> scope.launch { (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { onAsk("Prepare me for ${it.canonicalName}") } }
                         "remind" -> (c["text"] as? String)?.let { onAsk("Remind me to ${it.trimEnd('.')}") }
@@ -608,7 +648,7 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                     Text("Looked at", style = MaterialTheme.typography.bodySmall, color = t.muted)
                     shown.forEach { c ->
                         Text("[${c.n}] ${c.result.date?.toString()?.let(::dayLabel) ?: "note"}", style = MaterialTheme.typography.bodySmall, color = t.link,
-                            modifier = Modifier.clickable { if (o is AskOutcome.Found) onOpenNote(c.result.noteId) else onCite(c) })
+                            modifier = Modifier.clickable(role = Role.Button) { if (o is AskOutcome.Found) onOpenNote(c.result.noteId) else onCite(c) })
                     }
                 }
             }
@@ -634,7 +674,8 @@ private fun Reply(o: AskOutcome, onCite: (Citation) -> Unit) {
         is AskOutcome.Answer -> o.text to false
         is AskOutcome.NotFound -> "I couldn't find that in your notes. I only answer from what you've written or said." to false
         is AskOutcome.Blocked -> "I stopped this to protect your privacy: ${o.reasons.joinToString("; ")}." to true
-        is AskOutcome.Failed -> "I couldn't answer just now (${o.message}). The notes I found are below." to true
+        is AskOutcome.Failed -> ("I couldn't answer just now" + (if (o.message.isBlank()) "" else " (${o.message})") + "." +
+            (if (o.citations.isEmpty()) " Try again in a moment." else " The notes I found are below.")) to true
         is AskOutcome.Found -> "Here's what I found on this phone, best match first." to false
         is AskOutcome.Documents -> {
             val about = o.query.about.takeIf { it.isNotEmpty() }?.joinToString(" ") { "“$it”" }?.let { " that mentions $it" } ?: ""
@@ -645,6 +686,7 @@ private fun Reply(o: AskOutcome, onCite: (Citation) -> Unit) {
     val link = TextLinkStyles(SpanStyle(color = t.link, fontWeight = FontWeight.SemiBold))
     val annotated = buildAnnotatedString {
         var last = 0
+        val text = app.kept.extract.FactText.answer(text.replace(Regex("(\\[\\d{1,2}])(?:\\s*\\1)+"), "$1"))
         Regex("\\[(\\d{1,2})]").findAll(text).forEach { m ->
             append(text.substring(last, m.range.first))
             val n = m.groupValues[1].toInt()
@@ -720,7 +762,7 @@ private fun TraceSheet(c: Citation, onShowGraph: () -> Unit, onOpenNote: () -> U
 @Composable
 private fun ToolDisc(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Box(Modifier.size(40.dp).clip(CircleShape).background(t.fill).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(t.fill).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = t.text, modifier = Modifier.size(20.dp))
     }
 }
@@ -728,7 +770,7 @@ private fun ToolDisc(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
 @Composable
 private fun Pill(label: String, solid: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Box(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).background(if (solid) t.ink else t.fill).clickable(onClick = onClick)
+    Box(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).background(if (solid) t.ink else t.fill).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (solid) t.inkLabel else t.text)
     }
@@ -811,7 +853,7 @@ private suspend fun submitForm(graph: AppGraph, f: Map<String, Any?>, ctx: andro
 @Composable
 private fun ReflectOffer(onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().softCard(t).clickable(onClickLabel = "Reflect on this", onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().softCard(t).clickable(role = Role.Button, onClickLabel = "Reflect on this", onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         IconDisc(Icons.Outlined.Insights, t.violet, 36.dp); Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("Reflect on this", style = MaterialTheme.typography.titleSmall)

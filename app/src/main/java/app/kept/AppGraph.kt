@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Manual dependency graph (Hilt was dropped to save build time; see tasks.md 3.2). */
+/** Manual dependency graph (Hilt was dropped to save build time). */
 class AppGraph private constructor(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = KeptDatabase.create(context)
@@ -212,6 +212,9 @@ class NoteRepository(private val g: AppGraph) {
     }
 
     suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id) }
+
+    /** Bring a trashed note back (Undo straight after "Move to trash"), with what Kept learned from it. */
+    suspend fun restore(id: Long) { g.db.noteEdits().restore(id); g.syncGraph(id) }
 
     /**
      * Undo straight after keeping something: the note goes for good, with everything learned only from it (facts,
