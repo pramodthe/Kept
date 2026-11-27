@@ -259,6 +259,19 @@ Kept keeps a private health log next to your memory, and the assistant can talk 
 - **Weight:** log it ("I weigh 68 kg" works in the assistant, with Undo) and see the trend.
 - **The day:** eaten vs target, a calorie range, protein, carbs and fat; burned = resting energy + movement; the last 7 days as a chart.
 
+**Health cards in the assistant**
+- Ask a health question and a card from Kept's A2UI catalogue appears under the answer, with the Health tab's own numbers:
+
+  | Card | Shows | Example question |
+  |---|---|---|
+  | **HealthToday** | eaten vs target as a ring, what's left, the macro split, steps and movement | "How many calories have I had?" |
+  | **MealList** | each meal with its time and calories, and the day's total | "What did I eat yesterday?" |
+  | **Macros** | protein, carbs and fat, then fibre, sugar and salt | "How much protein today?" |
+  | **HealthWeek** | seven days of calories against the target, average steps, days logged | "How was my week?" |
+  | **WeightTrend** | weigh-ins as a line, the latest, and the distance to your goal | "How's my weight?", "I weigh 72 kg" |
+
+- These cards are **laid out on the phone only**, chosen from the kind of question. They're left out of the catalogue menu the cloud layout writer sees, so cloud Gemini never learns a health screen exists (a unit test checks this).
+
 **How a meal photo is estimated**
 1. The photo is shrunk to 1,024 px. Re-encoding it drops the location and camera data.
 2. **Gemini in the cloud** (Firebase AI Logic, `ONLY_IN_CLOUD`, structured output `FoodAnalysis`) names each food, estimates portions and returns kcal with a low–high range, protein, carbs, fat, fibre, sugars, sodium and a one-line note.

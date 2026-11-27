@@ -44,7 +44,7 @@ object CatalogTour {
 
     suspend fun run(graph: AppGraph, context: Context) {
         val today = LocalDate.now()
-        add("Catalogue tour: ${stops.size + 3} components", "Each message below is one component from Kept's A2UI catalogue, " +
+        add("Catalogue tour: ${stops.size + 3 + HEALTH.size} components", "Each message below is one component from Kept's A2UI catalogue, " +
             "filled from your notes. These messages aren't saved: they're gone when Kept restarts.")
         // Column is the root of every screen below; Heading is a part with a title and no data.
         add("Column + Heading", screen = GenUiEngine.compile(listOf(Part("h", "Heading", null, "This is a Heading")), Dataset(kotlinx.serialization.json.buildJsonObject {})))
@@ -63,6 +63,21 @@ object CatalogTour {
             }.getOrNull()
             if (shown != null) add(s.component, "Data from: \"$question\"", screen = shown, form = GenCatalog.byName[s.component]?.form == true)
             else add(s.component, "Not shown: nothing on this phone for \"$question\".")
+        }
+        health(graph, today)
+    }
+
+    /** Health components: laid out on the phone from the log, as Ask does for a health question. Meals from the last day with any. */
+    private val HEALTH = listOf("HealthToday", "MealList", "Macros", "HealthWeek", "WeightTrend")
+
+    private suspend fun health(graph: AppGraph, today: LocalDate) {
+        val mealDay = app.kept.genui.HealthScreen.lastDayWithMeals(graph, today) ?: today
+        for (c in HEALTH) {
+            val day = if (c == "MealList" || c == "Macros" || c == "HealthToday") mealDay else today
+            val msgs = runCatching { app.kept.genui.HealthScreen.messages(graph, c, day, today) }.getOrNull()
+            val when_ = when (day) { today -> "today"; today.minusDays(1) -> "yesterday"; else -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.UK)) }
+            if (msgs != null) add(c, "Data from your health log, $when_. Laid out on this phone only.", screen = msgs)
+            else add(c, "Not shown: couldn't read the health log.")
         }
     }
 

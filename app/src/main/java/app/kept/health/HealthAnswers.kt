@@ -21,7 +21,8 @@ object HealthAnswers {
     }
 
     fun answer(q: HealthRequest.Query, today: HealthMath.Day, yesterday: HealthMath.Day, week: List<HealthMath.Day>,
-               meals: List<FoodEntry>, profile: HealthProfile?, weights: List<WeightEntry>, now: LocalDate = LocalDate.now()): String {
+               meals: List<FoodEntry>, profile: HealthProfile?, weights: List<WeightEntry>, now: LocalDate = LocalDate.now(),
+               withCard: Boolean = false): String {
         val d = if (q.period == Period.YESTERDAY) yesterday else today
         val when_ = dayWord(d.day, now)
         val noProfile = profile?.weightKg == null || profile.heightCm == null || profile.birthYear == null
@@ -48,10 +49,12 @@ object HealthAnswers {
             else "${n(d.steps)} steps $when_" + if (d.steps >= d.stepGoal) ", past your ${n(d.stepGoal)} goal." else ", ${n(d.stepGoal - d.steps)} short of your ${n(d.stepGoal)} goal."
             What.PROTEIN -> if (d.eaten == 0) "Nothing logged $when_ yet." else "About ${g(d.proteinG)} of protein $when_" +
                 (profile?.weightKg?.let { w -> " (${"%.1f".format(d.proteinG / w)} g per kg of body weight)." } ?: ".")
-            What.MACROS -> if (d.eaten == 0) "Nothing logged $when_ yet." else
+            // With a card under the answer, the card lists the details: the text says it in one line.
+            What.MACROS -> if (d.eaten == 0) "Nothing logged $when_ yet." else if (withCard) "Here's what $when_'s ${n(d.eaten)} kcal was made of." else
                 "$when_: protein ${g(d.proteinG)}, carbs ${g(d.carbsG)}, fat ${g(d.fatG)}, fibre ${g(d.fiberG)}, across ${n(d.eaten)} kcal.".replaceFirstChar { it.uppercase() }
             What.MEALS -> {
                 val list = meals.filter { it.day == d.day.toString() }
+                if (withCard && list.isNotEmpty()) return "About ${n(list.sumOf { it.kcal })} kcal across ${list.size} ${if (list.size == 1) "thing" else "things"} $when_."
                 (if (list.isEmpty()) "Nothing logged $when_." else "$when_: " + list.joinToString("; ") { "${it.meal} — ${it.title} (${n(it.kcal)} kcal)" } +
                     ". Total about ${n(list.sumOf { it.kcal })} kcal.").replaceFirstChar { it.uppercase() }
             }

@@ -15,6 +15,21 @@ import androidx.a2ui.compose.ui.A2uiMessageProcessor
 import androidx.a2ui.model.processor.A2uiMessageProcessor
 import androidx.a2ui.model.protocol.A2uiClientEventMessage
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.DinnerDining
+import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +42,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -106,6 +122,7 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Kept's A2UI catalog (R30, design.md §14.1). The GenUI writer composes screens from these components; each takes
@@ -862,12 +879,217 @@ object KeptCatalog {
         }
     }
 
+
+    // ------------------------------------------------------------------ health (laid out on the phone only; see HealthScreen)
+    private fun num(m: Map<String, Any?>, k: String) = (m[k] as? Number)?.toDouble()
+    private fun kcal(v: Double) = "%,d".format(Locale.UK, v.roundToInt())
+
+    /** Protein, carbs and fat as one bar split by their calories, with grams under it. */
+    @Composable
+    private fun MacroSplit(p: Double, c: Double, f: Double) {
+        val kp = 4 * p; val kc = 4 * c; val kf = 9 * f; val total = (kp + kc + kf).coerceAtLeast(1.0)
+        val colors = listOf(T.link, T.amber, T.violet)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50))) {
+                drawRect(Color(0x11000000))
+                var x = 0f
+                listOf(kp, kc, kf).forEachIndexed { i, v -> val w = (v / total * size.width).toFloat(); drawRect(colors[i], Offset(x, 0f), Size(w, size.height)); x += w }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Protein" to p, "Carbs" to c, "Fat" to f).forEachIndexed { i, (l, v) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(colors[i])); Spacer(Modifier.width(6.dp))
+                        Text("$l ${v.roundToInt()} g", style = MaterialTheme.typography.bodySmall, color = T.muted)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Today (or one day) at a glance: a ring of calories against the target, what's left, the macro split, steps and movement. */
+    private object HealthTodayC : RecordComponent("HealthToday", "One day of eating and movement") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val h = obj(d)
+            val eaten = num(h, "eaten") ?: 0.0; val target = num(h, "target"); val left = num(h, "left")
+            val frac = if (target == null || target <= 0) 0f else (eaten / target).toFloat().coerceIn(0f, 1.5f)
+            Shell(modifier) {
+                Header(Icons.Outlined.FavoriteBorder, title ?: "Your day", s(h, "about"), T.mint)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                        val track = T.fill2; val fill = if (frac > 1f) T.amber else T.mint
+                        Canvas(Modifier.fillMaxSize()) {
+                            val w = 10.dp.toPx(); val arc = Size(size.width - w, size.height - w); val o = Offset(w / 2, w / 2)
+                            drawArc(track, -90f, 360f, false, o, arc, style = Stroke(w, cap = StrokeCap.Round))
+                            drawArc(fill, -90f, 360f * frac.coerceAtMost(1f), false, o, arc, style = Stroke(w, cap = StrokeCap.Round))
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (target == null) "–" else "${(frac * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium)
+                            Text("of target", style = MaterialTheme.typography.labelMedium, color = T.muted)
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("${kcal(eaten)} kcal eaten", style = MaterialTheme.typography.titleLarge)
+                        when {
+                            target == null -> Text("Add your details in Health for a daily target", style = MaterialTheme.typography.bodySmall, color = T.muted)
+                            left != null && left >= 0 -> Text("${kcal(left)} left of ${kcal(target)}", style = MaterialTheme.typography.bodySmall, color = T.muted)
+                            left != null -> Text("${kcal(-left)} over ${kcal(target)}", style = MaterialTheme.typography.bodySmall, color = T.amber.deep())
+                        }
+                        if (eaten > 0) Text("Somewhere between ${kcal(num(h, "low") ?: eaten)} and ${kcal(num(h, "high") ?: eaten)}",
+                            style = MaterialTheme.typography.bodySmall, color = T.faint)
+                    }
+                }
+                if (eaten > 0) MacroSplit(num(h, "protein") ?: 0.0, num(h, "carbs") ?: 0.0, num(h, "fat") ?: 0.0)
+                val burned = num(h, "burned")
+                Stats(listOf(
+                    mapOf("value" to kcal(num(h, "steps") ?: 0.0), "label" to "of ${kcal(num(h, "stepGoal") ?: 8000.0)} steps"),
+                    if (burned != null) mapOf("value" to kcal(burned), "label" to "kcal burned") else mapOf("value" to kcal(num(h, "active") ?: 0.0), "label" to "kcal moving"),
+                ))
+            }
+        }
+    }
+
+    /** The meals and snacks logged on one day, each with its time and calories, and the day's total. */
+    private object MealListC : RecordComponent("MealList", "Meals logged on one day") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val m = obj(d); val rs = list(d)
+            Shell(modifier) {
+                Header(Icons.Outlined.Restaurant, title ?: "Meals", s(m, "about"), T.mint)
+                if (rs.isEmpty()) Text("Nothing logged yet. Tell Kept what you ate, or add a photo.", style = MaterialTheme.typography.bodyLarge, color = T.muted)
+                Column {
+                    rs.forEachIndexed { i, r ->
+                        if (i > 0) Hairline(54)
+                        val meal = s(r, "meal") ?: "snack"
+                        val (icon, tint) = when (meal) {
+                            "breakfast" -> Icons.Outlined.WbSunny to T.amber
+                            "lunch" -> Icons.Outlined.Restaurant to T.mint
+                            "dinner" -> Icons.Outlined.DinnerDining to T.violet
+                            else -> Icons.Outlined.Cookie to T.link
+                        }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Disc(icon, tint, 42); Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(s(r, "title") ?: "", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(meal.replaceFirstChar { it.uppercase() }, s(r, "time")).joinToString(", "),
+                                    style = MaterialTheme.typography.bodySmall, color = T.muted)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("${r["kcal"]} kcal", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                if (rs.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(K.tile).background(T.fill).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Total", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text("${m["total"]} kcal", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    /** What one day's food was made of: the protein/carbs/fat split, then fibre, sugar and salt. */
+    private object MacrosC : RecordComponent("Macros", "Protein, carbs, fat and more for one day") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val m = obj(d)
+            Shell(modifier) {
+                Header(Icons.Outlined.PieChart, title ?: "What you ate", s(m, "about"), T.link)
+                if ((num(m, "meals") ?: 0.0) <= 0) { Text("Nothing logged yet.", style = MaterialTheme.typography.bodyLarge, color = T.muted); return@Shell }
+                MacroSplit(num(m, "protein") ?: 0.0, num(m, "carbs") ?: 0.0, num(m, "fat") ?: 0.0)
+                Stats(listOf(
+                    mapOf("value" to "${(num(m, "fiber") ?: 0.0).roundToInt()} g", "label" to "Fibre"),
+                    mapOf("value" to "${(num(m, "sugar") ?: 0.0).roundToInt()} g", "label" to "Sugar"),
+                    mapOf("value" to "%.1f g".format(Locale.UK, num(m, "salt") ?: 0.0), "label" to "Salt"),
+                ))
+                Text("Estimates from what you logged, worked out on this phone.", style = MaterialTheme.typography.bodySmall, color = T.faint)
+            }
+        }
+    }
+
+    /** The last seven days: calories each day against the target (dashed), then average steps and days on target. */
+    private object HealthWeekC : RecordComponent("HealthWeek", "Seven days of eating and steps") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val w = obj(d); val rs = list(d)
+            val target = num(w, "target")
+            val values = rs.map { num(it, "eaten") ?: 0.0 }
+            val max = ((values.maxOrNull() ?: 0.0).coerceAtLeast(target ?: 0.0) * 1.15).coerceAtLeast(1.0)
+            Shell(modifier) {
+                Header(Icons.Outlined.DateRange, title ?: "Last 7 days", s(w, "about"), T.mint)
+                val ok = T.mint; val over = T.amber; val empty = T.fill2; val line = T.muted
+                Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+                    val slot = size.width / rs.size.coerceAtLeast(1); val bw = slot * 0.56f
+                    rs.forEachIndexed { i, r ->
+                        val v = values[i]; val h = (if (v <= 0) 0.05 else v / max).toFloat() * size.height
+                        drawRoundRect(if (v <= 0) empty else if (r["over"] == true) over else ok, Offset(i * slot + (slot - bw) / 2, size.height - h), Size(bw, h), CornerRadius(10f, 10f))
+                    }
+                    target?.let { val y = (size.height - it / max * size.height).toFloat()
+                        drawLine(line, Offset(0f, y), Offset(size.width, y), 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    rs.forEachIndexed { i, r ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${r["label"]}", style = MaterialTheme.typography.labelMedium, color = T.muted)
+                            val v = values[i]
+                            Text(when { v <= 0 -> "–"; v < 1000 -> "${v.roundToInt()}"; else -> "%.1fk".format(Locale.UK, v / 1000) },
+                                style = MaterialTheme.typography.labelMedium, color = T.faint)
+                        }
+                    }
+                }
+                Text("Calories eaten each day" + (target?.let { ". The dashed line is your ${kcal(it)} target." } ?: ".") +
+                    " Averages count only the days you logged food.", style = MaterialTheme.typography.bodySmall, color = T.faint)
+                Stats(listOf(
+                    mapOf("value" to kcal(num(w, "avgEaten") ?: 0.0), "label" to "kcal a day"),
+                    mapOf("value" to kcal(num(w, "avgSteps") ?: 0.0), "label" to "steps a day"),
+                    mapOf("value" to "${(num(w, "daysLogged") ?: 0.0).roundToInt()} of 7", "label" to "days logged"),
+                ))
+            }
+        }
+    }
+
+    /** Weigh-ins over time as a line, the latest, and how far the goal is. */
+    private object WeightTrendC : RecordComponent("WeightTrend", "Weight over time") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val w = obj(d); val rs = list(d)
+            val latest = num(w, "latest"); val target = num(w, "target"); val change = num(w, "change")
+            Shell(modifier) {
+                Header(Icons.Outlined.MonitorWeight, title ?: "Weight", null, T.violet)
+                if (latest == null) { Text("No weigh-ins yet. Say \"I weigh 72 kg\" to log one.", style = MaterialTheme.typography.bodyLarge, color = T.muted); return@Shell }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("${app.kept.genui.HealthScreen.kg(latest)} kg", style = MaterialTheme.typography.headlineMedium)
+                    val parts = listOfNotNull(
+                        target?.let { t -> val gap = latest - t
+                            if (kotlin.math.abs(gap) < 0.05) "At your ${app.kept.genui.HealthScreen.kg(t)} kg goal" else "${app.kept.genui.HealthScreen.kg(kotlin.math.abs(gap))} kg to your ${app.kept.genui.HealthScreen.kg(t)} kg goal" },
+                        change?.takeIf { rs.size >= 2 }?.let { c -> (if (c > 0) "+" else if (c < 0) "−" else "") + "${app.kept.genui.HealthScreen.kg(kotlin.math.abs(c))} kg since ${w["since"]}" },
+                    )
+                    parts.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                }
+                val kgs = rs.map { num(it, "kg") ?: 0.0 }
+                if (kgs.size < 2) Text("One weigh-in so far. Log another on a different day to see the trend.", style = MaterialTheme.typography.bodySmall, color = T.faint)
+                if (kgs.size >= 2) {
+                    val violet = T.violet; val goal = T.muted
+                    Canvas(Modifier.fillMaxWidth().height(90.dp).padding(vertical = 6.dp)) {
+                        val lo = (kgs + listOfNotNull(target)).min() - 0.5; val hi = (kgs + listOfNotNull(target)).max() + 0.5
+                        fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
+                        target?.let { drawLine(goal, Offset(0f, y(it)), Offset(size.width, y(it)), 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
+                        val pts = kgs.mapIndexed { i, v -> Offset(i * size.width / (kgs.size - 1), y(v)) }
+                        pts.zipWithNext().forEach { (a, b) -> drawLine(violet, a, b, 6f, cap = StrokeCap.Round) }
+                        pts.forEach { drawCircle(violet, 7f, it); drawCircle(Color.White, 3f, it) }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("${rs.first()["label"]}", style = MaterialTheme.typography.labelMedium, color = T.faint, modifier = Modifier.weight(1f))
+                        Text("${rs.last()["label"]}", style = MaterialTheme.typography.labelMedium, color = T.faint)
+                    }
+                    if (target != null) Text("The dashed line is your goal.", style = MaterialTheme.typography.bodySmall, color = T.faint)
+                }
+            }
+        }
+    }
+
     private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
     private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
 
     val components: List<A2uiComponent> = listOf(
         ColumnC, HeadingC, PersonCardC, PersonHeaderC, RelationChipsC, PeopleTableC, PathViewC, StatTilesC, FactListC, TimelineC,
         QuoteCardC, PromiseListC, DecisionCardC, DailyBriefC, MoneySummaryC, PurchaseListC, BarChartC, ReminderFormC, EventFormC, NoteFormC, ExpenseFormC,
+        HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC,
     )
 
     fun catalog(): A2uiCatalog = androidx.a2ui.compose.ui.A2uiCatalog(ID, components, emptyList(), null, false)

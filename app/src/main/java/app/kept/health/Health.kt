@@ -148,11 +148,11 @@ class Health(private val context: Context, private val db: KeptDatabase, private
     }
 
     /** A health question answered from the user's own logs, on the phone. Refreshes today's movement first. */
-    suspend fun answer(q: HealthRequest.Query, today: LocalDate = LocalDate.now()): String {
+    suspend fun answer(q: HealthRequest.Query, today: LocalDate = LocalDate.now(), withCard: Boolean = false): String {
         runCatching { withContext(Dispatchers.IO) { activity.refresh(today) } }
         val week = week(today)
         val meals = db.health().foodBetween(today.minusDays(6).toString(), today.toString())
-        return HealthAnswers.answer(q, week.last(), week[5], week, meals, db.health().profile(), db.health().weights(), today)
+        return HealthAnswers.answer(q, week.last(), week[5], week, meals, db.health().profile(), db.health().weights(), today, withCard)
     }
 
     /** The health log as context for the model (computed on the phone). */

@@ -26,7 +26,8 @@ import kotlinx.serialization.json.put
  *  4. RENDER              statements + dataset compile to A2UI v0.9 and render with the native Kept catalog.
  */
 object GenCatalog {
-    data class Spec(val name: String, val accepts: Set<String>, val useWhen: String, val form: Boolean = false)
+    /** [local]: laid out on the phone only and never offered to the cloud writer (health). */
+    data class Spec(val name: String, val accepts: Set<String>, val useWhen: String, val form: Boolean = false, val local: Boolean = false)
 
     val specs = listOf(
         Spec("PersonCard", setOf("person"), "everything about one person: who they are to you, what's coming up, relationships, recent memories and one thing they said. Use for 'who is X', 'tell me about X'. It already contains that person's stats, relations, recent and activity — never add those parts for the same person"),
@@ -47,10 +48,16 @@ object GenCatalog {
         Spec("EventForm", setOf("draft.event"), "an editable calendar event (title, date, time, place, who) the user adds to their calendar", form = true),
         Spec("NoteForm", setOf("draft.note"), "an editable new note the user saves", form = true),
         Spec("ExpenseForm", setOf("draft.expense"), "an editable expense (amount, what, date) the user logs", form = true),
+        // Health: picked on the phone from the kind of question (HealthScreen); the cloud writer never sees these.
+        Spec("HealthToday", setOf("health.day"), "one day of eating and movement", local = true),
+        Spec("MealList", setOf("meals"), "meals logged on one day", local = true),
+        Spec("Macros", setOf("macros"), "protein, carbs, fat, fibre, sugar and salt for one day", local = true),
+        Spec("HealthWeek", setOf("health.week"), "seven days of eating and steps", local = true),
+        Spec("WeightTrend", setOf("weight"), "weight over time", local = true),
     )
     val byName = specs.associateBy { it.name }
 
-    fun menu() = specs.joinToString("\n") { "${it.name}(d.<${it.accepts.joinToString("|")}>${if (it.form) "" else ", \"title\"?"}) — ${it.useWhen}" } +
+    fun menu() = specs.filterNot { it.local }.joinToString("\n") { "${it.name}(d.<${it.accepts.joinToString("|")}>${if (it.form) "" else ", \"title\"?"}) — ${it.useWhen}" } +
         "\nHeading(\"text\") — a short section heading (at most 6 words)"
 }
 

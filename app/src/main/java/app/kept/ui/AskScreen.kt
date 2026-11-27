@@ -295,7 +295,12 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     if (req is app.kept.health.HealthRequest.Open) { turn.busy = false; onOpenHealth(); return@launch }
                     val h = HealthTurn(req); turn.health = h
                     when (req) {
-                        is app.kept.health.HealthRequest.Query -> { turn.status = "Adding up your logs on this phone"; h.text = graph.health.answer(req) }
+                        is app.kept.health.HealthRequest.Query -> {
+                            turn.status = "Adding up your logs on this phone"
+                            h.text = graph.health.answer(req, withCard = app.kept.genui.HealthScreen.componentFor(req) != null)
+                            // The matching health card under the answer, laid out on the phone (never by cloud Gemini).
+                            app.kept.genui.HealthScreen.messages(graph, req)?.let { turn.screen = app.kept.genui.GenUiEngine.Screen(it, emptyList(), "device", 0L, false, emptyList(), "") }
+                        }
                         is app.kept.health.HealthRequest.Ask -> {
                             turn.status = "Reading your health log on this phone"
                             h.byModel = true; h.text = graph.health.chat(question, history(turn))
@@ -303,6 +308,7 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                         is app.kept.health.HealthRequest.LogWeight -> {
                             h.weightId = graph.health.logWeight(req.kg)
                             h.text = "Logged ${app.kept.health.HealthMath.fmt(req.kg)} kg for today."
+                            app.kept.genui.HealthScreen.messages(graph, req)?.let { turn.screen = app.kept.genui.GenUiEngine.Screen(it, emptyList(), "device", 0L, false, emptyList(), "") }
                         }
                         is app.kept.health.HealthRequest.LogFood -> {
                             turn.status = "Working out the calories"
