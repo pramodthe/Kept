@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.DinnerDining
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.foundation.background
@@ -1209,13 +1210,70 @@ object KeptCatalog {
         }
     }
 
+    // ------------------------------------------------------------------ medicines (laid out on the phone only; see MedScreen)
+    /**
+     * The user's medicines as printed on their prescriptions: name and strength, the directions, a bar of how much of the
+     * last supply is left (worked out in code), the repeat date, and a button to be reminded to order it.
+     */
+    private object MedicineListC : RecordComponent("MedicineList", "The medicines on the user's prescriptions") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val rs = list(d)
+            Shell(modifier) {
+                Header(Icons.Outlined.Medication, title ?: "Your medicines", s(obj(d), "about"), app.kept.ui.Fur.pink)
+                rs.forEachIndexed { i, r ->
+                    if (i > 0) Hairline()
+                    val st = s(r, "status")
+                    val col = when (st) { "over" -> T.danger; "soon" -> T.amber; else -> app.kept.ui.Fur.pink }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) {
+                        dispatchAction(event("open_note", mapOf("noteId" to r["note"])))
+                    }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Disc(Icons.Outlined.Medication, app.kept.ui.Fur.pink, 40); Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("${r["name"]} ${r["strength"]}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                Text(listOfNotNull(s(r, "form")?.replaceFirstChar { it.uppercase() }, s(r, "times")).joinToString(", "),
+                                    style = MaterialTheme.typography.bodySmall, color = T.muted)
+                            }
+                        }
+                        s(r, "directions")?.let { Text("“$it”", style = MaterialTheme.typography.bodyLarge) }
+                        val days = (r["days"] as? Number)?.toLong(); val supply = (r["supply"] as? Number)?.toLong()
+                        if (days != null && supply != null && supply > 0) {
+                            val frac = (days.toFloat() / supply).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(T.fill2)) {
+                                Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(RoundedCornerShape(50)).background(col))
+                            }
+                        }
+                        val when_ = when {
+                            days == null -> listOfNotNull(s(r, "quantity")?.let { "$it dispensed" }, s(r, "dispensed")?.let { "on $it" }).joinToString(" ").ifBlank { null }
+                            // "Repeat due" only when the prescription prints one; otherwise it's when the supply runs out (worked out).
+                            s(r, "repeat") == null && days < 0 -> "Ran out about ${s(r, "runsOut")}, ${-days} days ago"
+                            s(r, "repeat") == null && days == 0L -> "Runs out about today"
+                            s(r, "repeat") == null -> "$days days left. Runs out about ${s(r, "runsOut")}"
+                            days < 0 -> "Repeat was due ${s(r, "repeat")}, ${-days} days ago"
+                            days == 0L -> "Repeat due today"
+                            else -> "$days days left. Repeat due ${s(r, "repeat")}"
+                        }
+                        when_?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (st == "over" || st == "soon") col.deep() else T.muted) }
+                        if (s(r, "remindOn") != null) Text("Remind me to order it on ${r["remindOn"]}",
+                            style = MaterialTheme.typography.labelMedium, color = T.text,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(T.fill).clickable(role = Role.Button) {
+                                dispatchAction(event("med_remind", mapOf("name" to r["name"], "on" to r["remindOn"])))
+                            }.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+                Text("Read from your prescriptions in Documents, on this phone. For questions about a medicine, ask your pharmacist or GP.",
+                    style = MaterialTheme.typography.bodySmall, color = T.faint)
+            }
+        }
+    }
+
     private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
     private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
 
     val components: List<A2uiComponent> = listOf(
         ColumnC, HeadingC, PersonCardC, PersonHeaderC, RelationChipsC, PeopleTableC, PathViewC, StatTilesC, FactListC, TimelineC,
         QuoteCardC, PromiseListC, DecisionCardC, DailyBriefC, MoneySummaryC, PurchaseListC, BarChartC, ReminderFormC, EventFormC, NoteFormC, ExpenseFormC,
-        HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC, LabReportC, LabTestC,
+        HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC, LabReportC, LabTestC, MedicineListC,
     )
 
     fun catalog(): A2uiCatalog = androidx.a2ui.compose.ui.A2uiCatalog(ID, components, emptyList(), null, false)

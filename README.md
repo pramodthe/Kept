@@ -284,6 +284,12 @@ Kept keeps a private health log next to your memory, and the assistant can talk 
   - "Explain my TSH result" (or the button on the card) has **Gemini Nano explain it on the phone**: what the test measures, and that the result is above or below the lab's range. The facts in the prompt come from the report and code. Kept says plainly that it doesn't diagnose, and ends with "Ask your doctor what it means for you." Lab results never go to the cloud.
 - The sample reports used in the demo are fictional and say so on the page.
 
+**Medicines from your prescriptions**
+- Prescriptions and repeat slips in Documents (photo or PDF) are read on the phone. **Rules** take each medicine's name, strength, form, the directions as printed, the quantity and any printed repeat date. A line is a medicine only on a document recognised as a prescription, and only with a form or directions.
+- **Code works out the rest:** doses a day from the directions ("one tablet twice daily" is 2; "as directed" stays unknown), and when the supply runs out (date dispensed + quantity ÷ doses a day). "Repeat due" is shown only when the prescription prints one; otherwise it says "runs out about".
+- Health has a **Medicines** tile (days left for the next one, a bar per medicine) and page. Each medicine shows its directions in quotes, how much of the supply is left, and **Remind me to order it on …**: a week before it's due, as a Kept reminder you confirm.
+- In Ask: "what medicines am I on?", "when is my levetiracetam repeat due?". Kept only repeats what the prescription says; for questions about a medicine it points to the pharmacist or GP.
+
 **How a meal photo is estimated**
 1. The photo is shrunk to 1,024 px. Re-encoding it drops the location and camera data.
 2. **Gemini in the cloud** (Firebase AI Logic, `ONLY_IN_CLOUD`, structured output `FoodAnalysis`) names each food, estimates portions and returns kcal with a low–high range, protein, carbs, fat, fibre, sugars, sodium and a one-line note.

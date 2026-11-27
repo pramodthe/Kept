@@ -296,6 +296,17 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                     turn.busy = false; return@launch
                 }
             }
+            // Medicines: from the user's prescriptions, read on the phone. The answer is the prescription's own words plus dates.
+            if (forced == null) {
+                val meds = runCatching { graph.medicines.current() }.getOrDefault(emptyList())
+                if (meds.isNotEmpty() && app.kept.health.MedRules.asks(question, meds.map { it.med.name })) {
+                    android.util.Log.i("KeptRouter", "\"$question\" → MEDICINES")
+                    turn.pastReply = app.kept.genui.MedScreen.answer(meds, question)
+                    turn.pastFoot = "Read from your prescriptions on this phone. Nothing was sent."
+                    app.kept.genui.MedScreen.messages(meds)?.let { turn.screen = app.kept.genui.GenUiEngine.Screen(it, emptyList(), "device", 0L, false, emptyList(), "") }
+                    turn.busy = false; return@launch
+                }
+            }
             // Blood tests: the user's own lab reports, read on the phone. A report, one test, or a plain-words explanation.
             if (forced == null) {
                 val reports = runCatching { graph.labs.all() }.getOrDefault(emptyList())
@@ -796,6 +807,7 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                         "remind" -> (c["text"] as? String)?.let { onAsk("Remind me to ${it.trimEnd('.')}") }
                         "open_note" -> (c["noteId"] as? Number)?.toLong()?.let(onOpenNote)
                         "lab_test" -> (c["name"] as? String)?.let { onAsk("Show my $it result") }
+                        "med_remind" -> (c["name"] as? String)?.let { n -> onAsk("Remind me to order my $n repeat on ${c["on"]}") }
                         "lab_explain" -> (c["name"] as? String)?.let { onAsk("Explain my $it result") }
                         // A person's chevron opens their page (asking "Who is …?" again would only draw the same card).
                         "open_entity" -> (c["entityId"] as? Number)?.toLong()?.let { id ->

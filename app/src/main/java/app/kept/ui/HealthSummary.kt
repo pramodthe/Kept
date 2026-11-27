@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Restaurant
@@ -63,6 +64,7 @@ object HealthColors {
     @Composable fun nutrition() = Fur.sky
     @Composable fun weight() = LocalTokens.current.violet
     @Composable fun labs() = LocalTokens.current.danger
+    @Composable fun medicines() = Fur.pink
 }
 
 private fun n(v: Int) = "%,d".format(Locale.UK, v)
@@ -207,7 +209,7 @@ private fun HealthRings(rings: List<Pair<Color, Float>>, size: androidx.compose.
 /** The tiles, in the order people look: food, steps, movement, nutrition, weight, blood tests. */
 @Composable
 fun HealthTiles(day: HealthMath.Day, week: List<HealthMath.Day>, weights: List<Double>, latestWeight: Double?, targetWeight: Double?,
-                labs: List<LabReports.Report>, onOpen: (String) -> Unit) {
+                labs: List<LabReports.Report>, meds: List<app.kept.health.Medicines.Current> = emptyList(), onOpen: (String) -> Unit) {
     val logged = week.filter { it.eaten > 0 }
     MetricTile(Icons.Outlined.Restaurant, HealthColors.eaten(), "Calories eaten", "Today", n(day.eaten), "kcal",
         day.target?.let { t -> val left = t - day.eaten; if (left >= 0) "${n(left)} left of ${n(t)}" else "${n(-left)} over ${n(t)}" }
@@ -243,6 +245,26 @@ fun HealthTiles(day: HealthMath.Day, week: List<HealthMath.Day>, weights: List<D
         targetWeight?.let { t -> latestWeight?.let { "${HealthMath.fmt(kotlin.math.abs(it - t))} kg to your ${HealthMath.fmt(t)} kg goal" } }
             ?: if (weights.size < 2) "Log it a few times to see the trend" else null,
         onClick = { onOpen("weight") }) { TrendLine(weights, HealthColors.weight(), targetWeight) }
+
+    if (meds.isNotEmpty()) {
+        val next = meds.first(); val days = app.kept.health.Medicines.daysLeft(next.med)
+        MetricTile(Icons.Outlined.Medication, HealthColors.medicines(), "Medicines", "${meds.size} on file", "${days ?: "–"}",
+            if (days == 1L) "day left" else "days left",
+            "${next.med.name} ${next.med.strength}" + (next.med.repeatDue?.let { ", repeat due ${it.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.UK))}" }
+                ?: next.med.runsOut?.let { ", runs out ${it.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.UK))}" } ?: ""),
+            onClick = { onOpen("meds") }) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                meds.take(3).forEach { c ->
+                    val d = app.kept.health.Medicines.daysLeft(c.med); val s = c.med.quantity?.let { q -> c.med.perDay?.let { (q / it).toLong() } }
+                    val frac = if (d != null && s != null && s > 0) (d.toFloat() / s).coerceIn(0f, 1f) else 0f
+                    val col = when { d == null -> LocalTokens.current.faint; d < 0 -> LocalTokens.current.danger; d <= 7 -> LocalTokens.current.amber; else -> HealthColors.medicines() }
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(LocalTokens.current.fill2)) {
+                        Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(RoundedCornerShape(50)).background(col))
+                    }
+                }
+            }
+        }
+    }
 
     labs.lastOrNull()?.let { latest ->
         val high = latest.results.count { it.status == LabParser.Status.HIGH }

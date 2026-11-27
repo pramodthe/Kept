@@ -57,6 +57,7 @@ object GenCatalog {
         // Lab reports: built on the phone from the user's own reports (LabScreen); never offered to the cloud writer.
         Spec("LabReport", setOf("lab.report"), "one blood test report", local = true),
         Spec("LabTest", setOf("lab.test"), "one blood test result over time", local = true),
+        Spec("MedicineList", setOf("meds"), "the medicines on the user's prescriptions", local = true),
     )
     val byName = specs.associateBy { it.name }
 

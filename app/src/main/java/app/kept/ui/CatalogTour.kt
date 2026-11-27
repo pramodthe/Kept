@@ -44,7 +44,7 @@ object CatalogTour {
 
     suspend fun run(graph: AppGraph, context: Context) {
         val today = LocalDate.now()
-        add("Catalogue tour: ${stops.size + 3 + HEALTH.size + 2} components", "Each message below is one component from Kept's A2UI catalogue, " +
+        add("Catalogue tour: ${stops.size + 3 + HEALTH.size + 3} components", "Each message below is one component from Kept's A2UI catalogue, " +
             "filled from your notes. These messages aren't saved: they're gone when Kept restarts.")
         // Column is the root of every screen below; Heading is a part with a title and no data.
         add("Column + Heading", screen = GenUiEngine.compile(listOf(Part("h", "Heading", null, "This is a Heading")), Dataset(kotlinx.serialization.json.buildJsonObject {})))
@@ -71,6 +71,9 @@ object CatalogTour {
         labs.lastOrNull()?.results?.firstOrNull { it.status != app.kept.extract.LabParser.Status.IN_RANGE }?.let { r ->
             app.kept.genui.LabScreen.testMessages(labs, r.key)?.let { add("LabTest", labNote, screen = it) }
         } ?: add("LabTest", "Not shown: no lab report on this phone.")
+        val meds = runCatching { graph.medicines.current() }.getOrDefault(emptyList())
+        app.kept.genui.MedScreen.messages(meds)?.let { add("MedicineList", "Data from your prescriptions in Documents. Laid out on this phone only.", screen = it) }
+            ?: add("MedicineList", "Not shown: no prescription on this phone.")
     }
 
     /** Health components: laid out on the phone from the log, as Ask does for a health question. Meals from the last day with any. */

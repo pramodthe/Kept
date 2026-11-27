@@ -160,6 +160,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = open != null) { open = if (open?.startsWith("lab:") == true) "labs" else null }
     val labs by produceState(emptyList<app.kept.health.LabReports.Report>()) { value = runCatching { graph.labs.all() }.getOrDefault(emptyList()) }
+    val meds by produceState(emptyList<app.kept.health.Medicines.Current>()) { value = runCatching { graph.medicines.current() }.getOrDefault(emptyList()) }
     var explanation by remember { mutableStateOf<Pair<String, String>?>(null) }   // test key → text
     var explaining by remember { mutableStateOf(false) }
     fun explain(key: String) {
@@ -218,7 +219,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
                 }
                 TodayRings(day, HealthMath.missingHint(profile)) { editProfile = true }
                 logMeal()
-                HealthTiles(day, week, weights.take(14).reversed().map { it.kg }, weights.firstOrNull()?.kg ?: profile?.weightKg, profile?.targetWeightKg, labs) { open = it }
+                HealthTiles(day, week, weights.take(14).reversed().map { it.kg }, weights.firstOrNull()?.kg ?: profile?.weightKg, profile?.targetWeightKg, labs, meds) { open = it }
                 ProfileCard(profile) { editProfile = true }
                 Text("Estimates for everyday tracking, not medical advice. Photo estimates can be 20–40% off; the range shows how sure Kept is.",
                     style = MaterialTheme.typography.bodySmall, color = t.faint, modifier = Modifier.padding(horizontal = 4.dp).navigationBarsPadding())
@@ -253,8 +254,8 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
                     listOf(n(day.active) to "kcal today", n(week.sumOf { it.active } / 7) to "a day this week", (day.burned?.let { n(it) } ?: "–") to "burned today, with resting"),
                     day.resting?.let { "Burned = resting energy ${n(it)} + movement ${n(day.active)}." } ?: "Add your height, weight and age in Your targets to include resting energy.")
             }
-            "nutrition", "weight", "labs" -> {
-                SubpageBar(when (page) { "nutrition" -> "Nutrition"; "weight" -> "Weight"; else -> "Blood tests" }, onBack = { open = null })
+            "nutrition", "weight", "labs", "meds" -> {
+                SubpageBar(when (page) { "nutrition" -> "Nutrition"; "weight" -> "Weight"; "meds" -> "Medicines"; else -> "Blood tests" }, onBack = { open = null })
                 val screens by produceState(emptyList<List<String>>(), page, weights.size, labs) {
                     value = when (page) {
                         // Nothing logged yet today: the latest day that has meals, labelled with its day.
@@ -262,6 +263,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
                             listOf(app.kept.genui.HealthScreen.messages(graph, "Macros", d, today), app.kept.genui.HealthScreen.messages(graph, "MealList", d, today))
                         }
                         "weight" -> listOf(app.kept.genui.HealthScreen.messages(graph, "WeightTrend", today))
+                        "meds" -> listOfNotNull(app.kept.genui.MedScreen.messages(meds))
                         else -> listOfNotNull(app.kept.genui.LabScreen.reportMessages(labs))
                     }
                 }
@@ -271,6 +273,8 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
                             val c = e.context
                             when (e.type) {
                                 "lab_test" -> (c["key"] as? String)?.let { open = "lab:$it" }
+                                // Kept's own reminder, with Confirm, in the assistant: a week before the repeat is due.
+                                "med_remind" -> (c["name"] as? String)?.let { n -> onAsk("Remind me to order my $n repeat on ${c["on"]}") }
                                 "open_note" -> {}
                             }
                         })
