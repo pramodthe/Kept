@@ -29,8 +29,21 @@ object FactText {
     /** Shop names copied as printed ("WAITROSE & PARTNERS") in title case; short capitals (NHS, UK) stay. */
     fun tidyCaps(s: String): String = CAPS.replace(s) { m -> m.value.lowercase().replaceFirstChar { it.uppercase() } }
 
-    /** A fact as a line to read: "you" for the writer, shop names tidied, no full stop at the end. */
-    fun display(summary: String): String = tidyCaps(clean(summary)).trim().trimEnd('.')
+    private val KIND_LEAD = Regex("^(?:promise(?:d)? to|commitment to|instruction to|intention to|plan to|reminder to)\\s+", RegexOption.IGNORE_CASE)
+    private val UK_DAY = Regex("\\b(\\d{1,2})/(\\d{1,2})/(20\\d\\d)\\b")
+
+    /**
+     * A fact as a line to read: "you" for the writer, shop names tidied, no full stop at the end, no label for what
+     * kind of fact it is ("Promise to send the deck" → "Send the deck"), and numeric dates as words ("18/12/2026" → "18 Dec").
+     */
+    fun display(summary: String, thisYear: Int = java.time.LocalDate.now().year): String {
+        val s = tidyCaps(clean(summary)).trim().trimEnd('.').replace(KIND_LEAD, "").replaceFirstChar { it.uppercase() }
+        return UK_DAY.replace(s) { m ->
+            val (d, mo, y) = m.destructured
+            val month = MONTHS.getOrNull(mo.toInt() - 1) ?: return@replace m.value
+            if (d.toInt() !in 1..31) m.value else "${d.toInt()} $month" + if (y.toInt() != thisYear) " $y" else ""
+        }
+    }
 
     /** A promise as a to-do: "Promise to send the deck" → "Send the deck". */
     fun promise(summary: String): String = display(summary).replace(PROMISE_LEAD, "").replaceFirstChar { it.uppercase() }

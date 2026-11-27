@@ -85,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -112,6 +113,10 @@ import java.util.Locale
  * white cards with 28 dp corners and a soft shadow, a header with a colour disc and a meta chip, grey tiles inside
  * cards (stats, quotes, form fields), solid-colour avatars, calendar date tiles, and black pill buttons.
  * Forms keep their fields locally and send one `submit` event; the app validates and the user confirms.
+ *
+ * Text matches Kept's reply bubble, so a card reads as Kept talking: body 15 (bodyLarge), secondary 12 (bodySmall),
+ * card titles 16 (titleMedium), names 18 (titleLarge), one big number 26 (headlineMedium), chips and labels 13
+ * (labelMedium). Nothing else.
  */
 object KeptCatalog {
     const val ID = "https://kept.app/a2ui/catalogs/kept/v2"
@@ -133,10 +138,8 @@ object KeptCatalog {
     private object K {
         val radius = RoundedCornerShape(28.dp)
         val tile = RoundedCornerShape(18.dp)
-        val pad = 20.dp
+        val pad = 18.dp
         val gap = 16.dp
-        private val hues = listOf(0xFF4C8EDA, 0xFF8B5CF6, 0xFF10B981, 0xFFF59E0B, 0xFFEC4899, 0xFF06B6D4, 0xFFF97316)
-        fun tint(seed: String) = Color(hues[(seed.hashCode() and 0x7fffffff) % hues.size])
     }
     private val T @Composable get() = app.kept.ui.LocalTokens.current
     private fun Color.deep() = Color(red * 0.72f, green * 0.72f, blue * 0.72f, alpha)
@@ -163,8 +166,15 @@ object KeptCatalog {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Disc(icon, tint)
             Spacer(Modifier.width(12.dp))
-            Text(app.kept.extract.FactText.sentence(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!meta.isNullOrBlank()) { Spacer(Modifier.width(8.dp)); Chip(meta) }
+            // A short meta ("3 open") is a chip; a long one ("20 Nov – 26 Nov") goes under the title, so the title keeps its line.
+            // A record's subject is shown only when it's a name or a count ("Priya", "3 open"), not a data label ("spending").
+            val meta = meta?.takeUnless { it.firstOrNull()?.isLowerCase() == true }
+            val short = !meta.isNullOrBlank() && meta.length <= 12
+            Column(Modifier.weight(1f)) {
+                Text(app.kept.extract.FactText.sentence(title), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!meta.isNullOrBlank() && !short) Text(meta, style = MaterialTheme.typography.bodySmall, color = T.muted, maxLines = 1)
+            }
+            if (short) { Spacer(Modifier.width(8.dp)); Chip(meta!!) }
         }
     }
 
@@ -180,17 +190,21 @@ object KeptCatalog {
     private fun SectionLabel(t: String) = Text(t, style = MaterialTheme.typography.titleSmall, color = T.muted)
 
     @Composable
+    /** A person's disc, the same everywhere in Kept (Memory, their page, these cards): their strand of fur, one letter. */
     private fun Avatar(name: String, size: Int = 44) {
-        Box(Modifier.size(size.dp).clip(CircleShape).background(K.tint(name)), contentAlignment = Alignment.Center) {
-            Text(name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), color = Color.White,
-                fontWeight = FontWeight.SemiBold, fontSize = (size * 0.38).sp)
+        // The strand, then a soft light sheen at the top left, so the disc reads as a round, furry ball rather than a flat sticker.
+        Box(Modifier.size(size.dp).clip(CircleShape).background(app.kept.ui.PersonFur.brush(name)).drawBehind {
+            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(this.size.width * 0.28f, this.size.height * 0.22f), radius = this.size.width * 0.62f))
+        }, contentAlignment = Alignment.Center) {
+            Text(app.kept.genui.PersonText.initial(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size * 0.42).sp)
         }
     }
 
     @Composable
     private fun Pill(text: String, color: Color) {
         Box(Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 7.dp)) {
-            Text(text, style = MaterialTheme.typography.labelLarge, color = color.deep())
+            Text(text, style = MaterialTheme.typography.labelMedium, color = color.deep())
         }
     }
 
@@ -200,7 +214,7 @@ object KeptCatalog {
         Row(Modifier.clip(RoundedCornerShape(50)).background(T.fill).let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
             .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(name.ifBlank { label }, 28); Spacer(Modifier.width(8.dp))
-            Text(if (name.isBlank()) label else name, style = MaterialTheme.typography.labelLarge, color = T.text)
+            Text(if (name.isBlank()) label else name, style = MaterialTheme.typography.labelMedium, color = T.text)
             if (name.isNotBlank()) { Spacer(Modifier.width(6.dp)); Text(label, style = MaterialTheme.typography.labelMedium, color = T.muted) }
         }
     }
@@ -213,7 +227,7 @@ object KeptCatalog {
             rs.take(3).forEach { r ->
                 Column(Modifier.weight(1f).clip(K.tile).background(T.fill).padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val v = "${r["value"]}"
-                    Text(v, style = MaterialTheme.typography.titleMedium.copy(fontSize = when { v.length <= 6 -> 17.sp; v.length <= 8 -> 15.sp; else -> 13.sp }), maxLines = 2)
+                    Text(v, style = MaterialTheme.typography.titleMedium, maxLines = 2)
                     Text("${r["label"]}", style = MaterialTheme.typography.bodySmall, color = T.muted, maxLines = 2)
                 }
             }
@@ -237,11 +251,11 @@ object KeptCatalog {
                         .background(if (i == peak) color else if (v > 0) color.copy(alpha = 0.28f) else T.fill))
                 }
             }
-            Row(Modifier.fillMaxWidth().height(18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rs.forEach { r ->
-                    Box(Modifier.weight(1f).wrapContentWidth(Alignment.Start, unbounded = true)) {
-                        Text("${r["label"] ?: ""}", style = MaterialTheme.typography.labelSmall, color = T.faint, maxLines = 1, softWrap = false)
-                    }
+                    // "16 Nov" doesn't fit under a bar: the day over the month.
+                    Text("${r["label"] ?: ""}".replace(' ', '\n'), style = MaterialTheme.typography.labelMedium, color = T.faint, maxLines = 2,
+                        textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -268,9 +282,9 @@ object KeptCatalog {
         }
         Column(Modifier.width(48.dp).clip(RoundedCornerShape(14.dp)).background(T.fill).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (mon != null && day != null) {
-                Text(mon.take(3), style = MaterialTheme.typography.labelSmall, color = T.danger)
+                Text(mon.take(3), style = MaterialTheme.typography.labelMedium, color = T.danger)
                 Text(day, style = MaterialTheme.typography.titleMedium)
-            } else Text(date, style = MaterialTheme.typography.labelSmall, color = T.muted, textAlign = TextAlign.Center)
+            } else Text(date, style = MaterialTheme.typography.labelMedium, color = T.muted, textAlign = TextAlign.Center)
         }
     }
 
@@ -318,35 +332,57 @@ object KeptCatalog {
         override val name = "Heading"; override val description = "A section heading"
         override val properties: List<A2uiProperty<*>> = listOf(title)
         @Composable override fun A2uiComponentScope.Content(properties: A2uiComponentProperties, modifier: Modifier) {
-            Text(properties[title] ?: "", modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.headlineSmall)
+            Text(properties[title] ?: "", modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.titleLarge)
         }
     }
 
     // ------------------------------------------------------------------ people
+    /**
+     * A person as a short profile, not a dashboard: who they are to you and how long they've been in your notes, what's
+     * coming up with them, what happened lately, and one thing you said. No counts or charts: they tell you nothing.
+     */
     private object PersonCardC : RecordComponent("PersonCard", "Everything about one person") {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val p = obj(d); val n = s(p, "name") ?: return
-            val rels = list(p["relations"]); val fs = list(p["recent"])
+            val rels = list(p["relations"]); val next = list(p["next"])
+            val recent = list(p["recentRows"]).ifEmpty { list(p["recent"]) }
+            val said = obj(p["said"])
+            val openNote = { r: Map<String, Any?> -> dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }
             Shell(modifier) {
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }, verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(n, 64); Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(n, style = MaterialTheme.typography.headlineSmall)
-                        s(p, "subtitle")?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = T.muted) }
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $n") { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(n, 56); Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(n, style = MaterialTheme.typography.titleLarge)
+                        s(p, "subtitle")?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = T.text) }
+                        s(p, "line")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = T.muted) }
                     }
                     Icon(Icons.Outlined.ChevronRight, null, tint = T.faint)
                 }
-                Stats(list(p["stats"]))
-                obj(p["activity"]).let { a -> Bars(list(a), s(a, "label"), K.tint(n)) }
+                if (next.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("Coming up")
+                    next.forEach { r -> DatedRow("${r["date"]}", app.kept.genui.PersonText.tidy("${r["text"]}", n), onClick = { openNote(r) }) }
+                }
                 if (rels.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel("Relationships")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         rels.forEach { r -> RelChip("${r["label"]}", s(r, "name") ?: "") }
                     }
                 }
-                if (fs.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (recent.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionLabel("Recently")
-                    fs.take(4).forEach { r -> DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }, changed = s(r, "changed")) }
+                    // Tidied here too, so cards saved before this wording change read the same.
+                    recent.take(4).forEach { r -> DatedRow("${r["date"]}", app.kept.genui.PersonText.tidy("${r["text"]}", n), onClick = { openNote(r) }, changed = s(r, "changed")) }
+                }
+                s(said, "quote")?.let { q ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionLabel("In your words")
+                        Column(Modifier.fillMaxWidth().clip(K.tile).background(T.fill).clickable(role = Role.Button) { openNote(said) }.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("“$q”", style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            s(said, "date")?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = T.muted) }
+                        }
+                    }
                 }
             }
         }
@@ -356,14 +392,13 @@ object KeptCatalog {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val p = obj(d); val n = s(p, "name") ?: return
             Row(modifier.fillMaxWidth().shadow(18.dp, K.radius, ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D)).clip(K.radius).background(T.card)
-                .clickable(role = Role.Button) { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(n, 48); Spacer(Modifier.width(12.dp))
+                .clickable(role = Role.Button) { dispatchAction(event("open_entity", mapOf("entityId" to p["id"]))) }.padding(horizontal = K.pad, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Avatar(n, 44); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(n, style = MaterialTheme.typography.titleMedium)
-                    s(p, "subtitle")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                    (s(p, "subtitle") ?: s(p, "line"))?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = T.muted) }
                 }
-                list(p["stats"]).lastOrNull()?.let { Chip("${it["value"]}") }
-                Spacer(Modifier.width(4.dp))
                 Icon(Icons.Outlined.ChevronRight, null, tint = T.faint)
             }
         }
@@ -394,7 +429,7 @@ object KeptCatalog {
                             verticalAlignment = Alignment.CenterVertically) {
                             Avatar(nm, 44); Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(nm, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(nm, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(s(r, "relationship") ?: "No relationship noted", style = MaterialTheme.typography.bodySmall, color = T.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             s(r, "lastSeen")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = T.faint, maxLines = 1) }
@@ -410,18 +445,18 @@ object KeptCatalog {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val st = list(d); val o = obj(d)
             Shell(modifier) {
-                Header(Icons.Outlined.Hub, title ?: if (st.size > 1) "${o["from"]} to ${o["to"]}" else "No connection found", if (st.size > 1) "${st.size - 1} steps" else null)
+                Header(Icons.Outlined.Hub, title ?: if (st.size > 1) "${o["from"]} to ${o["to"]}" else "No connection found", if (st.size > 1) "${st.size - 1} ${if (st.size == 2) "step" else "steps"}" else null)
                 Column {
                     st.forEachIndexed { i, step ->
                         val nm = "${step["name"]}"
                         if (i > 0) Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(48.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Box(Modifier.width(2.dp).fillMaxHeight().background(T.fill2)) }
+                            Box(Modifier.width(44.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { Box(Modifier.width(2.dp).fillMaxHeight().background(T.fill2)) }
                             Spacer(Modifier.width(12.dp))
                             Box(Modifier.padding(vertical = 8.dp)) { Chip(s(step, "edge") ?: "mentioned together", T.link.copy(alpha = 0.10f), T.link.deep()) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(nm, 48); Spacer(Modifier.width(12.dp))
-                            Text(nm, style = if (i == 0 || i == st.lastIndex) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
+                            Avatar(nm, 44); Spacer(Modifier.width(12.dp))
+                            Text(nm, style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
@@ -436,7 +471,7 @@ object KeptCatalog {
             val replacedBy = list(dec["replacedBy"]); val replaces = list(dec["replaces"])
             Shell(modifier) {
                 Header(Icons.Outlined.AltRoute, title ?: "Why you decided", s(dec, "date"), T.violet)
-                Text(text, style = MaterialTheme.typography.titleLarge, color = if (replacedBy.isNotEmpty()) T.muted else T.text,
+                Text(text, style = MaterialTheme.typography.titleMedium, color = if (replacedBy.isNotEmpty()) T.muted else T.text,
                     textDecoration = if (replacedBy.isNotEmpty()) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
                 val reasons = listOfNotNull(s(dec, "reason")) + list(dec["because"]).mapNotNull { s(it, "text") }
                 if (reasons.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -476,7 +511,7 @@ object KeptCatalog {
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 26.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title ?: "Today", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Text("${rs.size} ${if (rs.size == 1) "thing" else "things"}", style = MaterialTheme.typography.bodyMedium, color = t.muted)
+                    Text("${rs.size} ${if (rs.size == 1) "thing" else "things"}", style = MaterialTheme.typography.bodySmall, color = t.muted)
                 }
                 rs.forEach { r ->
                     val kind = s(r, "kind") ?: ""
@@ -529,22 +564,13 @@ object KeptCatalog {
     }
 
     // ------------------------------------------------------------------ memories
+    /** A few headline numbers (money: purchases, largest, average) as grey tiles in one card; values wrap, never cut off. */
     private object StatTilesC : RecordComponent("StatTiles", "Headline numbers as tiles") {
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
-            val rs = list(d); val tints = listOf(T.link, T.violet, T.mint)
-            val icons = listOf(Icons.Outlined.BarChart, Icons.Outlined.People, Icons.Outlined.Schedule)
-            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                title?.let { Text(it, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp)) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rs.take(3).forEachIndexed { i, r ->
-                        Column(Modifier.weight(1f).shadow(14.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x14000000), spotColor = Color(0x1A16181D))
-                            .clip(RoundedCornerShape(24.dp)).background(T.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Disc(icons[i % 3], tints[i % 3], 34)
-                            Text("${r["value"]}", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${r["label"]}", style = MaterialTheme.typography.bodySmall, color = T.muted, maxLines = 2)
-                        }
-                    }
-                }
+            val rs = list(d); if (rs.isEmpty()) return
+            Shell(modifier) {
+                Header(Icons.Outlined.BarChart, title ?: "In numbers", s(obj(d), "about"), T.link)
+                Stats(rs)
             }
         }
     }
@@ -561,27 +587,34 @@ object KeptCatalog {
         }
     }
 
+    /** What happened over a period: one dot per day, that day's memories under it, at most [SHOWN] of them. */
     private object TimelineC : RecordComponent("Timeline", "Dated memories on a timeline") {
+        private const val SHOWN = 8
         @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
             val rs = list(d)
+            val days = rs.take(SHOWN).groupBy { "${it["date"]}" }.entries.toList()
             Shell(modifier) {
                 Header(Icons.Outlined.Schedule, title ?: if (rs.isEmpty()) "Nothing recorded" else "What happened", s(obj(d), "about"), T.mint)
                 Column {
-                    rs.forEachIndexed { i, r ->
-                        val old = s(r, "changed") != null
-                        Row(Modifier.height(IntrinsicSize.Min).fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) {
+                    days.forEachIndexed { i, (date, items) ->
+                        Row(Modifier.height(IntrinsicSize.Min).fillMaxWidth()) {
                             Box(Modifier.width(22.dp).fillMaxHeight()) {
-                                if (i < rs.lastIndex) Box(Modifier.padding(top = 14.dp).width(2.dp).fillMaxHeight().align(Alignment.TopCenter).background(T.fill2))
-                                Box(Modifier.padding(top = 3.dp).size(14.dp).clip(CircleShape).background(if (old) T.fill2 else T.mint).align(Alignment.TopCenter)
-                                    .border(3.dp, T.card, CircleShape))
+                                if (i < days.lastIndex) Box(Modifier.padding(top = 14.dp).width(2.dp).fillMaxHeight().align(Alignment.TopCenter).background(T.fill2))
+                                Box(Modifier.padding(top = 1.dp).size(14.dp).clip(CircleShape).background(T.mint).align(Alignment.TopCenter).border(3.dp, T.card, CircleShape))
                             }
                             Spacer(Modifier.width(12.dp))
-                            Column(Modifier.padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${r["date"]}", style = MaterialTheme.typography.labelMedium, color = if (old) T.faint else T.mint.deep())
-                                FactText("${r["text"]}", s(r, "changed"))
+                            Column(Modifier.weight(1f).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(date, style = MaterialTheme.typography.labelMedium, color = T.mint.deep())
+                                items.forEach { r ->
+                                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) {
+                                        FactText("${r["text"]}", s(r, "changed"))
+                                    }
+                                }
                             }
                         }
                     }
+                    if (rs.size > SHOWN) Text("and ${rs.size - SHOWN} more in your notes", style = MaterialTheme.typography.bodySmall, color = T.muted,
+                        modifier = Modifier.padding(start = 34.dp))
                 }
             }
         }
@@ -608,7 +641,7 @@ object KeptCatalog {
             val rs = list(d); val who = s(obj(d), "about")
             Shell(modifier) {
                 val kept = (obj(d)["kept"] as? Number)?.toInt() ?: 0
-                Header(Icons.Outlined.TaskAlt, title?.takeUnless { it.equals("Things to do", true) } ?: if (who != null && who != "you") "Open with $who" else "You said you'd",
+                Header(Icons.Outlined.TaskAlt, title?.takeUnless { it.equals("Things to do", true) } ?: if (who != null && who != "you") "Open with $who" else "Open to-dos",
                     "${rs.size} open" + if (kept > 0) ", $kept kept" else "", T.amber)
                 if (rs.isEmpty()) Text("Nothing open. You're clear.", style = MaterialTheme.typography.bodyLarge, color = T.muted)
                 Column {
@@ -619,7 +652,9 @@ object KeptCatalog {
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("${r["text"]}", style = MaterialTheme.typography.bodyLarge)
-                                Text("Noted ${r["date"]}", style = MaterialTheme.typography.bodySmall, color = T.muted)
+                                val due = s(r, "due"); val late = r["overdue"] == true
+                                Text(when { late -> "Was due $due"; due != null -> "Due $due"; else -> "Noted ${r["date"]}" },
+                                    style = MaterialTheme.typography.bodySmall, color = if (late) T.danger else T.muted)
                             }
                             Spacer(Modifier.width(8.dp))
                             Box(Modifier.size(38.dp).clip(CircleShape).background(T.amber.copy(alpha = 0.14f))
@@ -641,8 +676,8 @@ object KeptCatalog {
             Shell(modifier) {
                 Header(Icons.Outlined.AccountBalanceWallet, title ?: "Spending", s(m, "period"), T.mint)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Total", style = MaterialTheme.typography.bodyMedium, color = T.muted)
-                    Text(s(m, "total") ?: "", style = MaterialTheme.typography.displayMedium)
+                    Text("Total", style = MaterialTheme.typography.bodySmall, color = T.muted)
+                    Text(s(m, "total") ?: "", style = MaterialTheme.typography.headlineMedium)
                 }
                 Stats(list(m["stats"]))
                 obj(m["byWeek"]).let { Bars(list(it), s(it, "label"), T.mint) }
@@ -656,7 +691,7 @@ object KeptCatalog {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rs.forEach { r ->
                 DatedRow("${r["date"]}", "${r["text"]}", onClick = { dispatchAction(event("open_note", mapOf("noteId" to r["note"]))) }) {
-                    Text("${r["amount"]}", style = MaterialTheme.typography.titleMedium)
+                    Text("${r["amount"]}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

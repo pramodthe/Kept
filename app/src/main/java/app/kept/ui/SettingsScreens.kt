@@ -421,6 +421,7 @@ suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispat
     graph.db.clearAllTables()
     graph.contextGraph.clear()
     listOf("audio", "photos", "docs", "food").forEach { File(ctx.filesDir, it).deleteRecursively() }
+    withContext(Dispatchers.Main) { ConversationStore.clear(ctx) }
     ctx.cacheDir.deleteRecursively()
 }
 

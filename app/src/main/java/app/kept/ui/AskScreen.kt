@@ -42,6 +42,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Close
@@ -134,9 +136,18 @@ class Turn(val question: String, photo: String? = null, val at: Long = System.cu
     var health by mutableStateOf<HealthTurn?>(null)
     /** The second and later steps when one message became several phone commands. */
     val moreDevices = androidx.compose.runtime.mutableStateListOf<DeviceTurn>()
+    /** Loaded from the saved conversation: shown as it was, with citations opening their notes. */
+    var restored = false
+    /** "Asking about: …" — where a note or insight was pinned; drawn as a marker in the stream, not a question. */
+    var marker: String? = null
+    /** A saved turn's one-line record of what can't come back live (a phone command, a health answer…). */
+    var pastReply: String? = null
+    var pastFoot: String? = null
+    /** Part of the debug catalogue tour ([CatalogTour]): shown, never saved. */
+    var tour = false
 }
 
-/** The conversation lives for the app's lifetime, so switching tabs never loses it. */
+/** The one conversation: kept in memory while the app runs and saved on the phone ([ConversationStore]). */
 object Conversation { val turns = mutableStateListOf<Turn>() }
 
 /**
@@ -149,9 +160,13 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
               onShowGraph: (Set<Long>) -> Unit = {}, onSpeak: () -> Unit = {},
               onOpenHealth: () -> Unit = {}, onLedger: () -> Unit = {},
               attach: Attach? = null, listen: Boolean = false, type: Boolean = false, onConsumed: () -> Unit = {},
-              onReflect: ((String) -> Unit)? = null) {
+              onReflect: ((String) -> Unit)? = null, onOpenEntity: ((Long) -> Unit)? = null) {
     val t = LocalTokens.current
     val turns = Conversation.turns
+    // The saved conversation comes back the first time Ask opens, and is saved as it goes.
+    LaunchedEffect(Unit) { ConversationStore.start(graph.context, graph.scope) }
+    var cleared by remember { mutableStateOf<List<Turn>?>(null) }
+    LaunchedEffect(cleared) { if (cleared != null) { kotlinx.coroutines.delay(7000); cleared = null } }
     var draft by remember { mutableStateOf("") }
     var trace by remember { mutableStateOf<Pair<Turn, Citation>?>(null) }
     var starters by remember { mutableStateOf(emptyList<String>()) }
@@ -223,9 +238,10 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
         turn.agent = AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), Tool.ADD_ACTION, app.kept.agent.PlanArgs(text = task, dueAt = due.toString()),
             "Add to-do: $task", "Reminder " + due.format(DateTimeFormatter.ofPattern("EEE d MMM 'at' HH:mm", Locale.UK)), "brief")
     }
-    fun history(before: Turn) = turns.takeWhile { it !== before }.takeLast(2).mapNotNull { tr ->
+    fun history(before: Turn) = turns.takeWhile { it !== before }.filter { it.marker == null }.takeLast(2).mapNotNull { tr ->
         ((tr.general?.web as? app.kept.agent.GeneralAgent.Reply.Web)?.text?.replace(Regex("\\s?\\[\\d+]"), "")
-            ?: (tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text ?: tr.health?.text)?.let { tr.question to it }
+            ?: (tr.general?.reply as? app.kept.agent.GeneralAgent.Reply.Text)?.text ?: (tr.outcome as? AskOutcome.Answer)?.text ?: tr.health?.text
+            ?: tr.pastReply)?.takeIf { tr.question.isNotBlank() }?.let { tr.question to it }
     }
 
     fun ask(q: String, force: app.kept.agent.Intent? = null, allowSave: Boolean = true) {
@@ -396,7 +412,11 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
             is Attach.Remind -> { onConsumed(); remind(a.text, a.at, a.briefKey) }
             is Attach.Event -> { onConsumed(); addEvent(a.title, a.at, a.briefKey) }
             // A new subject: a fresh conversation about it (earlier turns would only muddle "it" and "him").
-            is Attach.About -> { onConsumed(); if (turns.lastOrNull()?.busy != true) turns.clear(); focus = a.focus }
+            // A new subject: marked in the conversation, which carries on (nothing earlier is lost).
+            is Attach.About -> {
+                onConsumed(); focus = a.focus
+                turns += Turn("").apply { busy = false; marker = (if (a.focus.insight != null) "Asking about this insight: " else "Asking about this note: ") + a.focus.label }
+            }
             null -> {}
         }
     }
@@ -443,12 +463,9 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                 }
             }
             Spacer(Modifier.weight(1f))
-            // Start over: shown only once there's a conversation to clear, as a labelled pill (a circular arrow reads as "reload").
-            if (turns.isNotEmpty() || focus != null) Row(Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button, onClickLabel = "Start a new conversation") {
-                if (turns.lastOrNull()?.busy != true) { turns.clear(); focus = null }
-            }.padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Add, null, tint = t.text, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                Text("New", style = MaterialTheme.typography.labelLarge)
+            // One conversation that keeps going (no sessions). The bin clears it, with Undo, like moving a note to the trash.
+            if (turns.isNotEmpty()) RoundButton(Icons.Outlined.DeleteOutline, "Clear conversation") {
+                if (turns.lastOrNull()?.busy != true) { cleared = turns.toList(); ConversationStore.clear(ctx); focus = null }
             } else Spacer(Modifier.size(48.dp))
         }
 
@@ -459,8 +476,10 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                 val d = Instant.ofEpochMilli(turn.at).atZone(ZoneId.systemDefault()).toLocalDate().toString()
                 if (d != day) { day = d; item { Text(dayLabel(d), style = MaterialTheme.typography.bodySmall, color = t.faint,
                     modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+                if (turn.marker != null) { item(key = "m-${turn.at}") { Marker(turn.marker!!) }; return@forEach }
                 item(key = "q-${turn.at}") { Mine(turn) }
                 item(key = "a-${turn.at}") {
+                    turn.pastReply?.let { r -> Box(Modifier.padding(top = 8.dp)) { PastReply(r, turn.pastFoot) } }
                     (listOfNotNull(turn.device) + turn.moreDevices).forEach { d ->
                         Box(Modifier.padding(top = 8.dp)) {
                             DeviceCard(d, graph.device.canUseCloud,
@@ -490,11 +509,16 @@ fun AskScreen(graph: AppGraph, initial: String? = null, onBack: () -> Unit, onOp
                             onAsk = { ask(it) })
                     } }
                     turn.choice?.let { c -> Box(Modifier.padding(top = 8.dp)) { PhotoChoiceCard(c, onMeal = { pickedPhoto(turn, c, true) }, onKeep = { pickedPhoto(turn, c, false) }) } }
-                    KeptSide(graph, turn, onCite = { c -> trace = turn to c }, onOpenNote = onOpenNote, onOpenActions = onOpenActions,
+                    KeptSide(graph, turn, onCite = { c -> if (turn.restored) onOpenNote(c.result.noteId) else trace = turn to c }, onOpenNote = onOpenNote, onOpenActions = onOpenActions,
                         onAsk = { ask(it) }, notif = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                        onCalendar = { d -> addToCalendar(d) }, onReflect = onReflect)
+                        onCalendar = { d -> addToCalendar(d) }, onReflect = onReflect, onOpenEntity = onOpenEntity)
                 }
             }
+        }
+
+        // Just cleared: the whole conversation can come back for a few seconds.
+        cleared?.let { past ->
+            UndoBar("Conversation cleared", Modifier) { Conversation.turns.addAll(0, past); cleared = null }
         }
 
         // What the conversation is pinned to: shown above the composer, cleared with one tap.
@@ -582,6 +606,33 @@ private fun Welcome(starters: List<String>, onPick: (String) -> Unit) {
 private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
 
 @Composable
+private fun Marker(text: String) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(t.violet.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.PushPin, null, tint = t.violet, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A saved turn's record of something that can't come back live (a phone command, a health answer, a reminder offered). */
+@Composable
+private fun PastReply(text: String, foot: String?) {
+    val t = LocalTokens.current
+    Row(verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge)
+            foot?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = t.faint) }
+        }
+    }
+}
+
+@Composable
 private fun Mine(turn: Turn) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.End) {
@@ -597,23 +648,23 @@ private fun Mine(turn: Turn) {
 @Composable
 private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, onOpenNote: (Long) -> Unit, onOpenActions: () -> Unit,
                      onAsk: (String) -> Unit, notif: () -> Unit, onCalendar: (app.kept.retrieval.FoundDoc) -> Unit = {},
-                     onReflect: ((String) -> Unit)? = null) {
+                     onReflect: ((String) -> Unit)? = null, onOpenEntity: ((Long) -> Unit)? = null) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        turn.agent?.let { a -> ActionCard(a, turn.auditId, turn.undone,
+        turn.agent?.let { a -> Box(Modifier.padding(start = ReplyIndent)) { ActionCard(a, turn.auditId, turn.undone,
             onConfirm = { p -> scope.launch {
                 if (p.args.dueAt != null && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notif()
                 turn.auditId = graph.agent.execute(p)
                 if (turn.auditId != null) briefConfirmed(graph, ctx, turn)
             } },
             onCancel = { turn.agent = null; turn.done = "Cancelled. Nothing was changed." },
-            onUndo = { id -> scope.launch { turn.undone = graph.agent.undo(id) } }, onOpenActions = onOpenActions) }
+            onUndo = { id -> scope.launch { turn.undone = graph.agent.undo(id) } }, onOpenActions = onOpenActions) } }
 
         turn.screen?.let { sc ->
             androidx.compose.runtime.key(sc.messages) {
-                app.kept.ui.a2ui.KeptSurfaceHost(sc.messages, onEvent = { e ->
+                app.kept.ui.a2ui.KeptSurfaceHost(sc.messages, modifier = Modifier.padding(start = ReplyIndent), onEvent = { e ->
                     val c = e.context
                     when (e.type) {
                         "submit" -> scope.launch {
@@ -622,7 +673,10 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                         "prepare" -> scope.launch { (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { onAsk("Prepare me for ${it.canonicalName}") } }
                         "remind" -> (c["text"] as? String)?.let { onAsk("Remind me to ${it.trimEnd('.')}") }
                         "open_note" -> (c["noteId"] as? Number)?.toLong()?.let(onOpenNote)
-                        "open_entity" -> scope.launch { (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { onAsk("Who is ${it.canonicalName}?") } }
+                        // A person's chevron opens their page (asking "Who is …?" again would only draw the same card).
+                        "open_entity" -> (c["entityId"] as? Number)?.toLong()?.let { id ->
+                            onOpenEntity?.invoke(id) ?: scope.launch { graph.db.memory().entity(id)?.let { onAsk("Who is ${it.canonicalName}?") } }
+                        }
                     }
                 })
             }
@@ -630,19 +684,19 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
 
         turn.outcome?.takeUnless { it is AskOutcome.NotFound && turn.screen != null }?.let { o -> Reply(o, onCite) }
         (turn.outcome as? AskOutcome.Documents)?.docs?.takeIf { it.isNotEmpty() }?.let { docs ->
-            DocResultsCard(docs, onOpen = { onOpenNote(it.noteId) }, onAddToCalendar = { onCalendar(it) })
+            Box(Modifier.padding(start = ReplyIndent)) { DocResultsCard(docs, onOpen = { onOpenNote(it.noteId) }, onAddToCalendar = { onCalendar(it) }) }
         }
         if (turn.busy) Dots()
         turn.done?.let { d ->
             Text(d, style = MaterialTheme.typography.bodyLarge, color = t.ok,
-                modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(t.ok.copy(alpha = 0.08f)).padding(horizontal = 16.dp, vertical = 10.dp))
+                modifier = Modifier.padding(start = ReplyIndent).clip(RoundedCornerShape(22.dp)).background(t.ok.copy(alpha = 0.08f)).padding(horizontal = 16.dp, vertical = 10.dp))
         }
 
         // What it looked at: the cited notes, as links .
         val o = turn.outcome
         if (o != null && o.citations.isNotEmpty() && o !is AskOutcome.NotFound) {
             val shown = (if (o is AskOutcome.Answer && o.cited.isNotEmpty()) o.citations.filter { it.n in o.cited } else o.citations.take(4)).take(5)
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.padding(start = ReplyIndent + 4.dp, end = 12.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Search, null, tint = t.muted, modifier = Modifier.size(15.dp).padding(top = 1.dp)); Spacer(Modifier.width(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Looked at", style = MaterialTheme.typography.bodySmall, color = t.muted)
@@ -652,17 +706,17 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
                     }
                 }
             }
-            if (o is AskOutcome.Found) shown.forEach { c -> NotePhoto(graph, c.result.noteId) }
+            if (o is AskOutcome.Found) shown.forEach { c -> Box(Modifier.padding(start = ReplyIndent)) { NotePhoto(graph, c.result.noteId) } }
         }
         val meta = buildList {
             turn.screen?.let { add(if (it.source == "cloud") "Laid out by Gemini, which saw no names or values" else "Laid out on this phone") }
             (o as? AskOutcome.Answer)?.let { add(if (it.source == Source.IN_CLOUD) "Answered by cloud Gemini with names hidden" else "Answered on this phone") }
         }
-        if (meta.isNotEmpty() && !turn.busy) Text(meta.joinToString(". ") + ".", style = MaterialTheme.typography.labelSmall, color = t.faint,
-            modifier = Modifier.padding(horizontal = 12.dp))
+        if (meta.isNotEmpty() && !turn.busy) Text(meta.joinToString(". ") + ".", style = MaterialTheme.typography.bodySmall, color = t.faint,
+            modifier = Modifier.padding(start = ReplyIndent + 4.dp, end = 12.dp))
         // R7.8: the phone's model saw a handful of notes; a question about weeks or months gets Reflect's whole view.
         if (onReflect != null && !turn.busy && (o is AskOutcome.Answer || o is AskOutcome.NotFound) &&
-            app.kept.agent.RouterRules.spansWeeks(turn.question)) Box(Modifier.padding(top = 4.dp)) { ReflectOffer { onReflect(turn.question) } }
+            app.kept.agent.RouterRules.spansWeeks(turn.question)) Box(Modifier.padding(top = 4.dp, start = ReplyIndent)) { ReflectOffer { onReflect(turn.question) } }
     }
 }
 
@@ -699,7 +753,7 @@ private fun Reply(o: AskOutcome, onCite: (Citation) -> Unit) {
     Row(verticalAlignment = Alignment.Top) {
     Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
     Spacer(Modifier.width(8.dp))
-    Column(Modifier.widthIn(max = 330.dp).softCard(t).let { if (bad) it.background(t.dangerBg) else it }
+    Column(Modifier.weight(1f, fill = false).softCard(t).let { if (bad) it.background(t.dangerBg) else it }
         .padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(annotated, style = MaterialTheme.typography.bodyLarge, color = if (bad) t.danger else t.text)
         if (o is AskOutcome.Answer && o.unverified.isNotEmpty())
@@ -716,7 +770,7 @@ private fun Dots() {
     // Respect "Remove animations": the dots stay still when the system animation scale is off.
     val reduce = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val tr = rememberInfiniteTransition(label = "dots")
-    Row(Modifier.padding(start = 38.dp).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.padding(start = ReplyIndent).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         repeat(3) { i ->
             val y by tr.animateFloat(0f, -5f, infiniteRepeatable(tween(650, delayMillis = i * 160), RepeatMode.Reverse), label = "d$i")
             Box(Modifier.offset(y = if (reduce) 0.dp else y.dp).size(7.dp).clip(CircleShape).background(t.faint))

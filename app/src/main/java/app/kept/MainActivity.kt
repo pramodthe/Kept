@@ -173,6 +173,7 @@ class MainActivity : ComponentActivity() {
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; back() },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
+                                onOpenEntity = { entityId = it; screen = "entity" },
                                 onShowGraph = { graphHighlight.value = it; screen = "memory" },
                                 onSpeak = { screen = "voice" },
                                 onOpenHealth = { healthStart = null; screen = "health" }, onLedger = { screen = "ledger" },
@@ -369,6 +370,11 @@ class MainActivity : ComponentActivity() {
                     src.copyTo(dst); graph.notes.addPhotoFile(dst, LocalDate.now())
                 }
             }
+        }
+        // Debug builds only: --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("catalog_tour", false)) {
+            intent.removeExtra("catalog_tour")
+            graph.scope.launch { app.kept.ui.CatalogTour.run(graph, applicationContext) }
         }
         // Debug builds only, for cleaning up after on-phone tests: --el purge_trashed <note id> deletes that note for good
         // with what was learned only from it. Refuses any note that isn't already in the trash.

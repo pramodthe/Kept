@@ -90,7 +90,7 @@ fun DocResultsCard(docs: List<app.kept.retrieval.FoundDoc>, onOpen: (app.kept.re
     val t = LocalTokens.current
     Row(verticalAlignment = Alignment.Top) {
         Spacer(Modifier.width(38.dp))
-        Column(Modifier.widthIn(max = 340.dp).softCard(t).padding(vertical = 6.dp)) {
+        Column(Modifier.fillMaxWidth().softCard(t).padding(vertical = 6.dp)) {
             docs.forEachIndexed { i, d ->
                 val name = DocNames.of(d.type, d.title, d.merchant)
                 val day = runCatching { java.time.LocalDate.parse(d.date).format(DateTimeFormatter.ofPattern("d MMM", Locale.UK)) }.getOrDefault(d.date)
@@ -213,7 +213,7 @@ fun DeviceCard(
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             d.step?.let { Meta(it) }
             when (u) {
                 is Understanding.Clarify -> {
@@ -317,7 +317,7 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (r) {
                 is GeneralAgent.Reply.Text -> {
                     Text(r.text, style = MaterialTheme.typography.bodyLarge)

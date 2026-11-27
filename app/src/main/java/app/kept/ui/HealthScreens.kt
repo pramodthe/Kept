@@ -754,7 +754,7 @@ fun HealthCard(h: HealthTurn, graph: AppGraph, onOpenHealth: () -> Unit, onLedge
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             h.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
             h.logged?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = t.ok) }
             when (val o = h.outcome) {

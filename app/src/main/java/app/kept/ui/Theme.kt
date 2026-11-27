@@ -58,6 +58,12 @@ data class KeptTokens(
     val mint: Color = Color(0xFF10B981),
 )
 
+/**
+ * Where everything Kept says in Ask starts: right of its 30 dp face and an 8 dp gap. Cards without the face (screens,
+ * to-dos, documents) are indented by this, so Kept's whole reply reads as one column with one left and one right edge.
+ */
+val ReplyIndent = 38.dp
+
 /** Corner radius for cards ("Apple-round"), and the soft card shadow. */
 val CardRadius = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
 fun Modifier.softCard(t: KeptTokens = KeptTokens()) = this
@@ -89,6 +95,26 @@ object Fur {
     val you = listOf(violet, pink)
     val privacy = listOf(mint, blue)
     val welcome = listOf(sky, violet, pink, mint)
+}
+
+/**
+ * A person's disc: one strand of the mascot's fur, a diagonal blend of two neighbouring Fur colours, like Kept's own
+ * blue-to-violet avatar. Used for the disc on a person's card in Ask; the same person always gets the same strand
+ * (picked from their name). Each strand keeps a white letter readable at its centre (3.3:1 or more).
+ */
+object PersonFur {
+    private val strands = listOf(
+        Color(0xFF12B886) to Color(0xFF3D6BFF),   // mint into blue
+        Color(0xFF4A9EF7) to Color(0xFF8B5CF6),   // sky into violet
+        Color(0xFF3D6BFF) to Color(0xFFA855F7),   // blue into violet
+        Color(0xFF8B5CF6) to Color(0xFFE8509A),   // violet into pink
+        Color(0xFFF59E0B) to Color(0xFFDB2777),   // amber into pink
+        Color(0xFFE8509A) to Color(0xFF3D6BFF),   // pink into blue
+    )
+    private fun strand(name: String) = strands[(name.trim().lowercase().hashCode() and 0x7fffffff) % strands.size]
+
+    /** The disc's fill: light at the top left, deeper at the bottom right. */
+    fun brush(name: String): androidx.compose.ui.graphics.Brush = strand(name).let { (a, b) -> androidx.compose.ui.graphics.Brush.linearGradient(listOf(a, b)) }
 }
 
 /** The page's background: the canvas, with its colours washed soft across the top and fading down into it. */

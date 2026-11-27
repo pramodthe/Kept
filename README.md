@@ -105,7 +105,7 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
   2. a **cited reply**, where every `[n]` opens the exact note;
   3. **Looked at**: the notes it used. A meta line says where the answer was made ("Answered on this phone").
 - Requests to act ("Remind me to call Daniel tomorrow at 6") become **forms**. Nothing happens until you confirm; reminders are audited and can be undone, and calendar events open in your calendar app for you to save.
-- A conversation keeps its history until you start a new one (the round refresh button).
+- One conversation that keeps going, saved on this phone (`conversation.json` in Kept's private files; Android backup is off). Close Kept and it is all there when you reopen Ask; scroll up for the past. **⋯ → Clear conversation** removes it, and *Delete everything* does too. Old answers come back with their citations, documents and screens; a reminder or phone command you never confirmed comes back as a one-line record, not live buttons. The model still reads only the last two exchanges, plus your notes.
 
 <br clear="right">
 
@@ -127,7 +127,7 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
 
 Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. A message that **tells** Kept something instead of asking ("Mum's birthday is 3 March", "Remember that the spare key is under the blue pot", "Note: gate code 4590") is **kept at once as a note**. As Gemini Nano organises it, the card shows the people and things it is now linked to in your memory, and any promise in it with *Remind me*. *Undo* deletes the note and everything learned only from it; *I was asking* does the same, then answers it as a question. Everything else goes to one agent:
 
-The assistant keeps the thread: a follow-up ("What did she pay back?") is searched and answered with the question before it. On a note page, **Ask about this note** pins that note to the conversation, so "What did I promise him?" is answered from it first; Reflect's insights can be pinned the same way.
+The assistant keeps the thread: a follow-up ("What did she pay back?") is searched and answered with the question before it. On a note page, **Ask about this note** pins that note to the conversation (an "Asking about this note" marker appears in the thread; nothing earlier is cleared), so "What did I promise him?" is answered from it first; Reflect's insights can be pinned the same way.
 
 | Agent | Handles | Example | Runs on |
 |---|---|---|---|

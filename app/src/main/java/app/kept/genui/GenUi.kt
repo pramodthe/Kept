@@ -29,7 +29,7 @@ object GenCatalog {
     data class Spec(val name: String, val accepts: Set<String>, val useWhen: String, val form: Boolean = false)
 
     val specs = listOf(
-        Spec("PersonCard", setOf("person"), "everything about one person: who they are to you, stats, relationships, recent memories, activity chart. Use for 'who is X', 'tell me about X'. It already contains that person's stats, relations, recent and activity — never add those parts for the same person"),
+        Spec("PersonCard", setOf("person"), "everything about one person: who they are to you, what's coming up, relationships, recent memories and one thing they said. Use for 'who is X', 'tell me about X'. It already contains that person's stats, relations, recent and activity — never add those parts for the same person"),
         Spec("PersonHeader", setOf("person"), "a compact header naming one person; use above other parts about them (forms, promises) instead of the full card"),
         Spec("RelationChips", setOf("relations"), "how a person is related to others, as pills"),
         Spec("StatTiles", setOf("stats"), "a few headline numbers as tiles"),

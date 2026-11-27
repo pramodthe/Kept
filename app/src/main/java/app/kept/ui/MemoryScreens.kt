@@ -258,7 +258,7 @@ private fun StartChip(label: String, selected: Boolean, dot: Color? = null, onCl
     Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(role = Role.Button, onClick = onClick)
         .padding(start = if (dot != null) 6.dp else 14.dp, end = 14.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (dot != null) { Box(Modifier.size(18.dp).clip(CircleShape).background(dot), contentAlignment = Alignment.Center) {
-            Text(label.take(1), style = MaterialTheme.typography.labelSmall, color = Color.White) }; Spacer(Modifier.width(6.dp)) }
+            Text(app.kept.genui.PersonText.initial(label), style = MaterialTheme.typography.labelSmall, color = Color.White) }; Spacer(Modifier.width(6.dp)) }
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) t.inkLabel else t.text)
     }
 }
@@ -289,7 +289,7 @@ private fun EntityRow(e: EntityStat, onClick: () -> Unit) {
     val last = runCatching { java.time.LocalDate.parse(e.lastSeen.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.UK)) }.getOrDefault("")
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(CircleShape).background(typeColor(e.type)), contentAlignment = Alignment.Center) {
-            if (e.type == "person") Text(e.name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = Color.White)
+            if (e.type == "person") Text(app.kept.genui.PersonText.initial(e.name), style = MaterialTheme.typography.titleMedium, color = Color.White)
             else Icon(entityIcon(e.type), null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))
@@ -335,14 +335,15 @@ internal fun segDist(p: Offset, a: Offset, b: Offset): Float {
 }
 
 @Composable
-fun FactLine(f: FactSource, onClick: (() -> Unit)? = null) {
+fun FactLine(f: FactSource, about: String? = null, onClick: (() -> Unit)? = null) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("${f.type}, ${dayLabel(f.factDate ?: f.noteDate)}", style = MaterialTheme.typography.labelMedium, color = factColor(f.type, false))
-        val summary = app.kept.extract.FactText.clean(f.summary)
+        // Worded as on their card in Ask: the date, then the memory without the person's own name or a full stop.
+        Text(dayLabel(f.factDate ?: f.noteDate), style = MaterialTheme.typography.labelMedium, color = t.muted)
+        val summary = app.kept.extract.FactText.display(f.summary).let { s -> about?.let { app.kept.genui.PersonText.tidy(s, it) } ?: s }
         Text(summary, style = MaterialTheme.typography.bodyLarge)
         // The words from the note, only when they add something the summary doesn't already say.
-        if (!app.kept.extract.FactText.quoteAddsNothing(summary, f.quote)) Text("“${f.quote.trim()}”", style = MaterialTheme.typography.bodySmall, color = t.muted,
+        if (!app.kept.extract.FactText.quoteAddsNothing(f.summary, f.quote)) Text("“${f.quote.trim()}”", style = MaterialTheme.typography.bodySmall, color = t.muted,
             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
@@ -384,24 +385,22 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) { RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack) }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(88.dp).clip(CircleShape).background(typeColor(e.type)), contentAlignment = Alignment.Center) {
-                    if (e.type == "person") Text(e.canonicalName.take(1).uppercase(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+                    if (e.type == "person") Text(app.kept.genui.PersonText.initial(e.canonicalName), style = MaterialTheme.typography.displaySmall, color = Color.White)
                     else Icon(entityIcon(e.type), null, tint = Color.White, modifier = Modifier.size(40.dp))
                 }
                 Text(e.canonicalName, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(labelOf(e.type), typeColor(e.type).copy(alpha = 0.15f), typeColor(e.type).darker())
-                    relationshipOf(e.attributesJson)?.let { Pill(it, t.card, t.text) }
+                    // A person's disc already says "person"; their role says more ("Doctor").
+                    if (e.type != "person") Pill(labelOf(e.type), typeColor(e.type).copy(alpha = 0.15f), typeColor(e.type).darker())
+                    relationshipOf(e.attributesJson)?.let { Pill(it.replaceFirstChar { c -> c.uppercase() }, t.card, t.text) }
                 }
                 if (aliases.size > 1) Text("Also called ${aliases.filter { it != e.canonicalName }.joinToString()}", style = MaterialTheme.typography.bodySmall,
                     color = t.muted, modifier = Modifier.padding(top = 6.dp))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("${facts.size}" to "memories", short(e.firstSeen) to "first mentioned", short(e.lastSeen) to "last mentioned").forEach { (v, l) ->
-                    Column(Modifier.weight(1f).flatCard(t).padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(v, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Text(l, style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 1)
-                    }
-                }
+            // One plain line instead of count tiles: how long they've been in your notes (not when you met them).
+            app.kept.genui.PersonText.line(facts.map { it.noteId }.distinct().size, runCatching { java.time.LocalDate.parse(e.firstSeen.take(10)) }.getOrNull())?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
         val current = rels.filter { it.validTo == null }; val ended = rels.filter { it.validTo != null }
@@ -461,7 +460,7 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
                         Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(role = Role.Button) { onOpenEntity(r.id) }.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(24.dp).clip(CircleShape).background(typeColor(r.type)), contentAlignment = Alignment.Center) {
-                                if (r.type == "person") Text(r.name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                if (r.type == "person") Text(app.kept.genui.PersonText.initial(r.name), style = MaterialTheme.typography.labelSmall, color = Color.White)
                                 else Icon(entityIcon(r.type), null, tint = Color.White, modifier = Modifier.size(14.dp))
                             }
                             Spacer(Modifier.width(6.dp))
@@ -472,7 +471,7 @@ fun EntityScreen(graph: AppGraph, entityId: Long, onBack: () -> Unit, onOpenNote
             }
         }
         if (facts.isNotEmpty()) item {
-            PageSection("Timeline") { facts.forEach { f -> FactLine(f) { onOpenNote(f.noteId) } } }
+            PageSection("Timeline") { facts.forEach { f -> FactLine(f, e.canonicalName) { onOpenNote(f.noteId) } } }
         }
     }
 }

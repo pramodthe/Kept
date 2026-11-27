@@ -83,18 +83,22 @@ class Gatherer(private val g: AppGraph) {
         return buildJsonObject {
             put("kind", "person"); put("about", e.canonicalName); put("id", e.id)
             put("name", e.canonicalName); put("subtitle", subtitle)
-            put("stats", record("stats", e.canonicalName, listOf(
-                stat("Known since", month(e.firstSeen)), stat("Memories", facts.size.toString()), stat("Last seen", ago(e.lastSeen)),
-            )))
-            put("relations", record("relations", e.canonicalName, rels.take(8).map { r ->
+            // The card reads as a short profile: one plain line, what's ahead, what happened lately, one thing you said.
+            val today = LocalDate.now()
+            PersonText.line(facts.map { it.noteId }.distinct().size, runCatching { LocalDate.parse(e.firstSeen.take(10)) }.getOrNull(), today)?.let { put("line", it) }
+            val ahead = facts.filter { f -> f.factDate?.let { runCatching { !LocalDate.parse(it.take(10)).isBefore(today) }.getOrNull() } == true }
+                .sortedBy { it.factDate }.take(3)
+            put("next", record("facts", e.canonicalName, ahead.map { f -> personRow(f, e.canonicalName) }))
+            facts.sortedByDescending { it.factDate ?: it.noteDate }
+                .firstOrNull { f -> f.quote.length in 12..180 && !app.kept.extract.FactText.quoteAddsNothing(f.summary, f.quote) }
+                ?.let { f -> put("said", buildJsonObject { put("quote", f.quote.trim()); put("date", day(f.noteDate)); put("note", f.noteId) }) }
+            put("recentRows", record("facts", e.canonicalName, withReplacements(facts.take(6)).filter { it !in ahead }
+                .sortedByDescending { it.factDate ?: it.noteDate }.take(4).map { f -> personRow(f, e.canonicalName) }))
+            // Who they are to you is already the line under their name: the chips are everyone else.
+            put("relations", record("relations", e.canonicalName, rels.filter { it.otherId != selfId || toYou == null }.take(8).map { r ->
                 val (label, name) = pill(r); buildJsonObject { put("label", label); put("name", name); put("entity", r.otherId) }
             }))
             put("recent", record("facts", e.canonicalName, withReplacements(facts.take(6)).sortedByDescending { it.factDate ?: it.noteDate }.take(7).map(::factRow)))
-            put("activity", record("series", e.canonicalName, (5 downTo 0).map { k ->
-                val m = nowMonth.minusMonths(k.toLong())
-                val c = facts.count { (it.factDate ?: it.noteDate).take(7) == m.toString().take(7) }
-                buildJsonObject { put("label", m.format(MON)); put("value", c); put("display", c.toString()) }
-            }, extra = { put("label", "Memories by month") }))
             put("quotes", record("quotes", e.canonicalName, (rels.mapNotNull { r ->
                 r.quote?.takeIf { it.isNotBlank() }?.let { q -> buildJsonObject { put("quote", q); put("date", r.validFrom?.let { day(it.toString()) } ?: ""); r.noteId?.let { put("note", it) } } }
             } + facts.take(3).map { f -> buildJsonObject { put("quote", f.quote); put("date", day(f.factDate ?: f.noteDate)); put("note", f.noteId) } })
@@ -125,8 +129,19 @@ class Gatherer(private val g: AppGraph) {
                 if (acc.none { app.kept.extract.Supersession.words(it.second).containsAll(w) }) acc += x
                 acc
             }.sortedByDescending { it.first.factDate ?: it.first.noteDate }
+        val today = LocalDate.now()
         return record("promises", who ?: "you", rows.take(8).map { (f, text) ->
-            buildJsonObject { put("date", day(f.factDate ?: f.noteDate)); put("text", text); put("note", f.noteId); put("type", f.type) }
+            buildJsonObject {
+                put("date", day(f.noteDate)); put("text", text); put("note", f.noteId); put("type", f.type)
+                // When it's due: the fact's own date if it has one apart from the day it was noted, else a date in its words
+                // ("by October 31st", "on the 29th") counted from that day. Then whether that has passed.
+                val noted = runCatching { LocalDate.parse(f.noteDate.take(10)) }.getOrNull()
+                val own = runCatching { LocalDate.parse(f.factDate!!.take(10)) }.getOrNull()?.takeIf { it != noted }
+                val said = noted?.let { n -> DateResolver.resolve(text, n.atTime(9, 0))?.at?.toLocalDate()?.takeIf { it != n } }
+                (own ?: said)?.let { due ->
+                    put("due", day(due.toString())); if (due.isBefore(today)) put("overdue", true)
+                }
+            }
         }, extra = { put("kept", all.count { it.id in kept }) })
     }
 
@@ -160,8 +175,8 @@ class Gatherer(private val g: AppGraph) {
             put("byWeek", record("series", "spending", (0 until weeks).map { w ->
                 val ws = firstWeek.plusWeeks(w.toLong())
                 val v = priced.filter { (p, _) -> date(p).let { !it.isBefore(ws) && it.isBefore(ws.plusWeeks(1)) } }.sumOf { it.second }
-                val newMonth = w == 0 || ws.month != ws.minusWeeks(1).month
-                buildJsonObject { put("label", if (newMonth) ws.plusDays(6).format(MON) else ""); put("value", v); put("display", gbp(v)) }
+                // Every week by its first day ("3 Nov"), so no bar is left unlabelled.
+                buildJsonObject { put("label", ws.format(DAY)); put("value", v); put("display", gbp(v)) }
             }, extra = { put("label", "By week") }))
             put("purchases", record("purchases", "spending", priced.map { (f, v) ->
                 buildJsonObject { put("date", day(f.factDate ?: f.noteDate)); put("text", app.kept.extract.FactText.item(stripAmount(f.summary))); put("amount", gbp(v)); put("note", f.noteId) }
@@ -217,7 +232,8 @@ class Gatherer(private val g: AppGraph) {
             if (EXPENSE.containsMatchIn(t)) amount(t)?.let { a ->
                 put("expense", buildJsonObject {
                     put("kind", "draft.expense"); put("about", "a purchase"); put("amount", "%.2f".format(a))
-                    put("what", t.replace(Regex("(?i)^(i )?(spent|paid|bought)\\s*"), "").replace(Regex("(?i)£\\s?\\d+(\\.\\d{1,2})?( on| for)?\\s*"), "").trim().trimEnd('.'))
+                    put("what", t.replace(Regex("(?i)^(i )?(spent|paid|bought)\\s*"), "").replace(Regex("(?i)£\\s?\\d+(\\.\\d{1,2})?( on| for)?\\s*"), "")
+                        .replace(Regex("(?i)\\s+(today|yesterday|this (morning|afternoon|evening)|tonight|last night)\\b.*$"), "").trim().trimEnd('.').replaceFirstChar { it.uppercase() })
                     put("date", now.toLocalDate().toString())
                 })
             }
@@ -276,6 +292,12 @@ class Gatherer(private val g: AppGraph) {
 
     private fun factRow(f: FactSource) = buildJsonObject {
         put("date", day(f.factDate ?: f.noteDate)); put("text", app.kept.extract.FactText.display(f.summary)); put("note", f.noteId); put("type", f.type)
+        changed[f.id]?.let { put("changed", "changed ${day(it)}") }
+    }
+
+    /** A memory on its person's card: dated, worded without their own name. */
+    private fun personRow(f: FactSource, name: String) = buildJsonObject {
+        put("date", day(f.factDate ?: f.noteDate)); put("text", PersonText.tidy(app.kept.extract.FactText.display(f.summary), name)); put("note", f.noteId); put("type", f.type)
         changed[f.id]?.let { put("changed", "changed ${day(it)}") }
     }
 
