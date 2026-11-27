@@ -2,7 +2,7 @@
 
 > **Kept — Remembers for you. Tells no one.**
 >
-> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [tasks.md](tasks.md) (do)
+> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how)
 > Version 0.8 · 2026-11-22 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
@@ -52,25 +52,6 @@ When a question is too big for the phone, Kept escalates to cloud Gemini **only 
 | Decisions | Turned down the Leeds relocation in March (commute, friends, health) |
 | Feelings | A draining September; what lifted it |
 | Health (one thread) | Seizure days, late doses, short sleep; questions for the neurologist |
-
-### Differentiation
-
-| Category | Examples | Kept |
-|---|---|---|
-| Cloud memory / chat with notes | Mem, Reflect, Notion AI, NotebookLM, Rewind/Limitless | Upload raw content → Kept sends only redacted text, previewed |
-| AI journaling | Rosebud, Day One, Apple Journal | Per-entry reflection → Kept does cross-time recall with traced citations and actions |
-| Local notes + local LLM | Obsidian + plugins | Desktop, unstructured → Kept is a phone-native graph with a safe path to cloud reasoning |
-| Prior Google hackathon winners | Orma, BrowseGraph (Chrome AI Challenge 2024) | Browser history → Kept is a personal life record on Android, with redacted escalation and an agent |
-
-### Core insights (the pitch to judges)
-
-1. **A context graph is how a small model remembers a year.** Nano takes ~4,000 tokens per request; Kept hands it a compact subgraph — who these people are to each other, what is true now, what led to what — plus the few quotes that prove it, instead of pages of text.
-1d. **Templates make you the librarian. Kept is the librarian — and the assistant.** Notion-style second brains need every task, contact and transaction typed in and tagged. Kept derives the same life areas from what you say, renders answers as purpose-built native UI (A2UI) instead of walls of text, and acts on your phone (reminders, calendar, alarms, drafts) with one tap of approval.
-1c. **Decisions are part of memory — yours and the agent's.** Every decision is a trace: what it relied on (graph nodes), what was proposed, what you approved or rejected, what happened. The agent reasons from these traces and from your precedents, so it learns your way of doing things — privately, and always explainable ("why did Kept suggest this?").
-1b. **A second brain must bring things back, not just answer.** Kept resurfaces open promises, people you are about to see and what changed — computed from the graph on the phone — and prepares cited one-page briefs before the moments that matter.
-1a. **Memory is relational and changes over time.** "Daniel's sister's number" lives in a note that never mentions Daniel; "did I take the flat?" has three contradictory notes. Only typed edges and supersession answer these correctly — a chatbot over notes cannot.
-2. **Structure is safe to share; content is not.** The cloud gets a redacted outline of your life, not your words.
-3. **The model proposes; local code decides.** Every action is allowlisted, validated, previewed, audited and undoable.
 
 ### Scope and priorities
 

@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.ui.unit.sp
@@ -82,6 +83,7 @@ import app.kept.data.EvidenceSpan
 import app.kept.data.Fact
 import app.kept.data.FactEntityName
 import app.kept.data.Note
+import androidx.compose.foundation.selection.selectable
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -91,7 +93,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
+fun NoteDetailScreen(graph: AppGraph, noteId: Long, onAskAbout: (app.kept.retrieval.Focus) -> Unit = {}, onTrashed: (Long) -> Unit = {}, onBack: () -> Unit) {
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     val note by graph.db.notes().observe(noteId).collectAsState(initial = null)
@@ -107,9 +109,12 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val withActions by graph.db.actions().observeFactIdsWithActions().collectAsState(initial = emptyList())
     val n = note ?: return
-    val title = doc?.title ?: noteTitle(n.text.ifBlank { kindLabel(n.kind) + " note" }).first
+    // A document by who + what ("Argos receipt" · "1.7L stainless steel kettle"); a note by its first sentence.
+    val docName = doc?.let { DocNames.of(it.type, it.title, it.merchant) }
+    val title = docName?.title ?: noteTitle(n.text.ifBlank { kindLabel(n.kind) + " note" }).first
+    val kindTint = when (n.kind) { Note.Kind.VOICE -> t.violet; Note.Kind.PHOTO -> t.amber; Note.Kind.SHARED -> t.mint; Note.Kind.DOCUMENT -> t.mint; else -> t.link }
 
-    Column(Modifier.fillMaxSize().background(t.canvas).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().pageWash(t, listOf(kindTint, Fur.violet), 0.18f).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
             Spacer(Modifier.weight(1f))
@@ -118,17 +123,18 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Box {
                 RoundButton(Icons.Outlined.MoreHoriz, "More") { menu = true }
-                DropdownMenu(menu, { menu = false }) {
-                    if (graph.policy.current.deeplookEnabled) DropdownMenuItem(text = { Text("Deep look (cloud, redacted)") }, onClick = { menu = false; deepLook = true })
-                    DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; scope.launch { graph.notes.trash(noteId); onBack() } })
+                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = t.card) {
+                    if (graph.policy.current.deeplookEnabled) DropdownMenuItem(text = { Text("Deep look (names hidden)") }, onClick = { menu = false; deepLook = true })
+                    // Straight to the trash, with Undo offered on the page you land on.
+                    DropdownMenuItem(text = { Text("Move to trash", color = t.danger) }, onClick = { menu = false; scope.launch { graph.notes.trash(noteId); onTrashed(noteId); onBack() } })
                 }
             }
         }
         // Tabs with an ink underline
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             listOf("Details", "What Kept learned (${facts.size})").forEachIndexed { i, label ->
-                Column(Modifier.weight(1f).clickable { tab = i }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, style = MaterialTheme.typography.titleSmall, color = if (tab == i) t.text else t.faint)
+                Column(Modifier.weight(1f).selectable(selected = tab == i, role = androidx.compose.ui.semantics.Role.Tab) { tab = i }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(label, style = MaterialTheme.typography.titleSmall, color = if (tab == i) t.text else t.muted)
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.fillMaxWidth().height(2.dp).background(if (tab == i) t.ink else t.line))
                 }
@@ -136,19 +142,42 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (tab == 0) {
+                // What it is and when, then the note itself (the content comes first), then the details.
                 item {
-                    IconDisc(kindIcon(n.kind), when (n.kind) { Note.Kind.VOICE -> t.violet; Note.Kind.PHOTO -> t.amber; Note.Kind.SHARED -> t.mint; else -> t.link }, 60.dp)
-                    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconDisc(kindIcon(n.kind), kindTint, 32.dp); Spacer(Modifier.width(10.dp))
+                        Text(listOfNotNull(doc?.let { app.kept.data.NoteDoc.Type.label(it.type) } ?: kindLabel(n.kind),
+                            java.time.LocalDate.parse(n.noteDate).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.UK))).joinToString(" · "),
+                            style = MaterialTheme.typography.labelLarge, color = t.muted)
+                    }
+                    // A one-sentence note is its own title: its words are shown once, in the card below, not twice.
+                    val wholeNote = doc == null && n.text.isNotBlank() && noteTitle(n.text).second.isBlank()
+                    if (!wholeNote) Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
+                    docName?.what?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = t.muted, modifier = Modifier.padding(top = 2.dp)) }
+                    // Ask the assistant about this note: it opens with the note pinned, answered on this phone.
+                    Row(Modifier.padding(top = 14.dp).clip(RoundedCornerShape(50))
+                        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Fur.violet.copy(alpha = 0.16f), Fur.blue.copy(alpha = 0.12f))))
+                        .clickable(role = Role.Button, onClickLabel = "Ask about this note") { onAskAbout(app.kept.retrieval.Focus(title, noteIds = listOf(noteId))) }
+                        .padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Mascot(30.dp, glow = false); Spacer(Modifier.width(8.dp))
+                        Text("Ask about this note", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
+                if (n.kind == Note.Kind.PHOTO && n.mediaPath != null) item { PhotoView(n.mediaPath) }
+                if (n.kind == Note.Kind.DOCUMENT && n.mediaPath != null) {
+                    val pages = (doc?.pages ?: 1).coerceIn(1, 12)
+                    items(pages) { i -> PdfPageView(n.mediaPath, i) }
+                }
+                // A note's own words first; a receipt or letter's scanned text after its details (it's mostly noise).
+                if (doc == null) item { HighlightedText(n, facts, spans, selected) }
                 item {
                     Column(Modifier.fillMaxWidth().flatCard(t).padding(horizontal = 18.dp, vertical = 6.dp)) {
-                        Property(Icons.Outlined.CalendarMonth, "Date", java.time.LocalDate.parse(n.noteDate).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.UK)))
                         Property(kindIcon(n.kind), "Captured as", listOfNotNull(kindLabel(n.kind), n.sourceApp,
                             doc?.pages?.takeIf { it > 1 }?.let { "$it pages" }).joinToString(", "))
                         doc?.let { d ->
                             Property(Icons.Outlined.Description, "What it is", app.kept.data.NoteDoc.Type.label(d.type))
-                            listOfNotNull(d.merchant, d.total).takeIf { it.isNotEmpty() }?.let { Property(Icons.Outlined.Payments, "From", it.joinToString(" · ")) }
-                            d.docDate?.let { Property(Icons.Outlined.CalendarMonth, "Dated", java.time.LocalDate.parse(it).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK))) }
+                            listOfNotNull(d.merchant?.let(DocNames::tidy), d.total).takeIf { it.isNotEmpty() }?.let { Property(Icons.Outlined.Payments, "From", it.joinToString(" · ")) }
+                            d.docDate?.takeIf { it.take(10) != n.noteDate }?.let { Property(Icons.Outlined.CalendarMonth, "Dated", java.time.LocalDate.parse(it.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK))) }
                             d.appointmentAt?.let { a -> Property(Icons.Outlined.Event, d.appointmentWhat ?: "Appointment",
                                 java.time.LocalDateTime.parse(a).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy, h:mm a", java.util.Locale.UK))) }
                         }
@@ -164,12 +193,7 @@ fun NoteDetailScreen(graph: AppGraph, noteId: Long, onBack: () -> Unit) {
                     }
                     if (n.status == Note.Status.FAILED) TextButton(onClick = { scope.launch { graph.notes.retry(noteId) } }) { Text("Retry") }
                 }
-                if (n.kind == Note.Kind.PHOTO && n.mediaPath != null) item { PhotoView(n.mediaPath) }
-                if (n.kind == Note.Kind.DOCUMENT && n.mediaPath != null) {
-                    val pages = (doc?.pages ?: 1).coerceIn(1, 12)
-                    items(pages) { i -> PdfPageView(n.mediaPath, i) }
-                }
-                item { HighlightedText(n, facts, spans, selected) }
+                if (doc != null) item { HighlightedText(n, facts, spans, selected, scanned = true) }
             } else {
                 if (facts.isEmpty()) item { Text("Nothing to remember in this note.", style = MaterialTheme.typography.bodyLarge, color = t.muted) }
                 items(facts, key = { it.id }) { f ->
@@ -229,20 +253,52 @@ private fun PropertyChips(icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 @Composable
-private fun HighlightedText(n: Note, facts: List<Fact>, spans: List<EvidenceSpan>, selected: Long?) {
+private fun HighlightedText(n: Note, facts: List<Fact>, spans: List<EvidenceSpan>, selected: Long?, scanned: Boolean = false) {
+    val t = LocalTokens.current
     val dark = isSystemInDarkTheme()
     val typeOf = facts.associate { it.id to it.type }
     val text = n.text.ifBlank { "Transcribing…" }
-    val annotated = buildAnnotatedString {
-        append(text)
-        spans.filter { it.factId in typeOf && it.end <= text.length }.forEach { s ->
-            val c = factColor(typeOf.getValue(s.factId), dark)
-            val alpha = if (selected == null || selected == s.factId) 0.22f else 0.07f
-            addStyle(SpanStyle(background = c.copy(alpha = alpha)), s.start, s.end)
-            if (selected == s.factId) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), s.start, s.end)
+    // A photo or document's text ends with one line Kept wrote itself ("📷 Receipt for a kettle from Argos — £32.00"),
+    // so the item can be found by meaning. That line was not read from the page: it is shown apart, under its own label.
+    val marks = listOf(app.kept.pipeline.ForegroundDrainer.PHOTO_MARK, app.kept.pipeline.ForegroundDrainer.DOC_MARK)
+    val cut = if (!scanned) null else marks.mapNotNull { m ->
+        val i = if (text.startsWith(m)) 0 else text.lastIndexOf("\n$m").takeIf { it >= 0 }?.plus(1)
+        i?.let { it to it + m.length }
+    }.maxByOrNull { it.first }
+    // One stretch of the note, with the phrases Kept relied on tinted by the kind of fact (the same colour as its card).
+    fun stretch(from: Int, to: Int) = buildAnnotatedString {
+        append(text.substring(from, to))
+        spans.filter { it.factId in typeOf && it.end <= text.length && it.start < to && it.end > from }.forEach { sp ->
+            val c = factColor(typeOf.getValue(sp.factId), dark)
+            val alpha = if (selected == null || selected == sp.factId) 0.22f else 0.07f
+            val (x, y) = (maxOf(sp.start, from) - from) to (minOf(sp.end, to) - from)
+            addStyle(SpanStyle(background = c.copy(alpha = alpha)), x, y)
+            if (selected == sp.factId) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), x, y)
         }
     }
-    Text(annotated, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp))
+    val bodyEnd = cut?.first?.let { text.substring(0, it).trimEnd().length } ?: text.length
+    val body = stretch(0, bodyEnd)
+    val described = cut?.let { stretch(it.second, text.length) }
+    // In a white card like the rest of the page. Your own words are set large, for reading. Text read from a photo
+    // or PDF is the same thing the picture above already shows, so it is smaller, under its own heading, and folded
+    // when long (it opens by itself when a fact is picked, so the highlighted words are never hidden).
+    var open by remember { mutableStateOf(false) }
+    val long = scanned && (body.lines().size > 10 || body.length > 500)
+    val small = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
+    Column(Modifier.fillMaxWidth().flatCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (body.isNotBlank()) {
+            if (scanned) Text("Text read from it", style = MaterialTheme.typography.titleSmall, color = t.muted)
+            Text(body, style = if (scanned) small else MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
+                maxLines = if (long && !open && selected == null) 8 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (long && selected == null) Text(if (open) "Show less" else "Show all", style = MaterialTheme.typography.labelLarge, color = t.link,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { open = !open }.padding(vertical = 8.dp))
+        }
+        if (described != null && described.isNotBlank()) {
+            if (body.isNotBlank()) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(t.line))
+            Text("How Kept described it", style = MaterialTheme.typography.titleSmall, color = t.muted)
+            Text(described, style = small)
+        }
+    }
 }
 
 @Composable
@@ -255,7 +311,7 @@ private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, sug
         "Feeling" -> Icons.Outlined.FavoriteBorder; "Instruction" -> Icons.Outlined.MenuBook; "Event" -> Icons.Outlined.Event
         else -> Icons.Outlined.Lightbulb
     }
-    Column(Modifier.fillMaxWidth().softCard(t).clickable(onClick = onClick).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().softCard(t).clickable(role = Role.Button, onClick = onClick).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconDisc(icon, accent, 40.dp); Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -271,7 +327,7 @@ private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, sug
             ents.distinctBy { it.entityId }.forEach { Pill(it.name, t.fill, t.text) }
         }
         suggestion?.let { s ->
-            Row(Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable { onSuggest(s) }.padding(horizontal = 16.dp, vertical = 9.dp),
+            Row(Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { onSuggest(s) }.padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Alarm, null, tint = t.inkLabel, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                 Text(s.detail?.let { "Remind me, ${it.removePrefix("Reminder ")}" } ?: "Add to my to-dos", style = MaterialTheme.typography.labelLarge, color = t.inkLabel)
@@ -279,9 +335,9 @@ private fun FactCard(f: Fact, ents: List<FactEntityName>, selected: Boolean, sug
         }
         if (f.state == Fact.State.REVIEW) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Not sure about this one", style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.weight(1f))
-            Text("Forget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(onClick = onReject).padding(horizontal = 14.dp, vertical = 8.dp))
+            Text("Forget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(role = Role.Button, onClick = onReject).padding(horizontal = 14.dp, vertical = 8.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Keep", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(onClick = onAccept).padding(horizontal = 14.dp, vertical = 8.dp))
+            Text("Keep", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button, onClick = onAccept).padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
 }

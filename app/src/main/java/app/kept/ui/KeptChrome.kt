@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -84,8 +85,10 @@ fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, on
     val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch { onPhoto(graph.notes.addFile(uri, ctx.contentResolver.getType(uri), LocalDate.now())) }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalTokens.current.card) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
+    // Opens at full height: all six ways in are visible at once, none hidden under the system buttons.
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalTokens.current.card,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 12.dp)) {
             Text("Keep something", style = MaterialTheme.typography.headlineSmall)
             Text("No titles, no folders. Kept organises it on this phone.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
@@ -109,7 +112,7 @@ fun CaptureSheet(graph: AppGraph, onDismiss: () -> Unit, onSpeak: () -> Unit, on
 @Composable
 private fun CaptureRow(icon: ImageVector, title: String, hint: String, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(CircleShape).background(LocalTokens.current.theirs), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = LocalTokens.current.text, modifier = Modifier.size(22.dp))

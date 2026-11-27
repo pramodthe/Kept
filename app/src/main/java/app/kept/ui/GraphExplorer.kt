@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -529,7 +530,7 @@ internal fun GraphExplorer(
             ex.expanded.toList().forEachIndexed { i, k ->
                 val n = ex.nodes[k] ?: return@forEachIndexed
                 if (i > 0) Text("›", style = MaterialTheme.typography.labelLarge, color = t.faint, modifier = Modifier.padding(horizontal = 4.dp))
-                Row(Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable {
+                Row(Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button) {
                     ex.selected = k; ex.follow = k; ex.kick++
                 }.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(14.dp).clip(CircleShape).background(n.color)); Spacer(Modifier.width(6.dp))
@@ -547,7 +548,7 @@ internal fun GraphExplorer(
         val sel = ex.selected?.let { ex.nodes[it] }
         if (sel != null) NodePanel(sel, sel.key in ex.expanded, ex.more[sel.key], Modifier.align(Alignment.BottomCenter).padding(10.dp),
             onExpand = { expandOrCollapse(sel.key) }, onOpen = { open(sel.key) }, onHide = { ex.remove(sel.key) }, onClose = { ex.selected = null })
-        else if (!loading) Text("Tap a node to select it. Double-tap to expand it. Drag to move.", style = MaterialTheme.typography.labelMedium, color = t.muted,
+        else if (!loading) Text("Tap a circle to see it. Double-tap to show what it connects to. Drag to move.", style = MaterialTheme.typography.labelMedium, color = t.muted,
             textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(50)).background(t.card)
                 .padding(horizontal = 14.dp, vertical = 8.dp))
     }
@@ -575,7 +576,7 @@ private fun ringButtons(ex: Explorer, key: String, density: Float): List<Offset>
 @Composable
 private fun CanvasButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Box(Modifier.size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(t.card).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(t.card).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = t.text, modifier = Modifier.size(18.dp))
     }
 }
@@ -592,7 +593,7 @@ private fun NodePanel(n: XNode, expanded: Boolean, more: String?, modifier: Modi
             Spacer(Modifier.width(8.dp))
             Text(if (n.kind == XNode.Kind.FACT) n.props.firstOrNull().orEmpty() else n.caption, style = MaterialTheme.typography.titleSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Box(Modifier.size(32.dp).clip(CircleShape).background(t.fill).clickable(onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(t.fill).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Close, "Close", tint = t.text, modifier = Modifier.size(16.dp))
             }
         }
@@ -610,7 +611,7 @@ private fun NodePanel(n: XNode, expanded: Boolean, more: String?, modifier: Modi
 @Composable
 private fun PanelAction(icon: ImageVector, label: String, modifier: Modifier, primary: Boolean = false, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(modifier.clip(RoundedCornerShape(50)).background(if (primary) t.ink else t.fill).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+    Row(modifier.clip(RoundedCornerShape(50)).background(if (primary) t.ink else t.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = if (primary) t.inkLabel else t.text, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (primary) t.inkLabel else t.text)

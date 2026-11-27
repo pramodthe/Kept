@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -122,7 +123,7 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
                         "sent" -> Icons.Outlined.Cloud to t.link; "blocked" -> Icons.Outlined.Shield to t.amber
                         "failed" -> Icons.Outlined.CloudOff to t.muted; "on_device" -> Icons.Outlined.Lock to t.ok; else -> Icons.Outlined.Cloud to t.muted
                     }
-                    Row(Modifier.fillMaxWidth().clickable { open = li }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = li }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconDisc(icon, tint, 38.dp); Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(featureLabel(li.feature), style = MaterialTheme.typography.titleSmall)
@@ -171,7 +172,7 @@ private fun Stat(label: String, value: String, icon: androidx.compose.ui.graphic
 
 private fun featureLabel(f: String) = when (f) {
     "ask" -> "Question about your notes"; "reflect" -> "Reflect"; "web_search" -> "Web search"; "general" -> "General question"
-    "deep_look" -> "Deep look"; "genui" -> "Answer screen design"; "food_photo" -> "Meal photo"; "food_text" -> "Meal estimate"; "device" -> "Phone command"
+    "deep_look" -> "Deep look"; "genui" -> "Answer layout"; "food_photo" -> "Meal photo"; "food_text" -> "Meal estimate"; "device" -> "Phone command"
     else -> f.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 private fun statusLabel(s: String) = when (s) {
@@ -194,7 +195,7 @@ fun ConsentSheetContent(preview: ConsentPreview, onSend: () -> Unit, onCancel: (
             Text("Kept refused to send this: ${o.report.failures.joinToString("; ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Not now", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onCancel)
+            Text("Not now", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onCancel)
                 .padding(horizontal = 16.dp, vertical = 12.dp))
             Spacer(Modifier.weight(1f))
             InkPill("Send, names hidden", enabled = !preview.blocked, onClick = onSend)

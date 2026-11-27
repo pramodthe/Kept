@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Manual dependency graph (Hilt was dropped to save build time; see tasks.md 3.2). */
+/** Manual dependency graph (Hilt was dropped to save build time). */
 class AppGraph private constructor(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = KeptDatabase.create(context)
@@ -79,6 +79,9 @@ class AppGraph private constructor(val context: Context) {
     /** One front door, separate agents (spec/agent-architecture.md): the router picks device, Kept action, memory or general. */
     val router = app.kept.agent.Router(db, ai)
     val general = app.kept.agent.GeneralAgent(db, ai)
+    val textTask = app.kept.agent.TextTaskAgent(db, ai)
+    val labs = app.kept.health.LabReports(db)
+    val medicines = app.kept.health.Medicines(db)
     /** Health (task 54): profile, food, weight and movement on the phone; meal photos analysed by Gemini in the cloud. */
     val health = app.kept.health.Health(context, db, ai, cloudConfigured)
     val device = app.kept.agent.device.DeviceAgent(context, db, ai, agent, cloudConfigured).also { d -> agent.deviceUndo = { d.undo(it) } }
@@ -212,6 +215,9 @@ class NoteRepository(private val g: AppGraph) {
     }
 
     suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id) }
+
+    /** Bring a trashed note back (Undo straight after "Move to trash"), with what Kept learned from it. */
+    suspend fun restore(id: Long) { g.db.noteEdits().restore(id); g.syncGraph(id) }
 
     /**
      * Undo straight after keeping something: the note goes for good, with everything learned only from it (facts,

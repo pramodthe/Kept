@@ -282,6 +282,16 @@ class AiClient(
     }
 
     /** A typed meal in the cloud, over a sealed payload (names redacted, like every other cloud call). */
+    /** Plain text from cloud Gemini over a sealed, redacted payload (a text task the user sent to the cloud). */
+    suspend fun cloudText(payload: CloudPayload): AiResult<String> {
+        requireCloud()
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val r = cloudCall { it.generateContent(payload.text) }
+            return AiResult(r.text?.trim().orEmpty(), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
+        } catch (e: Exception) { throw AiException(classify(e), e) }
+    }
+
     suspend fun foodTextCloud(payload: CloudPayload): AiResult<FoodAnalysis> {
         requireCloud()
         val t0 = SystemClock.elapsedRealtime()

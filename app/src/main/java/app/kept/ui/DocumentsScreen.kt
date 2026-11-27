@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -99,7 +100,7 @@ fun DocumentsScreen(graph: AppGraph, onBack: () -> Unit, onOpen: (Long) -> Unit)
                         BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = t.text),
                             cursorBrush = SolidColor(t.link), modifier = Modifier.fillMaxWidth())
                     }
-                    if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear", tint = t.muted, modifier = Modifier.size(20.dp).clickable { query = "" })
+                    if (query.isNotEmpty()) Icon(Icons.Outlined.Close, "Clear", tint = t.muted, modifier = Modifier.size(20.dp).clickable(role = Role.Button) { query = "" })
                 }
                 Spacer(Modifier.width(10.dp))
                 ActionPill(Icons.Outlined.Add, "Add") { picker.launch(arrayOf("application/pdf", "image/*")) }
@@ -153,7 +154,7 @@ private fun plural(type: String) = when (type) {
 private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) t.inkLabel else t.text,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.card).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp))
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) t.ink else t.card).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp))
 }
 
 @Composable
@@ -172,7 +173,7 @@ private fun DocRowItem(d: DocRow, onClick: () -> Unit) {
     val detail = listOfNotNull(name?.what?.takeIf { it.isNotBlank() } ?: (if (name == null) d.type?.let { NoteDoc.Type.label(it) } ?: kindLabel(d.kind) else null),
         d.total?.takeIf { it.isNotBlank() && !it.equals("null", true) }).joinToString(" · ")
     val appt = d.appointmentAt?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(LocalDateTime.now()) }
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open $title", onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 60.dp, height = 72.dp).clip(RoundedCornerShape(12.dp)).background(t.fill).border(1.dp, t.line, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center) {

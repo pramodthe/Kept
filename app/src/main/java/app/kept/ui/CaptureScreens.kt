@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,7 +80,7 @@ fun DateMoodRow(date: LocalDate, onDate: (LocalDate) -> Unit, mood: String?, onM
     var picking by remember { mutableStateOf(false) }
     val t = LocalTokens.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(t.card).clickable(onClickLabel = "Change the date") { picking = true }
+        Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button, onClickLabel = "Change the date") { picking = true }
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(16.dp)); Spacer(Modifier.size(6.dp))
             Text(dayLabel(date.toString()), style = MaterialTheme.typography.labelLarge)

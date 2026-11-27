@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -134,7 +135,8 @@ private data class Shown(val title: String, val weeks: Int, val start: LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ReflectScreen(graph: AppGraph, initialQuestion: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onQuestionUsed: () -> Unit = {}) {
+fun ReflectScreen(graph: AppGraph, initialQuestion: String? = null, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onQuestionUsed: () -> Unit = {},
+                  onAskAbout: (app.kept.retrieval.Focus) -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -190,7 +192,7 @@ fun ReflectScreen(graph: AppGraph, initialQuestion: String? = null, onBack: () -
 
     Box(Modifier.fillMaxSize().pageWash(t, Fur.reflect, 0.26f)) {
         val s = shown
-        if (s != null) ReflectionPage(s, onBack = { shown = null }, onOpenNote = onOpenNote)
+        if (s != null) ReflectionPage(s, onBack = { shown = null }, onOpenNote = onOpenNote, onAskAbout = onAskAbout)
         else LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { PageHeader("Reflect", "See your weeks from above", onBack = onBack) }
@@ -234,14 +236,14 @@ fun ReflectScreen(graph: AppGraph, initialQuestion: String? = null, onBack: () -
 private fun WindowPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) t.inkLabel else t.text,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(onClick = onClick)
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) t.ink else t.card).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp))
 }
 
 @Composable
 private fun LensCard(l: Lens, g: CloudFeatures.Glance?, modifier: Modifier, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Column(modifier.heightIn(min = 164.dp).pressBounce().softCard(t).cardWash(listOf(l.tint(t), Fur.violet), 0.14f).clickable(onClickLabel = l.title, onClick = onClick).padding(16.dp),
+    Column(modifier.heightIn(min = 164.dp).pressBounce().softCard(t).clickable(role = Role.Button, onClickLabel = l.title, onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween) {
         IconDisc(l.icon, l.tint(t), 42.dp)
         Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -255,7 +257,7 @@ private fun LensCard(l: Lens, g: CloudFeatures.Glance?, modifier: Modifier, onCl
 private fun OwnQuestion(text: String, open: Boolean, onOpen: () -> Unit, onChange: (String) -> Unit, onGo: () -> Unit) {
     val t = LocalTokens.current
     if (!open) {
-        Row(Modifier.fillMaxWidth().softCard(t).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().softCard(t).clickable(role = Role.Button, onClick = onOpen).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.Edit, t.muted, 36.dp); Spacer(Modifier.width(12.dp))
             Text("Something else on your mind", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         }
@@ -277,7 +279,7 @@ private fun LastReflection(s: SavedReflection, onOpen: () -> Unit) {
     val day = runCatching { java.time.Instant.ofEpochMilli(s.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(CHIP_DAY) }.getOrDefault("")
     Column(Modifier.padding(top = 10.dp)) {
         Text("Last time", style = MaterialTheme.typography.titleSmall, color = t.muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        Row(Modifier.fillMaxWidth().softCard(t).clickable(onClick = onOpen).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().softCard(t).clickable(role = Role.Button, onClick = onOpen).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             IconDisc(Icons.Outlined.History, t.violet, 40.dp); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(s.title, style = MaterialTheme.typography.titleSmall)
@@ -356,7 +358,7 @@ private fun PreviewSheet(p: ConsentPreview, exclude: Set<CloudFeatures.Category>
                 if (instructions.isNotEmpty()) {
                     Text(if (showInstructions) "Hide Kept's instructions to Gemini" else "Plus Kept's instructions to Gemini",
                         style = MaterialTheme.typography.labelLarge, color = t.link,
-                        modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp)).clickable { showInstructions = !showInstructions }.padding(vertical = 4.dp))
+                        modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { showInstructions = !showInstructions }.padding(vertical = 4.dp))
                     if (showInstructions) Text(instructions, style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -367,9 +369,9 @@ private fun PreviewSheet(p: ConsentPreview, exclude: Set<CloudFeatures.Category>
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Not now", style = MaterialTheme.typography.labelLarge, color = t.text,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(onClick = onCancel).padding(horizontal = 20.dp, vertical = 14.dp))
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 20.dp, vertical = 14.dp))
             val can = !p.blocked && !busy
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (can) t.ink else t.fill2).clickable(enabled = can, onClick = onSend)
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (can) t.ink else t.fill2).clickable(role = Role.Button, enabled = can, onClick = onSend)
                 .padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Cloud, null, tint = if (can) t.inkLabel else t.muted, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                 Text(if (busy) "Updating…" else "Send to Gemini", style = MaterialTheme.typography.labelLarge, color = if (can) t.inkLabel else t.muted)
@@ -390,7 +392,7 @@ private fun Stat(modifier: Modifier, big: String, small: String) {
 @Composable
 private fun LeaveOut(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onChange(!on) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = t.muted)
@@ -416,7 +418,7 @@ private fun tokensMarked(text: String, t: KeptTokens) = buildAnnotatedString {
 /** The reflection: a few insights, each with the people in it and the notes behind it. Not chat bubbles. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReflectionPage(s: Shown, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+private fun ReflectionPage(s: Shown, onBack: () -> Unit, onOpenNote: (Long) -> Unit, onAskAbout: (app.kept.retrieval.Focus) -> Unit) {
     val t = LocalTokens.current
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -426,7 +428,7 @@ private fun ReflectionPage(s: Shown, onBack: () -> Unit, onOpenNote: (Long) -> U
         if (s.claims.isEmpty()) item {
             Notice("Gemini didn't find a pattern in these weeks. A longer window, or a different lens, usually helps.")
         }
-        items(s.claims.size) { i -> Insight(s.claims[i], first = i == 0, onOpenNote = onOpenNote) }
+        items(s.claims.size) { i -> Insight(s.claims[i], first = i == 0, onOpenNote = onOpenNote, onAskAbout = onAskAbout) }
         item {
             Row(Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Cloud, null, tint = t.faint, modifier = Modifier.padding(top = 2.dp).size(16.dp)); Spacer(Modifier.width(10.dp))
@@ -437,14 +439,14 @@ private fun ReflectionPage(s: Shown, onBack: () -> Unit, onOpenNote: (Long) -> U
         }
         item {
             Text("Reflect on something else", style = MaterialTheme.typography.labelLarge, color = t.text,
-                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(t.card).clickable(onClick = onBack).padding(horizontal = 18.dp, vertical = 12.dp))
+                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button, onClick = onBack).padding(horizontal = 18.dp, vertical = 12.dp))
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Insight(c: ReflectClaim, first: Boolean, onOpenNote: (Long) -> Unit) {
+private fun Insight(c: ReflectClaim, first: Boolean, onOpenNote: (Long) -> Unit, onAskAbout: (app.kept.retrieval.Focus) -> Unit) {
     val t = LocalTokens.current
     val notes = c.facts.distinctBy { it.noteId }.take(4)
     Column(Modifier.fillMaxWidth().softCard(t)
@@ -464,13 +466,22 @@ private fun Insight(c: ReflectClaim, first: Boolean, onOpenNote: (Long) -> Unit)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 notes.forEach { f ->
                     val day = runCatching { LocalDate.parse((f.factDate ?: f.noteDate).take(10)).format(CHIP_DAY) }.getOrDefault(f.noteDate)
-                    Row(Modifier.clip(RoundedCornerShape(50)).border(1.dp, t.line, RoundedCornerShape(50)).clickable(onClickLabel = "Open the note") { onOpenNote(f.noteId) }
+                    Row(Modifier.clip(RoundedCornerShape(50)).border(1.dp, t.line, RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Open the note") { onOpenNote(f.noteId) }
                         .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Outlined.Notes, null, tint = t.muted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))
                         Text(day, style = MaterialTheme.typography.labelMedium, color = t.text)
                     }
                 }
             }
+        }
+        // Talk it through: the assistant opens with this insight and its notes pinned, answered on this phone.
+        Row(Modifier.clip(RoundedCornerShape(50)).background(Brush.linearGradient(listOf(Fur.violet.copy(alpha = 0.16f), Fur.blue.copy(alpha = 0.12f))))
+            .clickable(role = Role.Button, onClickLabel = "Ask about this") {
+                onAskAbout(app.kept.retrieval.Focus(c.headline.ifBlank { c.text.take(60) }, noteIds = c.facts.map { it.noteId }.distinct(),
+                    factIds = c.facts.map { it.id }, insight = c.text))
+            }.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Mascot(28.dp, glow = false); Spacer(Modifier.width(8.dp))
+            Text("Ask about this", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

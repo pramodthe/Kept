@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -124,7 +125,7 @@ fun RoundTool(icon: ImageVector, label: String, size: Dp = 40.dp, solid: Boolean
     // On the dark box: translucent white discs, and a white one for Send.
     val bg = when { onDark && solid -> Color.White; onDark -> Color.White.copy(alpha = 0.14f); solid -> t.ink; active -> t.link; else -> t.fill }
     val fg = when { onDark && solid -> t.ink; onDark -> Color.White; solid || active -> t.inkLabel; else -> t.text }
-    Box(Modifier.size(size).clip(CircleShape).background(bg).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(CircleShape).background(bg).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = fg, modifier = Modifier.size(20.dp))
     }
 }
@@ -139,6 +140,8 @@ sealed interface Attach {
     data class Remind(val text: String, val at: String, val briefKey: String? = null) : Attach
     /** "Add to calendar" on a suggestion: the calendar event, shown for Confirm. */
     data class Event(val title: String, val at: String, val briefKey: String? = null) : Attach
+    /** "Ask about this": a note or a Reflect insight pinned to the conversation, so questions are answered from it. */
+    data class About(val focus: app.kept.retrieval.Focus, val id: Long = System.nanoTime()) : Attach
 
     companion object {
         /**
@@ -230,7 +233,7 @@ fun SavedCard(s: SavedTurn, graph: AppGraph, onOpenNote: (Long) -> Unit, onAskIn
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(if (s.undone) t.fill else t.ok), contentAlignment = Alignment.Center) {
                     Icon(if (s.undone) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.Check, null, tint = if (s.undone) t.muted else t.inkLabel, modifier = Modifier.size(14.dp))
@@ -310,7 +313,7 @@ fun PhotoChoiceCard(c: PhotoChoice, onMeal: () -> Unit, onKeep: () -> Unit) {
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("What is this photo?", style = MaterialTheme.typography.bodyLarge)
             Text("Gemini Nano on this phone couldn't look just now.", style = MaterialTheme.typography.bodySmall, color = t.muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -324,7 +327,7 @@ fun PhotoChoiceCard(c: PhotoChoice, onMeal: () -> Unit, onKeep: () -> Unit) {
 @Composable
 fun TellChip(icon: ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = t.text, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium)

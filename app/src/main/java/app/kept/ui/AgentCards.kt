@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -89,11 +90,11 @@ fun DocResultsCard(docs: List<app.kept.retrieval.FoundDoc>, onOpen: (app.kept.re
     val t = LocalTokens.current
     Row(verticalAlignment = Alignment.Top) {
         Spacer(Modifier.width(38.dp))
-        Column(Modifier.widthIn(max = 340.dp).softCard(t).padding(vertical = 6.dp)) {
+        Column(Modifier.fillMaxWidth().softCard(t).padding(vertical = 6.dp)) {
             docs.forEachIndexed { i, d ->
                 val name = DocNames.of(d.type, d.title, d.merchant)
                 val day = runCatching { java.time.LocalDate.parse(d.date).format(DateTimeFormatter.ofPattern("d MMM", Locale.UK)) }.getOrDefault(d.date)
-                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${name.title}") { onOpen(d) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ${name.title}") { onOpen(d) }.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.Top) {
                     DocThumb(d, if (i == 0) 56.dp else 48.dp)
                     Spacer(Modifier.width(12.dp))
@@ -105,7 +106,7 @@ fun DocResultsCard(docs: List<app.kept.retrieval.FoundDoc>, onOpen: (app.kept.re
                             style = MaterialTheme.typography.bodySmall, color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         d.appointmentAt?.takeIf { it.isAfter(java.time.LocalDateTime.now()) }?.let { at ->
                             Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(t.link.copy(alpha = 0.10f))
-                                .clickable(onClickLabel = "Add to calendar") { onAddToCalendar(d) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                                .clickable(role = Role.Button, onClickLabel = "Add to calendar") { onAddToCalendar(d) }.padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(5.dp))
                                 Text("Add ${d.appointmentWhat?.lowercase() ?: "it"} to calendar · ${at.format(DateTimeFormatter.ofPattern("d MMM", Locale.UK))}, ${at.format(TIME).lowercase()}",
@@ -212,7 +213,7 @@ fun DeviceCard(
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             d.step?.let { Meta(it) }
             when (u) {
                 is Understanding.Clarify -> {
@@ -316,7 +317,7 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = 330.dp).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (r) {
                 is GeneralAgent.Reply.Text -> {
                     Text(r.text, style = MaterialTheme.typography.bodyLarge)
@@ -370,7 +371,7 @@ private fun WebPanel(g: GeneralTurn, plan: GeneralAgent.WebPlan?, onSearch: (Gen
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
             Text("Searching the web…", style = MaterialTheme.typography.bodySmall, color = t.muted)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(RoundedCornerShape(50)).background(if (plan != null) t.ink else t.fill2).clickable(enabled = plan != null) { plan?.let(onSearch) }
+            Row(Modifier.clip(RoundedCornerShape(50)).background(if (plan != null) t.ink else t.fill2).clickable(role = Role.Button, enabled = plan != null) { plan?.let(onSearch) }
                 .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Language, null, tint = t.inkLabel, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
                 Text("Search the web", style = MaterialTheme.typography.labelLarge, color = t.inkLabel)
@@ -404,7 +405,7 @@ private fun WebAnswer(w: GeneralAgent.Reply.Web) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             w.sources.take(6).forEachIndexed { i, s ->
                 Text("${i + 1}  ${s.domain ?: s.title}", style = MaterialTheme.typography.labelMedium, color = t.text, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable { open(s.uri) }.padding(horizontal = 10.dp, vertical = 6.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(role = Role.Button) { open(s.uri) }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }
     }
@@ -451,14 +452,14 @@ private fun Meta(s: String) = Text(s, style = MaterialTheme.typography.labelSmal
 private fun Pill(label: String, primary: Boolean = false, onClick: () -> Unit) {
     val t = LocalTokens.current
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (primary) t.inkLabel else t.text,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) t.ink else t.fill).clickable(onClick = onClick)
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) t.ink else t.fill).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp))
 }
 
 @Composable
 private fun Chip(icon: ImageVector, label: String, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(Modifier.clip(RoundedCornerShape(50)).background(t.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = t.text, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -490,7 +491,13 @@ class VoiceInput(private val context: Context, private val onPartial: (String) -
             override fun onError(error: Int) {
                 listening = false; release()
                 if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT)
-                    onError("I couldn't hear that (error $error).")
+                    onError(when (error) {
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "I couldn't hear that: speech on this phone isn't ready. Try again in a moment."
+                        SpeechRecognizer.ERROR_AUDIO -> "I couldn't use the microphone just now."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Kept needs the microphone to listen."
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Still finishing the last one. Try again in a moment."
+                        else -> "I couldn't hear that. Try again."
+                    })
             }
             override fun onPartialResults(b: Bundle?) { b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial) }
             override fun onResults(b: Bundle?) {

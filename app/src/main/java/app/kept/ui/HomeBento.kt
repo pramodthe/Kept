@@ -1,5 +1,6 @@
 package app.kept.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,6 +37,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.outlined.QuestionAnswer
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -100,7 +106,7 @@ data class HomeSummary(
 const val MOVE_GOAL_KCAL = 300
 
 /**
- * Home as a bento grid: tiles of different sizes, each a live view of one area that opens its page. Health leads
+ * Home as a bento grid: white tiles of different sizes, each a live view of one area that opens its page. Health leads
  * with three rings (eat, steps, move); to-dos can be ticked off in place; the rest summarise and link.
  */
 @Composable
@@ -119,12 +125,14 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
                 }
             }
         }
-        // The front door: one box for anything to keep, ask or do. Kept works out where it goes.
+        // Who Kept is, in one line. One tap opens Ask, the same place the Ask button goes. No text box, mic or camera
+        // here: typing, speaking and photos all live in Ask, so Home has one way in, not four.
         item {
             Spacer(Modifier.height(16.dp))
-            TellBox(hint = if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"} on this phone…"
-                else "Something to remember, ask or do. ${if (factCount > 0) "$factCount memories, " else ""}all on this phone.",
-                onSend = onTell, onListen = onListen, photos = photos)
+            KeptIntro(
+                status = if (outstanding > 0) "Organising $outstanding ${if (outstanding == 1) "note" else "notes"} on this phone…"
+                    else if (factCount > 0) "$factCount memories, all on this phone" else "Everything stays on this phone",
+                onAsk = { onPage("ask") })
         }
         // Kept brings things to you: what's due, what a document says is coming, a meal not logged yet. One tap each.
         item { brief() }
@@ -133,7 +141,7 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
         item { Spacer(Modifier.height(gap)); HealthTile(summary.health, summary.healthHint) { onPage("health") } }
         if (summary.toCheck > 0) item {
             Spacer(Modifier.height(gap))
-            Row(Modifier.fillMaxWidth().softCard(t).background(t.violet.copy(alpha = 0.08f)).clickable(onClickLabel = "Check what Kept learned") { onPage("review") }
+            Row(Modifier.fillMaxWidth().softCard(t).background(t.violet.copy(alpha = 0.08f)).clickable(role = Role.Button, onClickLabel = "Check what Kept learned") { onPage("review") }
                 .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 TileHead(Icons.Outlined.HelpOutline, t.violet, "${summary.toCheck} ${if (summary.toCheck == 1) "thing" else "things"} to check")
                 Spacer(Modifier.weight(1f))
@@ -143,13 +151,13 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
         item {
             Spacer(Modifier.height(gap))
             BentoRow(gap, { m ->
-                Tile(m, { onPage("notes") }, Fur.notes) {
+                Tile(m, { onPage("notes") }) {
                     TileHead(Icons.AutoMirrored.Outlined.Notes, t.link, "Notes")
                     Big("${summary.notes}")
                     summary.recent.firstOrNull()?.let { (n, d) -> Small("Latest: ${listTitle(n, d).first}", 2) }
                 }
             }, { m ->
-                Tile(m, { onPage("documents") }, Fur.documents) {
+                Tile(m, { onPage("documents") }) {
                     TileHead(Icons.Outlined.Description, t.mint, "Documents")
                     Big("${summary.documents}")
                     Small("Receipts, bills, letters and tickets", 2)
@@ -159,13 +167,13 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
         item {
             Spacer(Modifier.height(gap))
             BentoRow(gap, { m ->
-                Tile(m, { onPage("memory") }, Fur.memory) {
+                Tile(m, { onPage("memory") }) {
                     TileHead(Icons.Outlined.Hub, t.violet, "Memory")
                     Faces(summary.people, summary.peopleCount)
                     Small(if (summary.peopleCount > 0) "${summary.peopleCount} people, and how they connect" else "Who's who, and how they connect", 2)
                 }
             }, { m ->
-                if (showReflect) Tile(m, { onPage("reflect") }, Fur.reflect) {
+                if (showReflect) Tile(m, { onPage("reflect") }) {
                     TileHead(Icons.Outlined.Insights, t.violet, "Reflect")
                     Small("See your weeks from above, with Gemini", 3)
                 } else Tile(m, { onPage("review") }) {
@@ -177,13 +185,17 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
         if (summary.recent.isNotEmpty()) item {
             Spacer(Modifier.height(gap))
             Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Recent notes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Text("All notes", style = MaterialTheme.typography.labelLarge, color = t.link, modifier = Modifier.clickable { onPage("notes") })
+                    Text("All notes", style = MaterialTheme.typography.labelLarge, color = t.link,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button) { onPage("notes") }.padding(horizontal = 10.dp, vertical = 14.dp))
                 }
-                summary.recent.forEachIndexed { i, (n, d) ->
-                    NoteListRow(n, d) { onOpenNote(n.id) }
-                    if (i < summary.recent.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 74.dp).height(1.dp).background(t.fill2))
+                // In a card like every other list (and like the Notes page), not loose on the page.
+                Column(Modifier.fillMaxWidth().softCard(t).padding(vertical = 4.dp)) {
+                    summary.recent.forEachIndexed { i, (n, d) ->
+                        NoteListRow(n, d) { onOpenNote(n.id) }
+                        if (i < summary.recent.lastIndex) Box(Modifier.fillMaxWidth().padding(start = 74.dp).height(1.dp).background(t.line))
+                    }
                 }
             }
         }
@@ -201,11 +213,11 @@ private fun BentoRow(gap: Dp, left: @Composable (Modifier) -> Unit, right: @Comp
 }
 
 @Composable
-private fun Tile(modifier: Modifier, onClick: () -> Unit, wash: List<Color>? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun Tile(modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val t = LocalTokens.current
-    // Places to go are flat (no shadow), washed in the colours of the page they open.
-    Column(modifier.pressBounce().clip(RoundedCornerShape(22.dp)).background(t.card).then(if (wash != null) Modifier.cardWash(wash) else Modifier)
-        .border(1.dp, t.line, RoundedCornerShape(22.dp)).clickable(onClick = onClick).padding(16.dp),
+    // The same white card and soft shadow as the rest of Home, so a tile stands clear of the tinted page behind it.
+    // Its colour is in its icon; a tint on the card itself only blurred it into the background.
+    Column(modifier.pressBounce().softCard(t).clickable(role = Role.Button, onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 }
 
@@ -233,10 +245,33 @@ private fun TickCircle(late: Boolean, onDone: () -> Unit) {
     val scale by animateFloatAsState(if (ticked) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "tick")
     LaunchedEffect(ticked) { if (ticked) { kotlinx.coroutines.delay(450); onDone() } }
     Box(Modifier.size(24.dp).clip(CircleShape).border(2.dp, if (ticked) t.mint else if (late) t.danger else t.fill2, CircleShape)
-        .clickable(enabled = !ticked, onClickLabel = "Mark done") { ticked = true }, contentAlignment = Alignment.Center) {
+        .clickable(role = Role.Button, enabled = !ticked, onClickLabel = "Mark done") { ticked = true }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(24.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(t.mint), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
         }
+    }
+}
+
+/** Home's top: the mascot and what Kept does, on the dark glowing card. Tapping it opens Ask; it holds no controls of its own. */
+@Composable
+private fun KeptIntro(status: String, onAsk: () -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxWidth().pressBounce().shadow(22.dp, CardRadius, ambientColor = Color(0x333D6BFF), spotColor = Color(0x448B5CF6))
+        .clip(CardRadius).background(t.ink).drawBehind {
+            drawRect(Brush.radialGradient(listOf(Fur.violet.copy(alpha = 0.55f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(40.dp.toPx(), 40.dp.toPx()), radius = 160.dp.toPx()))
+            drawRect(Brush.radialGradient(listOf(Fur.blue.copy(alpha = 0.45f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(size.width, size.height), radius = 190.dp.toPx()))
+            drawRect(Brush.radialGradient(listOf(Fur.pink.copy(alpha = 0.22f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(size.width * 0.62f, 0f), radius = 120.dp.toPx()))
+        }.clickable(role = Role.Button, onClickLabel = "Ask Kept", onClick = onAsk).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Mascot(64.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Kept remembers for you", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text("Write or say anything. Kept organises it and finds it again when you ask.", style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f))
+            }
+        }
+        Text(status, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
     }
 }
 
@@ -261,16 +296,16 @@ fun CaughtUp() {
 private fun ComingUp(s: HomeSummary, onToggle: (Long) -> Unit, onOpenNote: (Long) -> Unit, onOpen: () -> Unit) {
     val t = LocalTokens.current
     val rows = s.upcoming.take(4)
-    Column(Modifier.fillMaxWidth().pressBounce().softCard(t).clickable(onClickLabel = "Open to-dos", onClick = onOpen).padding(horizontal = 18.dp, vertical = 16.dp),
+    Column(Modifier.fillMaxWidth().pressBounce().softCard(t).clickable(role = Role.Button, onClickLabel = "Open to-dos", onClick = onOpen).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TileHead(Icons.Outlined.TaskAlt, t.amber, "Coming up")
             Spacer(Modifier.weight(1f))
-            Text(if (s.openTodos == 0) "To-dos" else "${s.openTodos} ${if (s.openTodos == 1) "to-do" else "to-dos"}", style = MaterialTheme.typography.labelMedium, color = t.link)
+            Text(if (s.openTodos == 0) "See all" else "${s.openTodos} ${if (s.openTodos == 1) "to-do" else "to-dos"}", style = MaterialTheme.typography.labelMedium, color = t.link)
         }
         if (rows.isEmpty()) Text("Nothing coming up. Tell Kept what you need to do, and when.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
         rows.forEach { a ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = if (a.noteId != null) Modifier.clickable { onOpenNote(a.noteId) } else Modifier) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = if (a.noteId != null) Modifier.clickable(role = Role.Button) { onOpenNote(a.noteId) } else Modifier) {
                 if (a.todoId != null) TickCircle(a.late) { onToggle(a.todoId) }
                 else Box(Modifier.size(24.dp).clip(CircleShape).background(t.link.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.CalendarMonth, null, tint = t.link, modifier = Modifier.size(14.dp))
@@ -296,7 +331,7 @@ private fun HealthTile(d: HealthMath.Day?, hint: String?, onClick: () -> Unit) {
     val eat = Ring(t.mint, day.target?.let { day.eaten.toFloat() / it } ?: 0f)
     val steps = Ring(t.link, day.steps.toFloat() / day.stepGoal)
     val move = Ring(t.amber, day.active.toFloat() / MOVE_GOAL_KCAL)
-    Row(Modifier.fillMaxWidth().pressBounce().softCard(t).cardWash(Fur.health, 0.10f).clickable(onClickLabel = "Open Health", onClick = onClick).padding(18.dp),
+    Row(Modifier.fillMaxWidth().pressBounce().softCard(t).clickable(role = Role.Button, onClickLabel = "Open Health", onClick = onClick).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Rings(listOf(eat, steps, move), 124.dp)
         Spacer(Modifier.width(18.dp))
