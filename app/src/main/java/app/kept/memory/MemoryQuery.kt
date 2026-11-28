@@ -7,8 +7,9 @@ import ai.relatedb.Relationship
 /**
  * Runs a Cypher query against the memory file and returns the graph it found, for the memory browser.
  *
- * Read-only: a query that would change memory (CREATE, MERGE, SET, DELETE, REMOVE, DROP, …) is refused before it
- * runs. Memory's own writes keep facts, their evidence and their history in step; a hand-written change would not.
+ * A query that would change memory (CREATE, MERGE, SET, DELETE, REMOVE, DROP, …) is refused unless the caller says the
+ * user confirmed it. Memory's own writes keep facts, their evidence and their history in step; a hand-written change
+ * does not, and it can't be undone.
  */
 object MemoryQuery {
     /** A node as stored: its element id, labels, and properties as text (embeddings left out, long values cut). */
@@ -28,8 +29,8 @@ object MemoryQuery {
      */
     data class Result(val nodes: List<GraphNode>, val relationships: List<GraphRelationship>, val rows: Int, val values: List<String>)
 
-    /** The query was not run because it would change memory; [message] says so in plain words. */
-    class ReadOnlyException(val clause: String) : IllegalArgumentException("This box only reads memory, and $clause would change it.")
+    /** The query was not run because it would change memory and was not confirmed; [clause] is what would, e.g. "DELETE". */
+    class ReadOnlyException(val clause: String) : IllegalArgumentException("$clause would change memory. Confirm it first.")
 
     private val WRITES = Regex("(?i)\\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|FOREACH|LOAD\\s+CSV|CALL)\\b")
     // Long lists of numbers, useless on screen.
@@ -44,17 +45,18 @@ object MemoryQuery {
     }
 
     /**
-     * Runs a read-only Cypher query on the memory graph.
+     * Runs a Cypher query on the memory graph.
      *
      * @param cypher The query, e.g. "MATCH (e:Entity)-[r:SUBJECT_OF]->(f:Fact) RETURN e, r, f LIMIT 50".
      * @param params Values for `$name` placeholders, e.g. mapOf("id" to "4:abc:12").
+     * @param allowWrites True only after the user confirmed a query that changes memory; each statement commits at once.
      * @return The nodes and relationships found (also those inside returned paths and lists), or the first rows as
      *     text for a query that returns values. All empty if nothing matches.
-     * @throws ReadOnlyException If the query would change memory.
+     * @throws ReadOnlyException If the query would change memory and [allowWrites] is false.
      * @throws ai.relatedb.RelateException If the query is not valid Cypher or fails.
      */
-    suspend fun run(memory: KeptMemory, cypher: String, params: Map<String, Any?> = emptyMap()): Result {
-        writeClause(cypher)?.let { throw ReadOnlyException(it) }
+    suspend fun run(memory: KeptMemory, cypher: String, params: Map<String, Any?> = emptyMap(), allowWrites: Boolean = false): Result {
+        if (!allowWrites) writeClause(cypher)?.let { throw ReadOnlyException(it) }
         val rows = memory.use { it.client.db.runRaw(cypher.trim().trimEnd(';'), params) }
         val nodes = LinkedHashMap<String, GraphNode>()
         val rels = LinkedHashMap<String, GraphRelationship>()

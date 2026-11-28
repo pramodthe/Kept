@@ -25,7 +25,7 @@ Kept also **controls the phone** when you talk to it: "turn on the flashlight", 
 
 It also keeps a **private health log**: snap a meal and Gemini estimates its calories and nutrition; steps and active calories come from Health Connect; your profile, goals and history stay on the phone.
 
-Raw text never leaves the phone. The cloud only ever sees redacted text, or no content at all. The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
+Names never leave the phone: the cloud only ever sees text with every name replaced by a token, or no content at all. Notes about health are never sent, and you can keep all organising on the phone (**You → Organise notes with cloud Gemini**). The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
 
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
@@ -67,7 +67,7 @@ Second-brain templates make you the librarian: you file, tag and link every page
 | Second brain | What Kept does | How |
 |---|---|---|
 | **Capture** | Anything, in seconds, with no organising | Text, voice (on-device speech-to-text), share sheet (text, images, PDFs), photos and documents (on-device OCR + Nano with the image) |
-| **Organise** | Turns notes into a context graph automatically | Nano proposes facts, people and typed relationships; code checks every one against the exact quote and the **Kept Life Ontology**; LadybugDB (Cypher) stores it |
+| **Organise** | Turns notes into a context graph automatically | Nano proposes facts, people and typed relationships; code checks every one against the exact quote and the **Kept Life Ontology**. Long-term memory ([relate-memory](https://github.com/pramodthe/relate-memory), one embedded graph file) also keeps entities, facts with their history and your preferences, queryable in Cypher |
 | **Distil** | Knows what's true now, what changed, why, and what was kept | Supersession (`valid_to` + `supersedes` links), decision traces (`because`, `led_to`, `fulfils`), daily brief |
 | **Express** | Answers and acts | Cited answers; generated screens (A2UI) with cards, charts, tables and **forms**; reminders and calendar events you confirm; everything audited and undoable |
 
@@ -330,32 +330,20 @@ Gemini Nano on the phone answers from a handful of notes, so it can say when the
 
 <br clear="right">
 
-### Memory: the context graph
+### Memory: a graph browser
 
-<img src="docs/screenshots/graph-inspector.png" width="240" align="right" alt="Exploring You, then Priya, then one of her memories">
+The graph screen is a small **graph browser over Kept's long-term memory**, in the manner of the Neo4j Browser: you write a Cypher query, and it draws the nodes and relationships that come back, exactly as they are stored.
 
-The graph screen is an **explorer that works like the Neo4j Browser**: you start from one node and walk the graph by expanding nodes.
-
-- **Start from** You, one of the people you mention most, or **Everyone** (every person, place or organisation with a typed relationship). An answer's "Show on graph" starts from the people in that answer.
-- **Three kinds of node**, so you can walk the whole context graph, not just a contact list:
-  - **people, places, organisations, projects, health items and things**, coloured by label;
-  - **memories** (facts), coloured by type: Decision, Event, Commitment, Purchase…;
-  - **notes** (grey squares), the original words.
-- **Tap a node** to select it. A grey ring appears around it with three actions, as in Neo4j: **expand** (top), **open** (right) and **hide** (left). A panel below shows its label and properties. **Double-tap** expands a node directly.
-- **Expanding** brings in the neighbours:
-  - a person, place or thing: its typed relationships ("friends", "sister of", "works at") and the six newest memories it appears in (the panel says how many more there are);
-  - a memory: who and what it involves, the memories it is linked to (**replaces**, **led to**, **because**, **fulfils**) and the note it came from;
-  - a note: every memory Kept took from it.
-
-  Expand again to **collapse**: neighbours that hang only off that node are removed.
-- **A live force layout** settles new nodes around their parent, and the camera glides to the node you expanded. **Drag** a node to move it; it stays pinned (small black dot). Pinch or use **+ / − / fit** to zoom, and drag the background to pan.
-- **Breadcrumb**: the nodes you expanded, in order (You › Priya › Bought a thank-you book). Tap one to fly back to it.
-- **Overview**: the node labels and relationship types on screen, with counts.
-- **Time** (clock button): a month scrubber shows the graph as it was then. Nodes appear from their first mention, and relationships only while they were valid.
-- Tap a relationship line to see the sentence, your exact quote, since when it has held, and who found it (a rule, Gemini Nano checked on the phone, or you). **Remove — this is wrong** rejects it for good; re-extraction never adds it back.
+- **A Cypher box with Run.** It opens with the entities and the facts between them. Ready-made queries sit below it: Entities and facts, Messages and facts, Preferences, No longer true, Everything.
+- **The result is the graph.** A node is a circle coloured by its label (`Entity`, `Fact`, `Message`, `Preference`, `Conversation`…); a relationship is an arrow labelled with its stored type (`SUBJECT_OF`, `OBJECT`, `STATES`, `MENTIONS`…). A name is a property of a node; it is only used as the circle's caption.
+- **Node details.** Tap a node to see its label, its `<id>` and every stored property. A grey ring offers **expand** and **hide**; a Message node can also open the note it came from.
+- **Relationship details.** Tap an arrow to see its type, the pattern `(a)-[:TYPE]->(b)`, its `<id>` and properties.
+- **Results overview**: how many nodes of each label and relationships of each type came back. Tap a label to hide or show it.
+- **Expand** (or double-tap) runs a neighbours query for that node and adds what it is connected to. Expand again to collapse.
+- **A live force layout** settles the graph; drag a node to move and pin it, pinch or use **+ / − / fit** to zoom.
+- **A query that returns values** (`RETURN count(n)`) shows its rows instead of a graph.
+- **A query that changes memory** (`CREATE`, `SET`, `DELETE`…) asks first: it happens at once and can't be undone.
 - The list view (top-right button) groups people, places, organisations, projects, health items and things.
-
-<br clear="right">
 
 ### Person page
 
@@ -418,6 +406,9 @@ Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-on
 | Task | Input | Route | Output |
 |---|---|---|---|
 | Extract facts, people, relationships | raw note | `ONLY_ON_DEVICE` | `Extraction` (`@Generable`) |
+| Memory: list the names in a new note | raw note | `ONLY_ON_DEVICE` | `SpottedNames` (`@Generable`) |
+| Memory: extract entities, relations, preferences | note with every name replaced by a token | `ONLY_IN_CLOUD` (`gemini-3.8-flash`, lowest thinking level) | JSON, names put back on the phone |
+| Memory: the same, for a note that mentions health, or with cloud organising off | raw note | `ONLY_ON_DEVICE` | `MemExtraction` (`@Generable`) |
 | Structure a receipt photo | OCR text + **bitmap** | `ONLY_ON_DEVICE` | `ReceiptFields` |
 | Parse a question | raw question | `ONLY_ON_DEVICE` | `ParsedQuery` |
 | Propose an action | raw request | `ONLY_ON_DEVICE` | `AgentCall` → validated on-device |
@@ -456,7 +447,7 @@ flowchart LR
     Q --> X[Gemini Nano<br/>ONLY_ON_DEVICE extraction]
     X --> V[Validator + RelationRules<br/>exact quotes · ontology · script checks]
     V --> G[(Room record · FTS4 · vectors)]
-    G --> CG[(Context graph<br/>LadybugDB · Cypher<br/>Kept Life Ontology)]
+    G --> CG[(Context graph<br/>read from Room<br/>Kept Life Ontology)]
     CG --> T[Supersession + decision traces<br/>what changed · why · kept]
     T --> B[Daily brief]
     A[Ask · text or voice] --> RT{Router<br/>rules + Nano}
@@ -484,7 +475,8 @@ flowchart LR
 ```
 
 - **Pipeline:** notes are saved first, then processed by a durable Room job queue (it survives process death and uses dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains extraction jobs then. Nano enforces a burst rate limit; the queue pauses and resumes automatically.
-- **Context graph:** an embedded **LadybugDB** (Cypher) graph compiled for Android arm64. Its schema is generated from the **Kept Life Ontology**: typed classes (Person, Organization, Place…) and one relationship table per predicate, so the database itself refuses an edge the ontology forbids. Room stays the record (notes, facts, evidence spans, jobs). See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
+- **Context graph:** typed classes (Person, Organization, Place…) and typed relationships from the **Kept Life Ontology**, kept in Room (notes, facts, evidence spans, jobs) and walked in memory for "how is X connected to Y".
+- **Long-term memory:** [relate-memory](https://github.com/pramodthe/relate-memory) on an embedded **Relate** graph file (`memory.rl`, Cypher), built for Android arm64. Every note and chat turn is saved as a message, searchable by meaning. Facts are graph nodes with an evidence quote checked against the message; a changed or corrected fact ends the old one and keeps it as history. Ask recalls from it before answering and records how each answer was reached, so a thumbs-down can show the facts it relied on. See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
 - **Model proposes, code verifies:**
   - Nano proposes facts and relationships; code keeps only those grounded in an exact quote, allowed by the ontology, and supported by the wording.
   - A fact summary written in a different writing system from the note (for example Chinese characters in an English note) is replaced by your own quote. Facts stored before this check are repaired at start-up.
@@ -555,8 +547,9 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
   - answer fallback over redacted sources;
   - the GenUI writer's request, with names as tokens, plus the data **shape** (no values);
   - a **meal photo** when you log a meal from a photo (your choice, no consent step: a plate identifies no one). Only the photo goes, never your profile, weight, goals or food history;
-  - a typed meal description, redacted.
-- **Never leaves the phone:** your health profile, goals, food log, weight, steps and Health Connect data. Health questions are answered by code or by Gemini Nano on the phone.
+  - a typed meal description, redacted;
+  - the text of an ordinary note, for memory's fact extraction, **with every name replaced by a token**: Gemini Nano lists the names in the note on the phone, a rule adds capitalised words it missed, and a note the phone can't check is not sent. Turn this off in **You** to organise everything on the phone (less accurately: 0.37 against 0.90 facts F1 on a 28-message gold set).
+- **Never leaves the phone:** your health profile, goals, food log, weight, steps and Health Connect data. Health questions are answered by code or by Gemini Nano on the phone. A note that mentions health (a wide word list, plus medical and prescription documents) is organised by Gemini Nano only.
 - **Checkable:** the [privacy ledger](#the-privacy-ledger) shows every payload, exactly as sent.
 - **What we don't claim:** anonymity of topic. The cloud can learn that *someone* asked about spending. Redaction relies on names Kept knows.
 - **Free-tier quota:** the cloud writer can hit the Gemini API's per-minute limit. Kept then keeps its on-device screen.
@@ -573,6 +566,13 @@ Requirements:
 git clone https://github.com/pramodthe/Kept.git && cd Kept
 echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
 ./gradlew :app:installDebug
+```
+
+Kept's memory library has no Maven package yet, so it is built from its own repository, expected next to this one:
+
+```bash
+git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywhere: set relateMemory.dir=<path>/kotlin in local.properties
+(cd ../learn_neo4j/kotlin && scripts/build-relate-android.sh)          # once, about 10 minutes: NDK r30, rustup and cargo-ndk
 ```
 
 **Release build:** `./gradlew :app:assembleRelease` gives `app/build/outputs/apk/release/app-release.apk`. It is signed with your own key when a `keystore.properties` file sits at the project root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; never committed), otherwise with the debug key, which is fine for installing and judging but not for a store. Release builds ignore the `adb` test hooks (adding notes, loading the demo, benchmarks) unless they come from Kept's own screens.
@@ -592,12 +592,13 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 210 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 277 JVM tests:
    - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
    - validator (including the script check), ontology, relation rules, supersession, traces, brief;
-   - GenUI gate, redaction, verifier, dates.
+   - GenUI gate, redaction, verifier, dates;
+   - memory: name spotting, restoring names, health-note rules, the graph browser's model and read-only check, graph paths.
 5. **Launch shortcuts** (useful for demos and benchmarks):
 
    | Command | Does |
@@ -608,7 +609,7 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
 
    Or use Home → ⋯ → *Model lab*.
 
-The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and LadybugDB is built for arm64).
+The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and Relate is built for arm64).
 
 ## Project layout
 
@@ -619,7 +620,9 @@ app/src/main/java/app/kept/
   ai/                    Firebase AI Logic client, prompts, @Generable schemas, FunctionGemma (LiteRT-LM)
   pipeline/              durable job queue, foreground drainer, OCR and embedding workers
   extract/               Validator (quotes, script check), RelationRules, Supersession, Traces, SummaryRepair, DocReader (document types)
-  graph/                 Kept Life Ontology, LadybugDB schema and sync, path queries
+  graph/                 Kept Life Ontology, relationships and path queries over Room
+  memory/                relate-memory: adapters (EmbeddingGemma, Gemini Nano, cloud Gemini with names hidden),
+                         the one memory file, note and chat ingestion, Ask recall, Cypher queries
   retrieval/             hybrid ranker, context packet, AskEngine, answer verifier, DocFinder (typed document retrieval)
   genui/                 Gatherer (dataset), GenUiEngine (writer + gate + compile), daily Brief
   agent/                 Router, GeneralAgent; Kept-action agent (allowlist, dates, audit, undo)
@@ -643,12 +646,12 @@ testdata/maya/           the synthetic golden set
 
 | Area | State |
 |---|---|
-| Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
+| Capture, durable pipeline, extraction, context graph, supersession, decision traces, daily brief | Working on the reference device |
 | Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
 | Router + device agent (22 phone tools, several steps per message, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
 | Health: profile and goals, meals from a photo (Gemini in the cloud, Nano fallback) or words, Health Connect + step counter, weight, health agent | Working on the reference device; photo estimates not yet benchmarked |
 | UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
-| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
+| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `fb-ailogic26vrt-3254` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
 | Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
 
@@ -657,7 +660,7 @@ testdata/maya/           the synthetic golden set
 - Code, specs and benchmark harnesses were written with the help of an AI coding assistant (Claude Code), directed and reviewed by the author. No app templates were used.
 - Libraries:
   - Firebase AI Logic;
-  - LadybugDB (MIT, embedded graph database; built from source for Android, see `scripts/build-ladybug-android.sh`);
+  - [relate-memory](https://github.com/pramodthe/relate-memory) (the author's own agent-memory library) on Relate 1.4.0, an embedded graph database, built from source for Android (see relate-memory's `kotlin/scripts/build-relate-android.sh`);
   - Jetpack A2UI (`androidx.a2ui`), Jetpack Compose / Material 3, Room, WorkManager;
   - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization;
   - LiteRT-LM (`com.google.ai.edge.litertlm`) for FunctionGemma. The model itself is not bundled: it is subject to the Gemma Terms of Use and added by the user.

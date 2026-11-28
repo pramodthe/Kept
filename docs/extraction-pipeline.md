@@ -12,7 +12,7 @@ flowchart TD
   V --> RR[RelationRules<br/>deterministic patterns]
   RR --> ER[EntityResolver<br/>aliases · nicknames · You]
   ER --> W[ExtractionWriter<br/>one Room transaction]
-  W --> S[ContextGraph.syncNote<br/>LadybugDB typed tables]
+  W --> S[Supersession and traces<br/>links between facts in Room]
   W --> EM[EmbedWorker<br/>EmbeddingGemma 256-d]
   M[RelationMaintenance<br/>re-check stored edges when rules improve] --> W
 ```
@@ -28,7 +28,7 @@ flowchart TD
 | Rules | `extract/RelationRules.kt` (`extract`) | High-precision patterns add edges the model missed, with `source = rule`: Mum/Dad, Aunt/Uncle X, "X's sister is called Y", "my friend X", "X, my manager". |
 | Entity resolution | `extract/EntityResolver.kt` | Aliases and nicknames (Pri → Priya), merge decisions, and the protected self entity "You". Fuzzy matches go to review. |
 | Write | `extract/Extractor.kt` (`ExtractionWriter`) | One transaction replaces the note's model facts and relations (user edits are never touched), stores evidence spans, and removes orphans. |
-| Graph sync | `graph/ContextGraph.kt` | Mirrors the note into LadybugDB: each entity goes into its class table, facts link by `INVOLVES` with a role, relations become typed edges. The schema refuses edges outside the ontology. |
+| Graph | `graph/ContextGraph.kt` | Reads relationships and finds paths between entities straight from Room (there is no separate graph database any more). |
 | Maintenance | `extract/RelationMaintenance.kt` | When `RelationRules.VERSION` changes, stored edges are re-checked and rule edges added. No model calls are needed. |
 
 **Design principle: the model proposes, code verifies.** A small on-device model invents relationships freely; on its own, 6.5% of its edges were right. Every proposed edge has to pass grounding, the ontology and evidence checks. Together with the rules, that brings precision to 93.3% (B10.1).

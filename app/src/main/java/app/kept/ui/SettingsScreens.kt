@@ -3,6 +3,7 @@ package app.kept.ui
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Widgets
@@ -255,6 +256,16 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
             YouRow(Icons.Outlined.Visibility, t.violet, "Preview Kept Home", "See it without changing your home screen", onClick = {
                 ctx.startActivity(android.content.Intent(ctx, app.kept.launcher.HomeActivity::class.java))
             })
+            // Where facts are extracted for memory. Only offered when there is a cloud to use.
+            if (graph.cloudConfigured) {
+                var cloudFacts by remember { mutableStateOf(app.kept.memory.MemoryPrefs.where(ctx) == app.kept.memory.KeptChatModel.Where.CLOUD) }
+                YouSwitch(Icons.Outlined.Cloud, t.link, "Organise notes with cloud Gemini",
+                    "More accurate. Names are hidden on this phone first, and notes about health always stay on the phone. Off: everything is organised on the phone.",
+                    cloudFacts) { on ->
+                    app.kept.memory.MemoryPrefs.setWhere(ctx, if (on) app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE)
+                    cloudFacts = on
+                }
+            }
             YouSwitch(Icons.Outlined.WbSunny, t.amber, "Morning brief", "At 8:00, a notification with what Kept suggests today. Made on this phone.", morning) { on ->
                 if (on && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)

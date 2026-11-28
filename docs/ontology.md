@@ -5,7 +5,7 @@ The context graph is only as good as its ontology: the agreed list of **what kin
 ```mermaid
 flowchart LR
   O[Ontology.kt<br/>classes · relationships · domain/range ·<br/>symmetry · inverses · cardinality ·<br/>qualifiers · evidence wording]
-  O --> DDL[LadybugDB schema<br/>typed node + rel tables]
+  O --> DDL[Relationship checks<br/>domain and range per predicate]
   O --> VAL[Validator<br/>vocabulary · synonyms · inverse swaps ·<br/>range inference]
   O --> RULES[RelationRules<br/>evidence + domain/range checks]
   O --> Q[Graph queries<br/>labels · edge types]
@@ -75,7 +75,7 @@ CREATE REL TABLE WORKS_AT(FROM Person TO Organization, FROM Person TO Project, F
 CREATE REL TABLE FRIEND_OF(FROM Person TO Person, …);
 ```
 
-On the reference phone, trying to store "Halcyon (an Organization) is a friend of a Person" is refused by LadybugDB itself:
+On the reference phone, trying to store "Halcyon (an Organization) is a friend of a Person" was refused by the graph database Kept used at the time (LadybugDB, since removed; the Validator now makes the same check):
 
 ```
 Binder exception: Query node a violates schema. Expected labels are Person.

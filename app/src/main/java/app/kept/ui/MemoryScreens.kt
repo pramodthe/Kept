@@ -129,7 +129,7 @@ fun typeColor(type: String, @Suppress("UNUSED_PARAMETER") dark: Boolean = false)
 private fun Color.darker() = Color(red * 0.78f, green * 0.78f, blue * 0.78f, alpha)
 
 /** What one run of a query gave: a graph to draw, or rows of values, or the error it failed with. */
-private data class QueryOutcome(val view: MemoryMap.View?, val rows: Int, val values: List<String>, val error: String?)
+private data class QueryOutcome(val view: MemoryMap.View?, val rows: Int, val values: List<String>, val error: String?, val changed: Boolean = false)
 
 /** Memory: a graph browser over long-term memory (a Cypher query and the graph it returns), or a list. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -167,14 +167,24 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
             var runs by remember { mutableIntStateOf(0) }
             val scope = rememberCoroutineScope()
             val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            // A query that changes memory runs only after the user confirms it below; [confirmed] holds that one query.
+            var confirmed by remember { mutableStateOf<String?>(null) }
+            var asking by remember { mutableStateOf<String?>(null) }   // the write clause being asked about, e.g. "DELETE"
             val outcome by produceState<QueryOutcome?>(null, query, runs) {
                 value = null
                 value = try {
-                    val r = app.kept.memory.MemoryQuery.run(graph.memory, query)
-                    QueryOutcome(MemoryMap.of(r), r.rows, r.values, null)
+                    val writes = app.kept.memory.MemoryQuery.writeClause(query) != null
+                    val r = app.kept.memory.MemoryQuery.run(graph.memory, query, allowWrites = writes && confirmed == query)
+                    if (writes) confirmed = null   // one confirmation runs the query once
+                    QueryOutcome(MemoryMap.of(r), r.rows, r.values, null, changed = writes)
                 } catch (e: Exception) { QueryOutcome(null, 0, emptyList(), e.message ?: e.javaClass.simpleName) }
             }
-            fun run(text: String) { draft = text; query = text; runs++; hiddenKinds = emptySet(); keyboard?.hide() }
+            fun run(text: String) { asking = null; draft = text; query = text; runs++; hiddenKinds = emptySet(); keyboard?.hide() }
+            /** Run from the box: a query that would change memory is asked about first. */
+            fun runTyped() {
+                val clause = app.kept.memory.MemoryQuery.writeClause(draft)
+                if (clause == null) run(draft) else { asking = clause; keyboard?.hide() }
+            }
 
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.foundation.text.BasicTextField(
@@ -188,7 +198,20 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Run", style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { run(draft) }.padding(horizontal = 18.dp, vertical = 12.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { runTyped() }.padding(horizontal = 18.dp, vertical = 12.dp))
+            }
+            asking?.let { clause ->
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp).clip(RoundedCornerShape(16.dp)).background(t.dangerBg)
+                    .padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This query changes memory ($clause). It happens at once and can't be undone. Kept's notes are not touched, but facts you change here may lose their evidence or history.",
+                        style = MaterialTheme.typography.bodySmall, color = t.danger)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Run it", style = MaterialTheme.typography.labelLarge, color = Color.White,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(t.danger).clickable(role = Role.Button) { confirmed = draft; run(draft) }.padding(horizontal = 16.dp, vertical = 10.dp))
+                        Text("Cancel", style = MaterialTheme.typography.labelLarge, color = t.text,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(t.card).clickable(role = Role.Button) { asking = null }.padding(horizontal = 16.dp, vertical = 10.dp))
+                    }
+                }
             }
             // Ready-made queries, to start from.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 10.dp),
@@ -213,13 +236,15 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
             Box(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp).softCard(t)) {
                 val o = outcome
                 val view = o?.view
+                // A result with no graph (values, nothing, or an error) clears the overview of the one before.
+                androidx.compose.runtime.LaunchedEffect(o) { if (o != null && (o.view == null || o.view.nodes.isEmpty())) { labelCounts = emptyList(); relCounts = emptyList(); onScreen = 0 to 0 } }
                 when {
                     o == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     o.error != null -> Text(o.error, color = t.danger, style = MaterialTheme.typography.bodyMedium,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.align(Alignment.TopStart).padding(18.dp))
                     view == null || view.nodes.isEmpty() -> Column(Modifier.align(Alignment.TopStart).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // A query that returns values, not a graph: show the rows.
-                        Text(if (o.rows == 0) "The query returned nothing." else "${o.rows} ${if (o.rows == 1) "row" else "rows"}, no nodes to draw.",
+                        Text(if (o.changed && o.rows == 0) "Done. Memory was changed; the query returned nothing to draw." else if (o.rows == 0) "The query returned nothing." else "${o.rows} ${if (o.rows == 1) "row" else "rows"}, no nodes to draw.",
                             style = MaterialTheme.typography.bodyMedium, color = t.muted)
                         o.values.forEach { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
                     }

@@ -207,6 +207,8 @@ Edges:  FactEntity      fact ── involves(role) ──> entity          — p
 Time:   every Fact and Relation has valid_from / valid_to (null = true now)
 ```
 
+> **Update, 2026-11-28:** LadybugDB has been removed. The context graph is read straight from Room, and long-term memory lives in relate-memory on an embedded Relate file. The text below records the earlier design.
+
 **Engine: LadybugDB** (the maintained successor of Kùzu; MIT; embedded, in-process, Cypher) compiled for Android arm64 with the NDK (`scripts/build-ladybug-android.sh`, JNI via its Java API without Arrow). The graph lives in its own database directory in app-private storage. **Room keeps app records** (notes, jobs, ledger, to-dos, audit log) and the FTS/vector search indexes; **LadybugDB owns the context graph**. Extraction writes to both in one pipeline step; graph questions (paths, subgraphs, current state, decision chains) are Cypher queries.
 
 **Ontology (Kept Life Ontology v1).** `graph/Ontology.kt` is the single source of truth for classes, relationships, domain/range, symmetry, inverses, cardinality (functional predicates), family qualifiers, evidence wording, fact roles and LINK kinds, mapped to schema.org / FOAF / PROV-O / OWL-Time. The graph schema, Validator, RelationRules, graph queries and B10 matching are generated from or read from it; a unit test keeps the extraction prompt in step. Full description: [`docs/ontology.md`](../docs/ontology.md). Changing the ontology bumps `Ontology.VERSION`, which rebuilds the graph from Room (≈ 2 s, lossless).
