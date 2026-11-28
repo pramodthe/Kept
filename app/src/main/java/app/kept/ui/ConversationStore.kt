@@ -62,6 +62,8 @@ object ConversationStore {
         val savedNoteId: Long? = null, val savedText: String? = null, val savedPhoto: String? = null, val savedUndone: Boolean = false,
         /** Anything else, as one line: a phone command's result, a health answer, a general answer, an offered reminder. */
         val reply: String? = null, val replyFoot: String? = null,
+        /** Memory's record of an answer and the user's verdict on it ("up" or "down"). */
+        val trace: String? = null, val feedback: String? = null,
     )
 
     private fun file(c: Context) = File(c.filesDir, FILE)
@@ -144,6 +146,7 @@ object ConversationStore {
             screen = screen?.messages, screenSource = screen?.source,
             savedNoteId = t.saved?.noteId, savedText = t.saved?.text, savedPhoto = t.saved?.photoPath, savedUndone = t.saved?.undone ?: false,
             reply = t.pastReply ?: summary(t), replyFoot = t.pastFoot ?: summaryFoot(t),
+            trace = (o as? AskOutcome.Answer)?.traceId, feedback = t.feedback,
         )
     }
 
@@ -212,7 +215,7 @@ object ConversationStore {
         marker = s.marker
         outcome = when {
             s.answer != null -> AskOutcome.Answer(s.answer, runCatching { Source.valueOf(s.source ?: "") }.getOrDefault(Source.ON_DEVICE),
-                s.cites.map(::citation), s.cited.toSet(), emptyMap(), 0)
+                s.cites.map(::citation), s.cited.toSet(), emptyMap(), 0, traceId = s.trace)
             s.found -> AskOutcome.Found(s.cites.map(::citation), emptyMap())
             s.docs != null -> AskOutcome.Documents(DocQuery(about = s.docAbout, label = s.docLabel ?: "item", newest = s.docNewest),
                 s.docs.map { d -> FoundDoc(d.noteId, d.kind, d.type, d.title, d.date, d.mediaPath, d.merchant, d.total,
@@ -225,5 +228,6 @@ object ConversationStore {
         saved = s.savedNoteId?.let { SavedTurn(it, s.savedText.orEmpty(), s.savedPhoto, reading = false).also { sv -> sv.undone = s.savedUndone } }
         pastReply = s.reply
         pastFoot = s.replyFoot
+        feedback = s.feedback
     }
 }

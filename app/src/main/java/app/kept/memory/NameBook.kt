@@ -12,6 +12,10 @@ interface NameBook {
     suspend fun add(names: List<NameSpotter.Name>)
 }
 
+/** The book's names as entities to hide in a cloud request, longest name first. Empty if the book is empty. */
+suspend fun NameBook.scope(): List<app.kept.privacy.ScopeEntity> = all().sortedByDescending { it.text.length }
+    .mapIndexed { i, n -> app.kept.privacy.ScopeEntity(id = -1L - i, type = n.type, canonical = n.text, aliases = listOf(n.text)) }
+
 /** A name book that lasts as long as the object: for tests and throwaway runs. */
 class InMemoryNameBook : NameBook {
     private val names = ConcurrentHashMap<String, NameSpotter.Name>()

@@ -43,6 +43,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.IconButton
@@ -136,6 +138,10 @@ class Turn(val question: String, photo: String? = null, val at: Long = System.cu
     var health by mutableStateOf<HealthTurn?>(null)
     /** The second and later steps when one message became several phone commands. */
     val moreDevices = androidx.compose.runtime.mutableStateListOf<DeviceTurn>()
+    /** The user's verdict on this answer: "up", "down" or null. */
+    var feedback by mutableStateOf<String?>(null)
+    /** After a thumbs-down: the stored facts the answer relied on, each with whether it is still current. */
+    var factsUsed by mutableStateOf<List<Pair<String, Boolean>>?>(null)
     /** Loaded from the saved conversation: shown as it was, with citations opening their notes. */
     var restored = false
     /** "Asking about: …" — where a note or insight was pinned; drawn as a marker in the stream, not a question. */
@@ -850,10 +856,62 @@ private fun KeptSide(graph: AppGraph, turn: Turn, onCite: (Citation) -> Unit, on
         }
         if (meta.isNotEmpty() && !turn.busy) Text(meta.joinToString(". ") + ".", style = MaterialTheme.typography.bodySmall, color = t.faint,
             modifier = Modifier.padding(start = ReplyIndent + 4.dp, end = 12.dp))
+        (o as? AskOutcome.Answer)?.traceId?.takeIf { !turn.busy }?.let { AnswerFeedback(graph, turn, it) }
         // R7.8: the phone's model saw a handful of notes; a question about weeks or months gets Reflect's whole view.
         if (onReflect != null && !turn.busy && (o is AskOutcome.Answer || o is AskOutcome.NotFound) &&
             app.kept.agent.RouterRules.spansWeeks(turn.question)) Box(Modifier.padding(top = 4.dp, start = ReplyIndent)) { ReflectOffer { onReflect(turn.question) } }
     }
+}
+
+/**
+ * Thumbs up and down under an answer. The verdict goes to memory, which uses it when a similar question comes up; after a
+ * thumbs-down the stored facts the answer relied on are listed, so the user can see which one was wrong.
+ */
+@Composable
+private fun AnswerFeedback(graph: AppGraph, turn: Turn, traceId: String) {
+    val t = LocalTokens.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun send(verdict: String) {
+        val next = if (turn.feedback == verdict) null else verdict   // tapping the same one again clears it
+        turn.feedback = next
+        if (next != "down") turn.factsUsed = null
+        scope.launch {
+            val used = runCatching { graph.chatMemory.feedback(traceId, next) }.onFailure { android.util.Log.w("Kept", "feedback failed", it) }.getOrNull()
+            if (next == "down" && turn.feedback == "down") turn.factsUsed = used.orEmpty()
+        }
+    }
+    @Composable fun Thumb(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) tint.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = if (on) tint else t.muted, modifier = Modifier.size(18.dp))
+        }
+    }
+    Column(Modifier.padding(start = ReplyIndent - 6.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Thumb(Icons.Outlined.ThumbUp, "Right answer", turn.feedback == "up", t.ok) { send("up") }
+            Thumb(Icons.Outlined.ThumbDown, "Wrong answer", turn.feedback == "down", t.danger) { send("down") }
+        }
+        turn.factsUsed?.let { used ->
+            Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (used.isEmpty()) "Thanks. This answer came from your notes, not from a stored fact." else "Thanks. This answer relied on these stored facts:",
+                    style = MaterialTheme.typography.bodySmall, color = t.muted)
+                used.forEach { (fact, current) ->
+                    Text("• " + FactWords.plain(fact) + if (current) "" else " (no longer current)", style = MaterialTheme.typography.bodySmall, color = t.text)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Turns a stored fact into plain words: "Anna RESIDES_AT Lewes" becomes "Anna resides at Lewes", and memory's name for
+ * the writer, "user", becomes "you".
+ */
+internal object FactWords {
+    private val TYPE = Regex("\\b[A-Z]+(?:_[A-Z]+)+\\b|\\b[A-Z]{4,}\\b")
+    private val WRITER = Regex("\\buser\\b")
+    fun plain(fact: String): String = WRITER.replace(TYPE.replace(fact) { it.value.lowercase().replace('_', ' ') }, "you")
+        .replaceFirstChar { it.uppercase() }
 }
 
 /** Kept's reply bubble; [n] citations are tappable. */

@@ -10,6 +10,7 @@ import app.kept.data.KeptDatabase
 import app.kept.data.Note
 import app.kept.extract.ExtractionWriter
 import app.kept.extract.Extractor
+import app.kept.memory.scope
 import app.kept.pipeline.EmbedWorker
 import app.kept.pipeline.ForegroundDrainer
 import app.kept.pipeline.JobQueue
@@ -70,7 +71,10 @@ class AppGraph private constructor(val context: Context) {
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
     val ranker = HybridRanker(db, embedder, vectorIndex, contextGraph = contextGraph)
-    val ask = AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, graph = contextGraph)
+    val ask: AskEngine by lazy {
+        AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, graph = contextGraph,
+            memory = chatMemory, moreScope = { memoryNames.scope() })
+    }
     val cloud = app.kept.privacy.CloudFeatures(db, ai)
     val reminders = app.kept.agent.ReminderScheduler(context)
     val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->
@@ -84,8 +88,9 @@ class AppGraph private constructor(val context: Context) {
     val medicines = app.kept.health.Medicines(db)
     /** Memory's LLM: Gemini Nano on the phone unless the user chose cloud Gemini (names hidden first). */
     val memoryIndex = app.kept.memory.MemoryIndexDatabase.create(context).index()
+    val memoryNames = app.kept.memory.StoredNameBook(memoryIndex)
     val memoryModel = app.kept.memory.KeptChatModel(ai, db.ledger(),
-        scope = { app.kept.privacy.Redactor.scopeFrom(db.retrieval().aliases()) }, names = app.kept.memory.StoredNameBook(memoryIndex),
+        scope = { app.kept.privacy.Redactor.scopeFrom(db.retrieval().aliases()) }, names = memoryNames,
         // Without a Firebase project there is no cloud: everything is extracted on the phone.
         where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE })
     /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
@@ -93,6 +98,9 @@ class AppGraph private constructor(val context: Context) {
     /** Saves notes and chat turns to memory; their facts are extracted by the foreground drainer. */
     val memoryIngest = app.kept.memory.MemoryIngest(memory, memoryModel, memoryIndex, docType = { db.docs().get(it)?.type },
         onQueued = { queue.notify(ForegroundDrainer.MEMORY_WAKE) })
+
+    /** Memory for Ask: recall before an answer, a trace of how it was answered, thumbs up and down. */
+    val chatMemory = app.kept.memory.ChatMemory(memory, memoryIndex)
 
     /** Memory work that must not hold up the caller (saving embeds the text, about a second); failures are logged. */
     fun toMemory(what: String, block: suspend app.kept.memory.MemoryIngest.() -> Unit) {

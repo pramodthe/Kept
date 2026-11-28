@@ -123,8 +123,7 @@ class KeptChatModel(
         // Names found in earlier messages come back in later prompts (as earlier messages and known facts), so every
         // name ever found is hidden, not only this message's.
         names.add(NameSpotter.merge(text, listed))
-        val hidden = names.all().sortedByDescending { it.text.length }
-            .mapIndexed { i, n -> ScopeEntity(id = -1L - i, type = n.type, canonical = n.text, aliases = listOf(n.text)) }
+        val hidden = names.scope()
         val now = System.currentTimeMillis()
         val payload = when (val o = CloudPayload.seal(prompt, scope() + hidden, ConsentLevel.ONE_ITEM)) {
             is CloudPayload.Outcome.Sealed -> o.payload

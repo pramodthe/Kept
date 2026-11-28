@@ -22,11 +22,28 @@ data class Citation(val n: Int, val result: RankedResult, val line: String)
  */
 data class Focus(val label: String, val noteIds: List<Long> = emptyList(), val factIds: List<Long> = emptyList(), val insight: String? = null)
 
+/**
+ * What long-term memory does for an Ask turn (implemented over the memory library; an interface so Ask can be tested
+ * and can run without it).
+ */
+interface AskMemory {
+    /** What memory knows that bears on a question; [block] is text for the prompt, empty if nothing. */
+    interface Recall { val block: String }
+
+    /** Saves the question and returns what memory knows about it, e.g. for "Where does Anna live now?". */
+    suspend fun recall(question: String): Recall
+
+    /** Saves the reply and records how the turn was answered; returns a trace id for feedback, or null. */
+    suspend fun record(recall: Recall, reply: String, answered: Boolean): String?
+}
+
 sealed interface AskOutcome {
     val citations: List<Citation>
     val timings: Map<String, Long>
     data class Answer(val text: String, val source: Source, override val citations: List<Citation>, val cited: Set<Int>,
-                      override val timings: Map<String, Long>, val redactedTokens: Int, val unverified: List<String> = emptyList()) : AskOutcome
+                      override val timings: Map<String, Long>, val redactedTokens: Int, val unverified: List<String> = emptyList(),
+                      /** Memory's record of this answer (for thumbs up or down); null if memory was not used. */
+                      val traceId: String? = null) : AskOutcome
     data class NotFound(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     data class Blocked(val reasons: List<String>, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
     data class Failed(val message: String, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
@@ -42,7 +59,11 @@ sealed interface AskOutcome {
  * answer PREFER_ON_DEVICE → rehydrate on-device → verify citations.
  */
 class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker, private val contextChars: () -> Int = { 5_000 },
-                private val graph: app.kept.graph.ContextGraph? = null) {
+                private val graph: app.kept.graph.ContextGraph? = null,
+                /** Long-term memory: recall before the answer, a trace after. Null answers from the last exchanges only. */
+                private val memory: AskMemory? = null,
+                /** More names to hide before a cloud call: the ones memory knows that Kept's own tables don't. */
+                private val moreScope: suspend () -> List<app.kept.privacy.ScopeEntity> = { emptyList() }) {
     /** The on-device parse of the last question (intent + entities + time range) — reused as the A2UI surface plan. */
     @Volatile var lastQuery: Query? = null
 
@@ -116,7 +137,15 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             return AskOutcome.Answer(a, Source.ON_DEVICE, citations, packet.pathCites.toSet(), t, 0)
         }
         val sources = packet?.header.orEmpty() + changeHeader + citations.joinToString("\n") { it.line }
-        val scope = Redactor.scopeFrom(db.retrieval().aliases())
+        // Memory: what it knows about the question (facts, past messages from any conversation, the recent chat).
+        t0 = System.currentTimeMillis()
+        val recall = memory?.let { m -> runCatching { m.recall(question) }.onFailure { e -> Log.w(TAG, "memory recall failed", e) }.getOrNull() }
+        t["memory"] = System.currentTimeMillis() - t0
+        suspend fun unanswered(o: AskOutcome): AskOutcome {
+            if (recall != null) runCatching { memory?.record(recall, "", answered = false) }.onFailure { e -> Log.w(TAG, "memory record failed", e) }
+            return o
+        }
+        val scope = Redactor.scopeFrom(db.retrieval().aliases()) + moreScope()
         val prompt = Prompts.answer(today.toString(), question, sources,
             context = buildString {
                 focus?.let { f ->
@@ -124,7 +153,10 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
                     f.insight?.let { append(" The observation: $it") }
                     append(" The first sources are from it.\n")
                 }
-                if (history.isNotEmpty()) {
+                if (!recall?.block.isNullOrBlank()) {
+                    append("From Kept's memory (to understand the question and what is true now; cite only the numbered sources):\n")
+                    append(recall!!.block).append('\n')
+                } else if (history.isNotEmpty()) {
                     append("Earlier in this conversation:\n")
                     history.takeLast(2).forEach { (hq, ha) -> append("User: $hq\nKept: ${CITE.replace(ha, "").take(300)}\n") }
                 }
@@ -135,7 +167,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
                 db.ledger().insert(LedgerItem(at = ledgerAt, feature = "ask", consentLevel = "answer_fallback", model = ai.cloudModel,
                     payloadText = "", payloadBytes = o.redactedPreview.length, responseBytes = 0,
                     assertionReportJson = o.report.toJson(), status = "blocked"))
-                return AskOutcome.Blocked(o.report.failures, citations, t)
+                return unanswered(AskOutcome.Blocked(o.report.failures, citations, t))
             }
             is CloudPayload.Outcome.Sealed -> o.payload
         }
@@ -146,14 +178,14 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         t0 = System.currentTimeMillis()
         val r = try { ai.answer(sealed) } catch (e: AiException) {
             db.ledger().fail(ledgerId, ai.cloudModel)
-            return AskOutcome.Failed(e.failure.name.lowercase().replace('_', ' '), citations, t)
+            return unanswered(AskOutcome.Failed(e.failure.name.lowercase().replace('_', ' '), citations, t))
         }
         t["answer"] = System.currentTimeMillis() - t0
         if (r.source == Source.IN_CLOUD) db.ledger().finalize(ledgerId, "sent", sealed.text, r.value.length, ai.cloudModel)
         else db.ledger().finalize(ledgerId, "on_device", "", r.value.length, "gemini-nano")   // nothing left the phone
 
         val raw = r.value.trim()
-        if (raw.isEmpty() || raw.contains(Prompts.NOT_FOUND) || SOFT_REFUSAL.containsMatchIn(raw.lowercase())) return AskOutcome.NotFound(citations, t)
+        if (raw.isEmpty() || raw.contains(Prompts.NOT_FOUND) || SOFT_REFUSAL.containsMatchIn(raw.lowercase())) return unanswered(AskOutcome.NotFound(citations, t))
         // Normalise "[1, 7]" / "[1,7]" → "[1][7]" so every citation is parsed and tappable.
         val text = Rehydrator.apply(raw, sealed.map)
             // Small models sometimes cite the CONNECTION line itself; it is built from the step sources, so cite those.
@@ -162,7 +194,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val valid = citations.map { it.n }.toSet()
         val cited = CITE.findAll(text).map { it.groupValues[1].toInt() }.filter { it in valid }.toSet()
         // An answer without a single valid citation is not grounded in the notes (R7.3): show the refusal instead.
-        if (cited.isEmpty()) return AskOutcome.NotFound(citations, t)
+        if (cited.isEmpty()) return unanswered(AskOutcome.NotFound(citations, t))
         var clean = CITE.replace(text) { m -> if (m.groupValues[1].toInt() in valid) m.value else "" }.replace(Regex("\\s{2,}"), " ").trim()
         // Kept-promise check (R25.6): a sentence that presents something as still to do, citing only sources that show it
         // was done ("Paid Priya back £40"), is dropped — small models misread completions as open tasks.
@@ -174,10 +206,12 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
                 cs.isNotEmpty() && cs.all { it in doneCites } && TODO.containsMatchIn(sent)
             }
             if (kept.size < sentences.size) { Log.i(TAG, "dropped ${sentences.size - kept.size} sentence(s) listing a kept promise as open"); clean = kept.joinToString(" ").replaceFirst(Regex("^(You|you) also "), "You ") }
-            if (clean.isBlank()) return AskOutcome.NotFound(citations, t)
+            if (clean.isBlank()) return unanswered(AskOutcome.NotFound(citations, t))
         }
         val evidence = citations.associate { c -> c.n to (c.result.fact?.let { "${it.factDate ?: it.noteDate} ${it.summary} ${it.quote}" } ?: c.line) }
-        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence))
+        val traceId = recall?.let { rc -> runCatching { memory?.record(rc, CITE.replace(clean, "").replace(Regex("\\s{2,}"), " ").trim(), answered = true) }
+            .onFailure { e -> Log.w(TAG, "memory record failed", e) }.getOrNull() }
+        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence), traceId)
     }
 
     /**

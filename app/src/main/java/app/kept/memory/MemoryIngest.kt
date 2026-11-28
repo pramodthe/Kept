@@ -89,6 +89,9 @@ class MemoryIngest(
      * @param at When the question was asked (epoch milliseconds).
      * @param question What the user typed or said.
      * @param answer Kept's reply as text, or null if it had none (a phone command, a card).
+     *
+     * Does nothing if the same question is among the last few chat messages already (an answer from the user's notes
+     * is saved as it is given).
      */
     suspend fun chatTurn(at: Long, question: String, answer: String?) = writing.withLock {
         val turns = buildList {
@@ -96,7 +99,12 @@ class MemoryIngest(
             if (!answer.isNullOrBlank()) add(ChatTurn("assistant", answer.trim(), Instant.ofEpochMilli(at + 1).atOffset(ZoneOffset.UTC)))
         }
         if (turns.isEmpty()) return@withLock
-        val saved = memory.use { it.add(turns, KeptMemory.USER, CHAT_SESSION, extract = false).messages }
+        val saved = memory.use { m ->
+            // An Ask answer saves its own question and reply as it is given: don't save the same turn twice.
+            val recent = m.client.shortTerm.getLast(KeptMemory.USER, CHAT_SESSION, 8)
+            if (question.isNotBlank() && recent.any { it.role == "user" && it.content == question.trim() }) emptyList()
+            else m.add(turns, KeptMemory.USER, CHAT_SESSION, extract = false).messages
+        }
         val now = System.currentTimeMillis()
         saved.forEachIndexed { i, m ->
             index.put(MemoryMessage(m.id, CHAT_SESSION, MemoryMessage.CHAT, null, i, "", false, MemoryMessage.SAVED, createdAt = now))
