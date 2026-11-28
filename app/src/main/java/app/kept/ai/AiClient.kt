@@ -46,14 +46,31 @@ class AiClient(
     @Volatile var lastCloudModel: String = ""
         private set
 
-    private suspend fun <T> cloudCall(block: suspend (GenerativeModel) -> T): T = try {
-        block(cloud).also { lastCloudModel = policy().cloudModelName }
+    private suspend fun <T> cloudCall(modelName: String? = null, quick: Boolean = false, block: suspend (GenerativeModel) -> T): T = try {
+        val name = modelName ?: policy().cloudModelName
+        block(if (quick) quickCloud(name) else cached(InferenceMode.ONLY_IN_CLOUD, name)).also { lastCloudModel = name }
     } catch (e: Exception) {
         val m = e.message.orEmpty().lowercase()
-        if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m) {
+        // Overloaded, or it thought for so long that the request timed out: the lighter model answers instead.
+        if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m || "allotted time" in m || "timed out" in m) {
             val fb = policy().cloudFallbackModel
+            android.util.Log.w("KeptAi", "${modelName ?: policy().cloudModelName} failed (${m.take(200)}); using $fb")
             block(cached(InferenceMode.ONLY_IN_CLOUD, fb)).also { lastCloudModel = fb }
         } else throw e
+    }
+    /**
+     * A cloud model set to think as little as it can (Gemini 3 models can't turn thinking off) and to answer the same
+     * way every time: for extraction, where a long think only adds delay and timeouts.
+     */
+    private fun quickCloud(cloudModel: String): GenerativeModel = models.getOrPut("quick|$cloudModel") {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = cloudModel,
+            generationConfig = com.google.firebase.ai.type.generationConfig {
+                temperature = 0f
+                thinkingConfig = com.google.firebase.ai.type.thinkingConfig { thinkingLevel = com.google.firebase.ai.type.ThinkingLevel.LOW }
+            },
+            onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD, modelOption = policy().modelOption()),
+        )
     }
     private val onDevice get() = cached(InferenceMode.ONLY_ON_DEVICE)
     private val preferOnDevice get() = cached(InferenceMode.PREFER_ON_DEVICE)
@@ -329,12 +346,16 @@ class AiClient(
     }
 
     /** A typed meal in the cloud, over a sealed payload (names redacted, like every other cloud call). */
-    /** Plain text from cloud Gemini over a sealed, redacted payload (a text task the user sent to the cloud). */
-    suspend fun cloudText(payload: CloudPayload): AiResult<String> {
+    /**
+     * Plain text from cloud Gemini over a sealed, redacted payload (a text task the user sent to the cloud).
+     * [model] names another cloud model for this call, e.g. "gemini-3.8-flash"; null uses the policy's cloud model.
+     * [quick] asks that model to think as little as it can and answer deterministically (for extraction).
+     */
+    suspend fun cloudText(payload: CloudPayload, model: String? = null, quick: Boolean = false): AiResult<String> {
         requireCloud()
         val t0 = SystemClock.elapsedRealtime()
         try {
-            val r = cloudCall { it.generateContent(payload.text) }
+            val r = cloudCall(model, quick) { it.generateContent(payload.text) }
             return AiResult(r.text?.trim().orEmpty(), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }

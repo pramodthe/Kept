@@ -54,6 +54,8 @@ class PrivacyTest {
     @Test fun rehydrationRestoresNames() {
         val r = Redactor.redact("Who is Priya?", scope)
         assertEquals("Priya is your best friend [1].", Rehydrator.apply("[PERSON_1] is your best friend [1].", r.map))
+        // A small model sometimes writes the possessive inside the brackets.
+        assertEquals("Jonah is moving up in Priya's place.", Rehydrator.apply("Jonah is moving up in [PERSON_1's] place.", r.map))
     }
 
     @Test fun leakAssertionsCatchAliasesPiiAndSize() {

@@ -22,7 +22,7 @@ android {
         applicationId = "app.kept"
         minSdk = 31          // platform on-device SpeechRecognizer; firebase-ai-ondevice needs >= 26
         targetSdk = 37
-        // Kept needs a Gemini Nano phone and ships LadybugDB for arm64 only: no other ABIs.
+        // Kept needs a Gemini Nano phone, and its memory library ships Relate for arm64 only: no other ABIs.
         ndk { abiFilters += listOf("arm64-v8a") }
         versionCode = 1
         versionName = "0.1.0"

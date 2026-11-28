@@ -4,8 +4,6 @@ package app.kept.graph
  * Kept Life Ontology — the single source of truth for what the context graph can contain (docs/ontology.md).
  *
  * Everything that touches the graph reads from here instead of keeping its own list:
- *  - the LadybugDB schema ([ddl]): one node table per class, one relationship table per predicate, with FROM/TO pairs
- *    generated from domain × range, so the database itself rejects an edge the ontology does not allow;
  *  - the Validator (predicate vocabulary, synonyms, inverse swaps, family qualifiers, endpoint-type inference);
  *  - RelationRules (evidence wording and domain/range checks);
  *  - the B10 benchmark (symmetric predicates) and the graph queries (labels and edge types);
@@ -20,7 +18,7 @@ object Ontology {
 
     // ---------------------------------------------------------------- classes
 
-    /** Entity classes. [code] is the type stored in Room; [table] is the LadybugDB node table. */
+    /** Entity classes. [code] is the type stored in Room; [table] is the class name shown to the user ("Person"). */
     enum class Cls(val code: String, val table: String, val parent: String?, val standard: String, val doc: String) {
         PERSON("person", "Person", "Agent", "schema:Person, foaf:Person", "A human being, including the writer (\"You\", self = true)."),
         ORGANIZATION("org", "Organization", "Agent", "schema:Organization, foaf:Organization", "A company, shop, clinic, school or team."),
@@ -38,8 +36,6 @@ object Ontology {
     /** Abstract superclass used in domains and ranges: anything that can act (schema:Agent / foaf:Agent). */
     val AGENT = setOf(Cls.PERSON, Cls.ORGANIZATION)
 
-    /** All entity node tables, as a LadybugDB label union, e.g. `(e:Person:Organization:…)`. */
-    val ENTITY_LABELS = Cls.entries.joinToString(":") { it.table }
 
     // ---------------------------------------------------------------- relationships
 
@@ -62,7 +58,6 @@ object Ontology {
         val synonyms: Set<String> = emptySet(),
         val inverseSynonyms: Set<String> = emptySet(),
     ) {
-        val table: String get() = id.uppercase()
         fun allows(subject: Cls?, obj: Cls?) = (subject == null || subject in domain) && (obj == null || obj in range)
     }
 
@@ -110,9 +105,6 @@ object Ontology {
     val PREDICATES: Set<String> = relations.map { it.id }.toSet()
     val SYMMETRIC: Set<String> = relations.filter { it.symmetric }.map { it.id }.toSet()
     fun rel(id: String): Rel? = relations.firstOrNull { it.id == id }
-
-    /** All entity-to-entity relationship tables, as a LadybugDB edge-type union, e.g. `[:FAMILY_OF|FRIEND_OF|…]`. */
-    val REL_TYPES = relations.joinToString("|") { it.table }
 
     /** Allowed qualifier values for family_of (the subject's role), with the common informal forms mapped onto them. */
     val FAMILY_ROLES: Map<String, String> = mapOf(
@@ -163,27 +155,4 @@ object Ontology {
 
     /** Provenance: every edge and fact says where it came from (prov:wasAttributedTo). */
     val SOURCES = mapOf("model" to "proposed by Gemini Nano and verified by code", "rule" to "deterministic pattern", "user" to "confirmed or written by the user")
-
-    // ---------------------------------------------------------------- LadybugDB schema
-
-    private const val ENTITY_PROPS = "id INT64 PRIMARY KEY, name STRING, aliases STRING, relationship STRING, " +
-        "first_seen DATE, last_seen DATE, self BOOLEAN"
-    private const val EDGE_PROPS = "qualifier STRING, valid_from DATE, valid_to DATE, quote STRING, note_id INT64, " +
-        "confidence STRING, source STRING"
-
-    /** Idempotent DDL generated from the ontology (design.md §4.4). */
-    fun ddl(): List<String> = buildList {
-        add("CREATE NODE TABLE IF NOT EXISTS Meta(key STRING PRIMARY KEY, value STRING)")
-        Cls.entries.forEach { add("CREATE NODE TABLE IF NOT EXISTS ${it.table}($ENTITY_PROPS)") }
-        add("CREATE NODE TABLE IF NOT EXISTS Fact(id INT64 PRIMARY KEY, type STRING, summary STRING, quote STRING, note_id INT64, " +
-            "valid_from DATE, valid_to DATE, due STRING, reason STRING, state STRING, confidence STRING, source STRING, inference_source STRING)")
-        add("CREATE NODE TABLE IF NOT EXISTS Note(id INT64 PRIMARY KEY, date DATE, kind STRING)")
-        relations.forEach { r ->
-            val pairs = r.domain.flatMap { d -> r.range.map { "FROM ${d.table} TO ${it.table}" } }.joinToString(", ")
-            add("CREATE REL TABLE IF NOT EXISTS ${r.table}($pairs, $EDGE_PROPS)")
-        }
-        add("CREATE REL TABLE IF NOT EXISTS INVOLVES(${Cls.entries.joinToString(", ") { "FROM Fact TO ${it.table}" }}, role STRING)")
-        add("CREATE REL TABLE IF NOT EXISTS LINK(FROM Fact TO Fact, kind STRING, quote STRING, source STRING, confidence STRING)")
-        add("CREATE REL TABLE IF NOT EXISTS IN_NOTE(FROM Fact TO Note)")
-    }
 }

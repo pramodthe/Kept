@@ -287,8 +287,8 @@ data class LedgerItem(
 )
 
 /**
- * Typed relationship between two entities (context graph edge, R25.1–25.2). The pipeline's record; mirrored into the
- * LadybugDB graph as `RELATED` edges. `valid_to` null = true now; supersession sets it (R25.3).
+ * Typed relationship between two entities (context graph edge, R25.1–25.2). `valid_to` null = true now; supersession
+ * sets it (R25.3).
  */
 @Entity(
     tableName = "Relation",

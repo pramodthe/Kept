@@ -207,6 +207,8 @@ interface GraphDao {
     @Query("DELETE FROM Relation WHERE note_id = :noteId AND source = 'model'") suspend fun deleteModelRelationsForNote(noteId: Long): Int
     @Query("SELECT * FROM Relation WHERE note_id = :noteId") suspend fun relationsForNote(noteId: Long): List<Relation>
     @Query("SELECT * FROM Relation WHERE state = 'accepted'") suspend fun allRelations(): List<Relation>
+    /** Which entities each accepted fact involves (for walking the graph between two entities). */
+    @Query("SELECT fe.* FROM FactEntity fe JOIN Fact f ON f.id = fe.fact_id WHERE f.state = 'accepted'") suspend fun acceptedFactEntities(): List<FactEntity>
 
     /** Each fact with its first evidence quote and the note's text (for the summary script repair). */
     @Query("SELECT f.id AS fact_id, f.summary, f.reason, e.note_id, e.quote, n.text AS note_text FROM Fact f JOIN Evidence e ON e.fact_id = f.id JOIN Note n ON n.id = e.note_id GROUP BY f.id")

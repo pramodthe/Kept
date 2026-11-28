@@ -1,5 +1,7 @@
 package app.kept.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -126,7 +128,10 @@ fun typeColor(type: String, @Suppress("UNUSED_PARAMETER") dark: Boolean = false)
 }
 private fun Color.darker() = Color(red * 0.78f, green * 0.78f, blue * 0.78f, alpha)
 
-/** Memory: the context graph explorer (Neo4j-Browser style), or a list. */
+/** What one run of a query gave: a graph to draw, or rows of values, or the error it failed with. */
+private data class QueryOutcome(val view: MemoryMap.View?, val rows: Int, val values: List<String>, val error: String?)
+
+/** Memory: a graph browser over long-term memory (a Cypher query and the graph it returns), or a list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Unit, highlight: Set<Long> = emptySet(), onOpenNote: (Long) -> Unit = {}) {
@@ -134,21 +139,12 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
     val stats by graph.db.memory().observeEntityStats().collectAsState(initial = null)
     val relations by graph.db.graph().observeRelations().collectAsState(initial = null)
     var graphMode by remember { mutableStateOf(true) }
-    var showTime by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var relSheet by remember { mutableStateOf<app.kept.data.Relation?>(null) }
-    var start by remember { mutableStateOf<StartPoint>(StartPoint.Entities(highlight.toList())) }
+    var onScreen by remember { mutableStateOf(0 to 0) }
+    var hiddenKinds by remember { mutableStateOf(emptySet<String>()) }
     var labelCounts by remember { mutableStateOf(emptyList<Triple<String, Color, Int>>()) }
     var relCounts by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
-    var onScreen by remember { mutableStateOf(0 to 0) }
-    val months = remember(stats) {
-        val first = stats?.minOfOrNull { it.firstSeen.take(7) } ?: java.time.LocalDate.now().toString().take(7)
-        val s0 = java.time.YearMonth.parse(first); val now = java.time.YearMonth.now()
-        generateSequence(s0) { it.plusMonths(1) }.takeWhile { !it.isAfter(now) }.toList()
-    }
-    var monthIdx by remember(months) { mutableFloatStateOf((months.size - 1).coerceAtLeast(0).toFloat()) }
-    val isNow = monthIdx.toInt() >= months.size - 1
-    val asOf = if (!showTime || isNow) "9999-12-31" else months.getOrNull(monthIdx.toInt())?.atEndOfMonth()?.toString() ?: "9999-12-31"
     val people = remember(stats) { stats.orEmpty().filter { it.type == "person" }.sortedByDescending { it.facts }.take(6) }
 
     Column(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding().navigationBarsPadding()) {
@@ -158,48 +154,84 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                 Text("Memory", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
                 // The same count in both views (everything Kept knows); the map says how much of it is on screen.
                 val total = stats.orEmpty().size
-                Text(if (graphMode) "${onScreen.first} of ${maxOf(total, onScreen.first)} shown · ${onScreen.second} ${if (onScreen.second == 1) "link" else "links"}"
+                Text(if (graphMode) "${onScreen.first} nodes · ${onScreen.second} ${if (onScreen.second == 1) "relationship" else "relationships"}"
                     else "$total people, places and things",
                     style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
-            if (graphMode) { RoundButton(Icons.Outlined.Schedule, if (showTime) "Hide time" else "Go back in time") { showTime = !showTime }; Spacer(Modifier.width(8.dp)) }
             RoundButton(if (graphMode) Icons.Outlined.ViewList else Icons.Outlined.Hub, if (graphMode) "Show as a list" else "Show as a map") { graphMode = !graphMode }
         }
         if (graphMode) {
-            // Start from: like typing MATCH (n {name: …}) in the Neo4j Browser.
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Start from", style = MaterialTheme.typography.labelLarge, color = t.muted)
-                StartChip("You", start == StartPoint.Entities(emptyList())) { start = StartPoint.Entities(emptyList()) }
-                people.forEach { p -> StartChip(p.name, start == StartPoint.Entities(listOf(p.id)), typeColor(p.type)) { start = StartPoint.Entities(listOf(p.id)) } }
-                StartChip("Everyone", start == StartPoint.Everyone) { start = StartPoint.Everyone }
+            // A small graph browser over memory: a Cypher query, and the nodes and relationships it returns, as stored.
+            var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MemoryQueries.presets.first().second) }
+            var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MemoryQueries.presets.first().second) }
+            var runs by remember { mutableIntStateOf(0) }
+            val scope = rememberCoroutineScope()
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            val outcome by produceState<QueryOutcome?>(null, query, runs) {
+                value = null
+                value = try {
+                    val r = app.kept.memory.MemoryQuery.run(graph.memory, query)
+                    QueryOutcome(MemoryMap.of(r), r.rows, r.values, null)
+                } catch (e: Exception) { QueryOutcome(null, 0, emptyList(), e.message ?: e.javaClass.simpleName) }
             }
-            // Overview of what is on the canvas: node labels and relationship types with counts.
+            fun run(text: String) { draft = text; query = text; runs++; hiddenKinds = emptySet(); keyboard?.hide() }
+
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = draft, onValueChange = { draft = it }, maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = t.text),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(t.text),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false,
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None, keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii),
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(t.card).padding(horizontal = 14.dp, vertical = 12.dp)
+                        .semantics { contentDescription = "Cypher query" },
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Run", style = MaterialTheme.typography.labelLarge, color = t.inkLabel,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { run(draft) }.padding(horizontal = 18.dp, vertical = 12.dp))
+            }
+            // Ready-made queries, to start from.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                MemoryQueries.presets.forEach { (name, text) -> StartChip(name, query == text) { run(text) } }
+            }
+            // Results overview: node labels and relationship types with counts. Tap a label to hide or show it.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 labelCounts.forEach { (label, color, n) ->
-                    Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = Color.White,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(color).padding(horizontal = 10.dp, vertical = 5.dp))
+                    val off = label in hiddenKinds
+                    Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = if (off) t.muted else Color.White,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (off) t.fill2 else color)
+                            .clickable(role = Role.Switch, onClickLabel = if (off) "Show $label" else "Hide $label") { hiddenKinds = if (off) hiddenKinds - label else hiddenKinds + label }
+                            .padding(horizontal = 10.dp, vertical = 5.dp))
                 }
                 relCounts.forEach { (label, n) ->
-                    Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = t.text,
+                    Text("$label ($n)", style = MaterialTheme.typography.labelMedium, color = t.text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(t.fill2).padding(horizontal = 8.dp, vertical = 5.dp))
                 }
             }
-            if (showTime && months.size > 1) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isNow) "Now" else months[monthIdx.toInt()].format(java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.UK)),
-                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(78.dp))
-                Scrubber(monthIdx, months.size, Modifier.weight(1f)) { monthIdx = it }
-            }
             Box(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp).softCard(t)) {
-                val st = stats; val rl = relations
-                if (st == null || rl == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else GraphExplorer(graph, rl, st, start, asOf, onOpenEntity = onOpenEntity, onOpenNote = onOpenNote, onRelation = { relSheet = it },
-                    onSummary = { ex ->
-                        labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, (ns.firstOrNull { it.caption != "You" } ?: ns.first()).color, ns.size) }.sortedByDescending { it.third }
-                        relCounts = ex.edges.values.groupingBy { it.label }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
-                        onScreen = ex.nodes.size to ex.edges.size
-                    })
+                val o = outcome
+                val view = o?.view
+                when {
+                    o == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    o.error != null -> Text(o.error, color = t.danger, style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.align(Alignment.TopStart).padding(18.dp))
+                    view == null || view.nodes.isEmpty() -> Column(Modifier.align(Alignment.TopStart).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // A query that returns values, not a graph: show the rows.
+                        Text(if (o.rows == 0) "The query returned nothing." else "${o.rows} ${if (o.rows == 1) "row" else "rows"}, no nodes to draw.",
+                            style = MaterialTheme.typography.bodyMedium, color = t.muted)
+                        o.values.forEach { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
+                    }
+                    else -> GraphExplorer(view, hiddenKinds,
+                        neighbours = { id -> MemoryMap.of(app.kept.memory.MemoryQuery.run(graph.memory, MemoryQueries.NEIGHBOURS, mapOf("id" to id))) },
+                        onOpenMessage = { messageId -> scope.launch { graph.memoryIndex.byIds(listOf(messageId)).firstOrNull()?.noteId?.let(onOpenNote) } },
+                        onSummary = { ex ->
+                            labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, ns.first().color, ns.size) }.sortedByDescending { it.third }
+                            relCounts = ex.edges.values.groupingBy { it.label }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+                            onScreen = ex.nodes.size to ex.edges.size
+                        })
+                }
             }
         } else {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 14.dp),
@@ -244,7 +276,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenEntity: (Long) -> Un
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink).clickable(role = Role.Button) { onOpenEntity(r.subjectId); relSheet = null }.padding(horizontal = 18.dp, vertical = 10.dp))
                     Text("Remove, this is wrong", style = MaterialTheme.typography.labelLarge, color = t.danger,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(t.dangerBg).clickable(role = Role.Button) {
-                            scope.launch { graph.db.graph().rejectRelation(r.id); graph.contextGraph.syncNote(r.noteId) }; relSheet = null
+                            scope.launch { graph.db.graph().rejectRelation(r.id); graph.syncGraph(r.noteId) }; relSheet = null
                         }.padding(horizontal = 18.dp, vertical = 10.dp))
                 }
             }

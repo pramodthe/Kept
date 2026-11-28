@@ -408,7 +408,8 @@ class MainActivity : ComponentActivity() {
                 val where = if (how == "cloud") app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE
                 graph.scope.launch {
                     app.kept.memory.MemoryDebug.gold(java.io.File(dir, "gold.json"), java.io.File(dir, "kept_${how}_results.json"), "kept-$how") {
-                        app.kept.memory.KeptChatModel(graph.ai, graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true)
+                        app.kept.memory.KeptChatModel(graph.ai, graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true,
+                            cloudModel = { intent.getStringExtra("memory_model") ?: graph.policy.current.memoryModelName })
                     }
                 }
             }

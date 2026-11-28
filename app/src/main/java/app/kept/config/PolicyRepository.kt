@@ -18,6 +18,11 @@ data class Policy(
     val cloudModelName: String = "gemini-3.8-flash",
     /** Used when the primary cloud model reports overload (free tier "high demand", measured Day 6). */
     val cloudFallbackModel: String = "gemini-3.5-flash-lite",
+    /**
+     * The cloud model that extracts facts for memory. What it extracts is stored for good, so this is the stronger
+     * model even where [cloudModelName] is set to a lighter one; [cloudFallbackModel] takes over if it is overloaded.
+     */
+    val memoryModelName: String = "gemini-3.8-flash",
     /** Design default was PREVIEW_FAST; on the reference device STABLE already is Nano 4 Fast and PREVIEW_* return 606. */
     val onDeviceModelOption: String = "STABLE",
     val reflectEnabled: Boolean = true,
@@ -69,6 +74,7 @@ class PolicyRepository(private val cloudConfigured: Boolean) {
         _policy.value = Policy(
             cloudModelName = str("cloud_model_name", defaults.cloudModelName),
             cloudFallbackModel = str("cloud_fallback_model", defaults.cloudFallbackModel),
+            memoryModelName = str("memory_cloud_model", defaults.memoryModelName),
             onDeviceModelOption = str("ondevice_model_option", defaults.onDeviceModelOption),
             reflectEnabled = rc.getBoolean("reflect_enabled"),
             deeplookEnabled = rc.getBoolean("deeplook_enabled"),

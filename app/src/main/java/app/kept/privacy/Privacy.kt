@@ -156,8 +156,10 @@ object Redactor {
 }
 
 object Rehydrator {
-    private val TOKEN = Regex("\\[(PERSON|PLACE|ORG|PROJECT|HEALTH|THING|NAME|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+]")
-    fun apply(text: String, map: TokenMap): String = TOKEN.replace(text) { m -> map.tokens[m.value] ?: m.value }
+    // A small model sometimes puts the possessive inside the brackets: "[PERSON_1's]".
+    private val TOKEN = Regex("\\[((?:PERSON|PLACE|ORG|PROJECT|HEALTH|THING|NAME|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+)(['’]s)?]")
+    fun apply(text: String, map: TokenMap): String =
+        TOKEN.replace(text) { m -> map.tokens["[${m.groupValues[1]}]"]?.let { it + m.groupValues[2] } ?: m.value }
 }
 
 /** Result of the leak assertions (design.md §8.2). */

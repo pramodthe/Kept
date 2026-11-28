@@ -30,15 +30,6 @@ class OntologyTest {
         assertEquals(Ontology.Cls.PLACE, Ontology.inferClass("lives_in", asSubject = false))
     }
 
-    @Test fun ddlHasTypedTablesWithDomainRangePairs() {
-        val ddl = Ontology.ddl()
-        assertTrue(ddl.any { it.startsWith("CREATE NODE TABLE IF NOT EXISTS Person(") })
-        val worksAt = ddl.single { it.contains(" WORKS_AT(") }
-        assertTrue(worksAt.contains("FROM Person TO Organization"))
-        assertFalse(worksAt.contains("FROM Organization"))
-        assertEquals(Ontology.relations.size, ddl.count { it.startsWith("CREATE REL TABLE") && it.contains("qualifier STRING") })
-    }
-
     @Test fun synonymsAndInversesComeFromOntology() {
         assertEquals(Triple("manages", null, true), Validator.normalizePredicate("reports_to", null))
         assertEquals(Triple("family_of", "mother", false), Validator.normalizePredicate("mum_of", null))

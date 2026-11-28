@@ -64,6 +64,7 @@ class GemmaMemoryEmbedder(private val gemma: GemmaEmbedder) : Embedder {
  * @param where Read on every call: the user's choice of extractor, e.g. `{ Where.ON_DEVICE }`.
  * @param patience How many long waits (30 s, 60 s, …) to sit through when Nano is busy or out of quota before giving
  *     up, e.g. 0 for a call the user is waiting on, 6 for a batch.
+ * @param cloudModel The cloud model for memory's calls, e.g. `{ "gemini-3.8-flash" }`; null uses the app's usual one.
  * @param trace Debug only: log what each cloud request carried besides the fixed instructions. Never set in the app.
  */
 class KeptChatModel(
@@ -74,6 +75,7 @@ class KeptChatModel(
     private val where: () -> Where = { Where.ON_DEVICE },
     private val patience: Int = 0,
     private val trace: Boolean = false,
+    private val cloudModel: () -> String? = { null },
 ) : ChatModel {
     /** Where memory's LLM calls run. */
     enum class Where { ON_DEVICE, CLOUD }
@@ -142,7 +144,7 @@ class KeptChatModel(
         var waits = 0
         while (true) {
             try {
-                val out = ai.cloudText(payload).value
+                val out = ai.cloudText(payload, cloudModel(), quick = extraction).value
                 ledger.finalize(id, "sent", payload.text, out.length, ai.lastCloudModel)
                 lastModel = ai.lastCloudModel
                 return namesBack(out, payload.map.tokens)   // so the library's evidence check sees the message's own words

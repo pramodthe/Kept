@@ -36,16 +36,12 @@ class AppGraph private constructor(val context: Context) {
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
-    /** The context graph: embedded LadybugDB (Cypher) — design.md §4.4. */
-    val graphDb = app.kept.graph.GraphDb(context)
-    val contextGraph: app.kept.graph.ContextGraph =
-        app.kept.graph.LadybugContextGraph(graphDb, db, "${app.kept.ai.Prompts.EXTRACT_VERSION}|${app.kept.graph.Ontology.VERSION}")
+    /** The context graph (relationships and connections between people, places and things), read from Room. */
+    val contextGraph: app.kept.graph.ContextGraph = app.kept.graph.RoomContextGraph(db)
 
-    /** Keeps the graph in step with Room after any change to a note's facts (at-least-once; failures are logged). */
-    /** Decision traces (task 41): recompute links, resync changed notes, close to-dos created from promises now kept. */
-    private suspend fun runTraces(skip: Long? = null) {
-        val (changed, kept) = app.kept.extract.Traces.run(db)
-        (changed - setOfNotNull(skip)).forEach { contextGraph.syncNote(it) }
+    /** Decision traces (task 41): recompute links, and close to-dos created from promises now kept. */
+    private suspend fun runTraces() {
+        val (_, kept) = app.kept.extract.Traces.run(db)
         kept.forEach { factId ->
             val a = db.actions().forFact(factId)?.takeIf { it.status == "open" } ?: return@forEach
             agent.execute(app.kept.agent.AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), app.kept.agent.Tool.COMPLETE_ACTION,
@@ -53,14 +49,13 @@ class AppGraph private constructor(val context: Context) {
         }
     }
 
+    /** After any change to a note's facts: a new note can replace earlier facts (R25.3) and keep or break a promise. */
     fun syncGraph(noteId: Long) {
         scope.launch {
             runCatching {
-                contextGraph.syncNote(noteId)
-                // A new note can replace earlier facts (R25.3): recompute supersession and resync what changed.
-                (app.kept.extract.Supersession.run(db) - noteId).forEach { contextGraph.syncNote(it) }
-                runTraces(skip = noteId)
-            }.onFailure { app.kept.graph.GraphDb.warn("graph sync failed for note $noteId", it) }
+                app.kept.extract.Supersession.run(db)
+                runTraces()
+            }.onFailure { android.util.Log.w("KeptGraph", "updating links failed after note $noteId", it) }
         }
     }
 
@@ -70,7 +65,7 @@ class AppGraph private constructor(val context: Context) {
     }
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
-    val ranker = HybridRanker(db, embedder, vectorIndex, contextGraph = contextGraph)
+    val ranker = HybridRanker(db, embedder, vectorIndex)
     val ask: AskEngine by lazy {
         AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, graph = contextGraph,
             memory = chatMemory, moreScope = { memoryNames.scope() })
@@ -92,7 +87,8 @@ class AppGraph private constructor(val context: Context) {
     val memoryModel = app.kept.memory.KeptChatModel(ai, db.ledger(),
         scope = { app.kept.privacy.Redactor.scopeFrom(db.retrieval().aliases()) }, names = memoryNames,
         // Without a Firebase project there is no cloud: everything is extracted on the phone.
-        where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE })
+        where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE },
+        cloudModel = { policy.current.memoryModelName })
     /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
     val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder))
     /** Saves notes and chat turns to memory; their facts are extracted by the foreground drainer. */
@@ -121,12 +117,11 @@ class AppGraph private constructor(val context: Context) {
             reembedIfModelChanged()
             launch {
                 runCatching {
-                    contextGraph.backfillIfNeeded()
-                    app.kept.extract.RelationMaintenance.runIfNeeded(context, db).forEach { contextGraph.syncNote(it) }
-                    app.kept.extract.SummaryRepair.run(db).forEach { contextGraph.syncNote(it) }
-                    app.kept.extract.Supersession.run(db).forEach { contextGraph.syncNote(it) }
+                    app.kept.extract.RelationMaintenance.runIfNeeded(context, db)
+                    app.kept.extract.SummaryRepair.run(db)
+                    app.kept.extract.Supersession.run(db)
                     runTraces()
-                }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }
+                }.onFailure { android.util.Log.w("KeptGraph", "maintenance failed", it) }
             }
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }
             // The memory file is closed while the app is in the background: Android can kill the process without warning.
