@@ -199,6 +199,15 @@ object Prompts {
 
     const val PHOTO_KIND_VERSION = "photokind.v1"
 
+    /** Lists the names in a text, so they can be replaced by tokens before the text goes to the cloud. */
+    fun spotNames(text: String): String = fill("""
+        List every proper name in the text below: people, places, organisations (companies, shops, schools, clinics), and other named things (products, pets, events).
+        Copy each name exactly as it is written. Include every name, even one mentioned in passing.
+        Do not list ordinary words, dates, amounts, or the writer ("I", "me", "my").
+
+        Text: {{text}}
+    """, "text" to text)
+
     /** Sorts a photo on the phone: a meal goes to the health agent, anything else is kept as a note. */
     fun photoKind(): String = fill("""
         Look at this photo and say what it mainly shows.

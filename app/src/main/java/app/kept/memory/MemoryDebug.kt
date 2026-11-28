@@ -1,0 +1,123 @@
+package app.kept.memory
+
+import android.util.Log
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * On-phone checks of the memory file, for debug builds only (started from MainActivity's debug extras). Everything
+ * is written to logcat under the tag "KeptMemory"; nothing is shown in the app.
+ */
+object MemoryDebug {
+    const val TAG = "KeptMemory"
+    /** The conversation the debug messages go to, apart from anything the app itself stores. */
+    const val SESSION = "debug-smoke"
+
+    /** Saves [text] (e.g. "My sister Anna lives in Hove.") as a user message, extracts from it, and logs what was learned. */
+    suspend fun add(memory: KeptMemory, model: KeptChatModel, text: String) = report("add") {
+        val t0 = System.currentTimeMillis()
+        val r = memory.use { it.add(text, KeptMemory.USER, SESSION) }
+        val u = r.update
+        Log.i(TAG, "add: ${System.currentTimeMillis() - t0} ms, model=${model.lastModel.ifEmpty { "-" }}, message ${r.messages.firstOrNull()?.id}")
+        Log.i(TAG, "  entities: ${u.entities.joinToString { "${it.name}/${it.type}" }}")
+        Log.i(TAG, "  facts: ${u.relations.joinToString { "$it [\"${it.evidence}\"]" }}")
+        Log.i(TAG, "  ended: ${u.endedFacts.joinToString { it.toString() }}")
+        Log.i(TAG, "  preferences: ${u.preferenceChanges.joinToString { it.toString() }}")
+        Log.i(TAG, "  not stored: dropped=${u.dropped} unsupported=${u.unsupported} errors=${u.errors} failure=${model.lastFailure}")
+    }
+
+    /**
+     * Logs the latest messages Kept put into memory with their extraction state, the debug conversation, every fact
+     * (current and ended) and preference, and the context block for [question] if given.
+     */
+    suspend fun dump(memory: KeptMemory, index: MemoryIndexDao, question: String?) = report("dump") {
+        index.latest(20).forEach {
+            Log.i(TAG, "  row: ${it.sessionId}#${it.piece} ${it.state}${if (it.onDevice) " on-phone-only" else ""} model=${it.model} tries=${it.attempts} ${it.lastError.orEmpty()}")
+        }
+        Log.i(TAG, "  names remembered: ${index.names().size}")
+        memory.use { m ->
+            val messages = m.conversation(KeptMemory.USER, SESSION)
+            Log.i(TAG, "dump: ${messages.size} message(s) in $SESSION")
+            messages.forEach { Log.i(TAG, "  [${it.position}] ${it.role}: ${it.content}") }
+            m.facts(KeptMemory.USER, includeEnded = true).forEach {
+                Log.i(TAG, "  fact: $it${it.ended?.let { e -> " ($e; now: ${it.replacedBy})" } ?: ""}")
+            }
+            m.preferences(KeptMemory.USER, includeHistory = true).forEach { Log.i(TAG, "  preference: $it") }
+            if (!question.isNullOrBlank()) Log.i(TAG, "context for \"$question\":\n" + m.getContext(question, KeptMemory.USER, sessionId = "debug-other"))
+        }
+    }
+
+    /** Deletes everything in the memory file and Kept's bookkeeping for it. Only for cleaning up after a check. */
+    suspend fun forget(ingest: MemoryIngest) = report("forget") {
+        ingest.forgetAll()
+        Log.i(TAG, "forget: memory emptied")
+    }
+
+    /**
+     * Runs the memory library's extraction gold set through Kept's on-device adapter and saves what memory holds at the end.
+     *
+     * Each conversation is learned message by message into its own throwaway in-memory graph (the real memory file is
+     * not touched), with Gemini Nano as the extractor. Keep the app in the foreground: Nano refuses background calls.
+     *
+     * @param gold The gold file, a JSON list of `{"name": "...", "messages": ["...", ...]}`.
+     * @param out Where the results go, as `{"<setup>": [{gold, facts, ended, preferences, entities, seconds, errors}]}`,
+     *     the format the library's `evals/extractors.py` scores.
+     * @param setup The name of this run in the results, e.g. "kept-nano" or "kept-cloud".
+     * @param model Makes a fresh adapter for each conversation, with enough patience to wait out Nano's rate limit,
+     *     e.g. `{ KeptChatModel(ai, ledger, scope, patience = 6) }`.
+     */
+    suspend fun gold(gold: java.io.File, out: java.io.File, setup: String, model: () -> KeptChatModel) = report("gold") {
+        val json = kotlinx.serialization.json.Json
+        val rows = json.parseToJsonElement(gold.readText()).jsonArray.map { c ->
+            val name = c.jsonObject["name"]!!.jsonPrimitive.content
+            val messages = c.jsonObject["messages"]!!.jsonArray.map { it.jsonPrimitive.content }
+            val seconds = mutableListOf<Double>(); val errors = mutableListOf<String>()
+            val row = io.github.pramodthe.relatememory.Memory.open(":memory:", llm = model(), embedder = HashEmbedder()).use { memory ->
+                for (text in messages) {
+                    val start = System.nanoTime()
+                    val added = memory.add(text, userId = "u", sessionId = "s")
+                    seconds += (System.nanoTime() - start) / 1e9
+                    errors += added.update.errors + added.update.unsupported.map { "not quoted: $it" } + added.update.dropped.map { "dropped: $it" }
+                }
+                val facts = memory.facts("u", includeEnded = true)
+                val entities = memory.client.db.run("MATCH (e:Entity {user_id: 'u'}) WHERE NOT (e)-[:MERGED_INTO]->() RETURN e.name AS n").map { it["n"].toString() }
+                fun triples(list: List<io.github.pramodthe.relatememory.memory.Relation>) =
+                    JsonArray(list.map { JsonArray(listOf(JsonPrimitive(it.source), JsonPrimitive(it.type), JsonPrimitive(it.target))) })
+                buildJsonObject {
+                    put("gold", name)
+                    put("facts", triples(facts.filter { it.ended == null })); put("ended", triples(facts.filter { it.ended != null }))
+                    put("preferences", JsonArray(memory.preferences("u").map { JsonPrimitive(it.preference) }))
+                    put("entities", JsonArray(entities.map { JsonPrimitive(it) }))
+                    put("seconds", JsonArray(seconds.map { JsonPrimitive(it) })); put("errors", JsonArray(errors.map { JsonPrimitive(it) }))
+                }
+            }
+            Log.i(TAG, "gold $name: ${row["facts"]} ended=${row["ended"]} prefs=${row["preferences"]} (${"%.1f".format(seconds.average())} s/msg) errors=$errors")
+            row
+        }
+        out.writeText(buildJsonObject { put(setup, JsonArray(rows)) }.toString())
+        Log.i(TAG, "gold DONE: ${out.path}")
+    }
+
+    /** Words hashed into 64 numbers: enough for the gold run, which is about extraction, not search. */
+    private class HashEmbedder : io.github.pramodthe.relatememory.providers.Embedder {
+        override val name = "test:hash-64"
+        override suspend fun dimensions() = 64
+        override suspend fun embedMany(texts: List<String>) = texts.map { text ->
+            val v = DoubleArray(64)
+            Regex("[a-z0-9]+").findAll(text.lowercase()).forEach {
+                v[(java.util.zip.CRC32().apply { update(it.value.toByteArray()) }.value % 64).toInt()] += 1.0
+            }
+            val n = kotlin.math.sqrt(v.sumOf { it * it })
+            if (n > 0) v.map { it / n } else List(64) { 0.125 }
+        }
+    }
+
+    private suspend fun report(what: String, block: suspend () -> Unit) {
+        try { block() } catch (e: Exception) { Log.e(TAG, "$what failed: ${e.javaClass.simpleName}: ${e.message}", e) }
+    }
+}

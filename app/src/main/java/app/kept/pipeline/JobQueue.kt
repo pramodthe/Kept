@@ -19,12 +19,19 @@ class JobQueue(private val db: KeptDatabase) {
     /** Emits a job kind whenever new work of that kind is enqueued. */
     val wake: SharedFlow<String> = _wake
 
+    /** Called with every note whose text is ready, after it is queued: memory saves it too. Failures are the callee's to handle. */
+    @Volatile var onNoteReady: (suspend (Note) -> Unit)? = null
+
+    /** Wakes whoever waits on [wake] for [kind], e.g. "memory". */
+    fun notify(kind: String) { _wake.tryEmit(kind) }
+
     /** Queues extraction for a note whose text is ready (text/shared, or voice after transcription). */
     suspend fun enqueueExtract(note: Note) {
         val key = "${Job.Kind.EXTRACT}:${note.id}:${sha256(note.text)}:${Prompts.EXTRACT_VERSION}"
         db.jobs().insert(Job(noteId = note.id, kind = Job.Kind.EXTRACT, dedupeKey = key, updatedAt = now()))
         db.notes().setStatus(note.id, Note.Status.QUEUED)
         _wake.tryEmit(Job.Kind.EXTRACT)
+        onNoteReady?.invoke(note)
     }
 
     /** Queued inside the extraction transaction so embedding can never be lost between the two steps. */

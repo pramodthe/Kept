@@ -65,7 +65,7 @@ class AppGraph private constructor(val context: Context) {
 
     val drainer: ForegroundDrainer by lazy {
         ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope,
-            onNoteWritten = { syncGraph(it) })
+            onNoteWritten = { syncGraph(it) }, memoryStep = { memoryIngest.step() })
     }
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
@@ -82,6 +82,22 @@ class AppGraph private constructor(val context: Context) {
     val textTask = app.kept.agent.TextTaskAgent(db, ai)
     val labs = app.kept.health.LabReports(db)
     val medicines = app.kept.health.Medicines(db)
+    /** Memory's LLM: Gemini Nano on the phone unless the user chose cloud Gemini (names hidden first). */
+    val memoryIndex = app.kept.memory.MemoryIndexDatabase.create(context).index()
+    val memoryModel = app.kept.memory.KeptChatModel(ai, db.ledger(),
+        scope = { app.kept.privacy.Redactor.scopeFrom(db.retrieval().aliases()) }, names = app.kept.memory.StoredNameBook(memoryIndex),
+        // Without a Firebase project there is no cloud: everything is extracted on the phone.
+        where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE })
+    /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
+    val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder))
+    /** Saves notes and chat turns to memory; their facts are extracted by the foreground drainer. */
+    val memoryIngest = app.kept.memory.MemoryIngest(memory, memoryModel, memoryIndex, docType = { db.docs().get(it)?.type },
+        onQueued = { queue.notify(ForegroundDrainer.MEMORY_WAKE) })
+
+    /** Memory work that must not hold up the caller (saving embeds the text, about a second); failures are logged. */
+    fun toMemory(what: String, block: suspend app.kept.memory.MemoryIngest.() -> Unit) {
+        scope.launch { runCatching { memoryIngest.block() }.onFailure { android.util.Log.w(app.kept.memory.MemoryIngest.TAG, "$what failed", it) } }
+    }
     /** Health (task 54): profile, food, weight and movement on the phone; meal photos analysed by Gemini in the cloud. */
     val health = app.kept.health.Health(context, db, ai, cloudConfigured)
     val device = app.kept.agent.device.DeviceAgent(context, db, ai, agent, cloudConfigured).also { d -> agent.deviceUndo = { d.undo(it) } }
@@ -89,6 +105,7 @@ class AppGraph private constructor(val context: Context) {
     private fun start() {
         // The opt-in morning brief survives "Delete everything" (which cancels all scheduled work) and app updates.
         if (app.kept.genui.MorningBrief.enabled(context)) runCatching { app.kept.genui.MorningBrief.schedule(context) }
+        queue.onNoteReady = { note -> toMemory("saving note ${note.id}") { noteReady(note) } }
         scope.launch {
             queue.recover()
             launch(Dispatchers.Main) { policy.start() }
@@ -104,6 +121,13 @@ class AppGraph private constructor(val context: Context) {
                 }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }
             }
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }
+            // The memory file is closed while the app is in the background: Android can kill the process without warning.
+            launch(Dispatchers.Main) {
+                ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = memory.onForeground()
+                    override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { scope.launch { memory.onBackground() } }
+                })
+            }
             EmbedWorker.kick(context)
             app.kept.pipeline.OcrWorker.kick(context)
             queue.wake.filter { it == "embed" }.collect { EmbedWorker.kick(context) }
@@ -214,10 +238,13 @@ class NoteRepository(private val g: AppGraph) {
         g.db.notes().get(id)?.let { g.queue.enqueueExtract(it) }
     }
 
-    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id) }
+    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id); g.toMemory("removing note $id") { noteGone(id) } }
 
     /** Bring a trashed note back (Undo straight after "Move to trash"), with what Kept learned from it. */
-    suspend fun restore(id: Long) { g.db.noteEdits().restore(id); g.syncGraph(id) }
+    suspend fun restore(id: Long) {
+        g.db.noteEdits().restore(id); g.syncGraph(id)
+        g.db.notes().get(id)?.let { note -> g.toMemory("restoring note $id") { noteReady(note) } }
+    }
 
     /**
      * Undo straight after keeping something: the note goes for good, with everything learned only from it (facts,
@@ -231,6 +258,7 @@ class NoteRepository(private val g: AppGraph) {
         }
         media?.let { kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { java.io.File(it).delete() } } }
         g.syncGraph(id)
+        g.toMemory("removing note $id") { noteGone(id) }
     }
 
     /** Keep / Forget on a fact under review (R5.4) — mirrored into the context graph. */

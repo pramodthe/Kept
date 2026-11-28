@@ -146,12 +146,12 @@ class AiClient(
     }
 
     /** Runs an on-device structured call with the shared Nano lock and short BUSY/POLICY retries (the user is waiting). */
-    private suspend fun <T> nanoRetry(block: suspend () -> T): T = nano.withLock {
+    private suspend fun <T> nanoRetry(retryPolicy: Boolean = true, block: suspend () -> T): T = nano.withLock {
         var wait = 1_500L
         repeat(3) { attempt ->
             try { return@withLock block() } catch (e: Exception) {
                 val f = classify(e)
-                if ((f != AiFailure.BUSY && f != AiFailure.POLICY) || attempt == 2) throw AiException(f, e)
+                if ((f != AiFailure.BUSY && !(retryPolicy && f == AiFailure.POLICY)) || attempt == 2) throw AiException(f, e)
                 kotlinx.coroutines.delay(wait); wait *= 2
             }
         }
@@ -206,6 +206,53 @@ class AiClient(
         return nanoRetry {
             val r = onDevice.generateContent(prompt)
             AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /**
+     * The on-device model for memory extraction: temperature 0, top-k 1 and a fixed seed, so the same message gives the
+     * same facts every time (what is extracted is stored for good).
+     */
+    private val onDeviceExact: GenerativeModel
+        get() {
+            val p = policy()
+            return models.getOrPut("exact|${p.onDeviceModelOption}") {
+                Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                    modelName = p.cloudModelName,
+                    onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE, maxOutputTokens = 1024, temperature = 0f,
+                        topK = 1, seed = 1, modelOption = p.modelOption()),
+                )
+            }
+        }
+
+    /**
+     * Memory extraction with Gemini Nano (raw message text, so ONLY_ON_DEVICE), as structured output.
+     *
+     * @param prompt The memory library's extraction prompt followed by the message.
+     * @return What Nano found, in the library's answer shape; empty lists if it found nothing.
+     * @throws AiException If Nano is busy, out of quota, unavailable or refuses, after short retries.
+     */
+    suspend fun memoryExtract(prompt: String): AiResult<MemExtraction> {
+        val t0 = SystemClock.elapsedRealtime()
+        // At temperature 0 a safety refusal (ErrorCode 11) comes back the same every time: retrying only spends quota.
+        return nanoRetry(retryPolicy = false) {
+            val r = onDeviceExact.generateObject(MemExtraction.firebaseAISchema(), prompt)
+            AiResult(r.getObject() ?: MemExtraction(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /**
+     * Lists the names in a text with Gemini Nano (raw text, so ONLY_ON_DEVICE), before the text is redacted for the cloud.
+     *
+     * @param text The new text, e.g. "My sister Anna lives in Hove."
+     * @return The names Nano found with their kind (person, place, org, other); empty if it found none.
+     * @throws AiException If Nano is busy, out of quota, unavailable or refuses, after short retries.
+     */
+    suspend fun spotNames(text: String): AiResult<SpottedNames> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry(retryPolicy = false) {
+            val r = onDeviceExact.generateObject(SpottedNames.firebaseAISchema(), Prompts.spotNames(text))
+            AiResult(r.getObject() ?: SpottedNames(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
         }
     }
 

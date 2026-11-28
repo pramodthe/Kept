@@ -387,6 +387,37 @@ class MainActivity : ComponentActivity() {
                 else android.util.Log.w("KeptDebug", "not purged: note $id is not in the trash")
             }
         }
+        // Debug builds only, for on-phone tests: --el trash_note <note id> moves that note to the trash, as the app's button does.
+        if (BuildConfig.DEBUG) intent.getLongExtra("trash_note", -1L).takeIf { it > 0 }?.let { id ->
+            intent.removeExtra("trash_note")
+            graph.scope.launch { graph.notes.trash(id); android.util.Log.i("KeptDebug", "trashed note $id") }
+        }
+        // Debug builds only, on-phone checks of the memory file (results in logcat, tag KeptMemory):
+        // --es memory_add "<text>" saves and extracts one message; --ez memory_dump true [--es memory_ask "<question>"]
+        // logs what memory holds; --ez memory_forget true empties it.
+        if (BuildConfig.DEBUG) {
+            val add = intent.getStringExtra("memory_add"); val dump = intent.getBooleanExtra("memory_dump", false)
+            val question = intent.getStringExtra("memory_ask"); val forget = intent.getBooleanExtra("memory_forget", false)
+            listOf("memory_add", "memory_dump", "memory_ask", "memory_forget").forEach(intent::removeExtra)
+            // --es memory_gold nano|cloud: the extraction gold set (gold.json in the app's external files folder) through
+            // Gemini Nano, or through cloud Gemini with the names hidden on the phone first.
+            intent.getStringExtra("memory_gold")?.let { how ->
+                intent.removeExtra("memory_gold")
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // Nano only runs in the foreground
+                val dir = getExternalFilesDir(null) ?: return@let
+                val where = if (how == "cloud") app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE
+                graph.scope.launch {
+                    app.kept.memory.MemoryDebug.gold(java.io.File(dir, "gold.json"), java.io.File(dir, "kept_${how}_results.json"), "kept-$how") {
+                        app.kept.memory.KeptChatModel(graph.ai, graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true)
+                    }
+                }
+            }
+            if (add != null || dump || forget) graph.scope.launch {
+                if (forget) app.kept.memory.MemoryDebug.forget(graph.memoryIngest)
+                if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)
+                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, question)
+            }
+        }
         if (note == null && !seed) return
         graph.scope.launch {
             if (seed) DemoMemoryLoader.load(applicationContext, graph)

@@ -420,6 +420,7 @@ suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispat
     WorkManager.getInstance(ctx).cancelAllWork()
     graph.db.clearAllTables()
     graph.contextGraph.clear()
+    runCatching { graph.memoryIngest.forgetAll() }.onFailure { android.util.Log.w("KeptMemory", "couldn't empty memory", it) }
     listOf("audio", "photos", "docs", "food").forEach { File(ctx.filesDir, it).deleteRecursively() }
     withContext(Dispatchers.Main) { ConversationStore.clear(ctx) }
     ctx.cacheDir.deleteRecursively()

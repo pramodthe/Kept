@@ -45,6 +45,11 @@ class ForegroundDrainer(
     private val scope: CoroutineScope,
     /** Mirrors a freshly written note into the context graph. */
     private val onNoteWritten: suspend (Long) -> Unit = {},
+    /**
+     * Memory's extraction, one message per call, run when no note is waiting for Kept's own extraction. Returns 0 if
+     * it handled a message, else when the next one is due (epoch ms; Long.MAX_VALUE if none).
+     */
+    private val memoryStep: suspend () -> Long = { Long.MAX_VALUE },
 ) : DefaultLifecycleObserver {
 
     private val _status = MutableStateFlow(DrainerStatus())
@@ -71,9 +76,14 @@ class ForegroundDrainer(
             if (pause > 0) { kotlinx.coroutines.delay(pause); consecutiveBusy = 0; _status.value = DrainerStatus(); continue }
             val job = queue.next(Job.Kind.EXTRACT)
             if (job == null) {
+                val memoryDue = try { memoryStep() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    Log.w(TAG, "memory step failed", e); Long.MAX_VALUE
+                }
+                if (memoryDue == 0L) continue
                 _status.value = _status.value.copy(running = false, currentNoteId = null)
-                val wait = queue.earliestPending(Job.Kind.EXTRACT)?.let { (it - JobQueue.now()).coerceIn(500, 60_000) } ?: 60_000
-                withTimeoutOrNull(wait) { queue.wake.filter { it == Job.Kind.EXTRACT }.first() }
+                val extractWait = queue.earliestPending(Job.Kind.EXTRACT)?.let { it - JobQueue.now() } ?: 60_000
+                val wait = minOf(extractWait, memoryDue - JobQueue.now()).coerceIn(500, 60_000)
+                withTimeoutOrNull(wait) { queue.wake.filter { it == Job.Kind.EXTRACT || it == MEMORY_WAKE }.first() }
                 continue
             }
             process(job)
@@ -207,6 +217,8 @@ class ForegroundDrainer(
 
     companion object {
         const val TAG = "KeptPipeline"
+        /** The [JobQueue.wake] kind for new memory extraction work. */
+        const val MEMORY_WAKE = "memory"
         const val PHOTO_MARK = "📷 "
         const val DOC_MARK = "📄 "
         const val MAX_ATTEMPTS = 3

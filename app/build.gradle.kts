@@ -102,6 +102,9 @@ dependencies {
     implementation("com.google.firebase:firebase-config:24.0.1")
     implementation("com.google.firebase:firebase-auth:25.0.0")
 
+    // Memory: relate-memory on an embedded Relate graph file (built from its repo: see settings.gradle.kts)
+    implementation("io.github.pramodthe:relate-memory-android")
+
     // Persistence and background work
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
