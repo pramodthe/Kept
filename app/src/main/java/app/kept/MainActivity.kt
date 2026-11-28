@@ -412,6 +412,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // --ez memory_backfill true: saves every note that is not in memory yet, oldest first; their facts are then
+            // extracted in the foreground. Progress is logged as counts only.
+            if (intent.getBooleanExtra("memory_backfill", false)) {
+                intent.removeExtra("memory_backfill")
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                graph.scope.launch {
+                    val saved = runCatching { graph.memoryIngest.backfill(graph.db.retrieval().liveNotes()) }
+                        .onFailure { android.util.Log.e("KeptMemory", "backfill failed", it) }.getOrDefault(0)
+                    android.util.Log.i("KeptMemory", "backfill: $saved note(s) saved to memory")
+                    while (true) {
+                        val (waiting, done, failed) = graph.memoryIngest.progress()
+                        android.util.Log.i("KeptMemory", "backfill progress: $waiting waiting, $done done, $failed failed")
+                        if (waiting == 0) break
+                        kotlinx.coroutines.delay(20_000)
+                    }
+                }
+            }
             if (add != null || dump || forget) graph.scope.launch {
                 if (forget) app.kept.memory.MemoryDebug.forget(graph.memoryIngest)
                 if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)

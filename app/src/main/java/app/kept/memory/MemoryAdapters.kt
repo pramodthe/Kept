@@ -135,6 +135,7 @@ class KeptChatModel(
         }
         val id = ledger.insert(LedgerItem(at = now, feature = FEATURE, consentLevel = "one_item", model = ai.cloudModel,
             payloadText = payload.text, payloadBytes = payload.text.length, responseBytes = 0, assertionReportJson = payload.report.toJson(), status = "pending"))
+        android.util.Log.i("KeptMemory", "cloud request: ${payload.map.size} name(s) hidden")
         if (trace) android.util.Log.i("KeptMemory", "sent (${payload.map.size} tokens): " +
             payload.text.substringAfterLast("If there is nothing:").substringAfter('\n').replace('\n', ' ').take(1500))
         // The cloud has a per-minute limit of its own: wait it out like Nano's, when the caller has the patience.
@@ -147,6 +148,7 @@ class KeptChatModel(
                 return namesBack(out, payload.map.tokens)   // so the library's evidence check sees the message's own words
             } catch (e: AiException) {
                 lastFailure = e.failure
+                android.util.Log.w("KeptMemory", "cloud Gemini call failed: ${e.message?.take(400)}")
                 if (e.failure == AiFailure.QUOTA && waits < patience) { waits++; delay(30_000L * waits); continue }
                 ledger.fail(id, ai.lastCloudModel.ifBlank { ai.cloudModel })
                 throw LLMException("Cloud Gemini: ${e.failure.name.lowercase().replace('_', ' ')}", e)

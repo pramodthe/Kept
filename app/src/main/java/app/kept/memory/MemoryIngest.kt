@@ -40,6 +40,31 @@ class MemoryIngest(
     private val onQueued: () -> Unit = {},
 ) {
     private val writing = Mutex()
+    // A busy or rate-limited model fails every message alike: the whole queue rests, instead of each message using up
+    // its tries. Epoch ms until which nothing is tried; grows while failures repeat, resets on a success.
+    @Volatile private var restUntil = 0L
+    private var rests = 0
+
+    /**
+     * Saves every note that is not in memory yet, oldest first, and queues their extraction (for notes written before
+     * memory existed). A changed fact ends the older one only if notes arrive in the order they were written.
+     *
+     * @param notes The live notes, in any order.
+     * @return How many were saved now.
+     */
+    suspend fun backfill(notes: List<Note>): Int {
+        var saved = 0
+        for (note in notes.filter { it.trashedAt == null }.sortedWith(compareBy({ it.noteDate }, { it.createdAt }))) {
+            if (index.forNote(note.id).isNotEmpty()) continue
+            noteReady(note)
+            if (index.forNote(note.id).isNotEmpty()) saved++
+        }
+        return saved
+    }
+
+    /** How many messages are waiting, done and failed, in that order (for a progress line). */
+    suspend fun progress(): Triple<Int, Int, Int> =
+        Triple(index.count(MemoryMessage.PENDING), index.count(MemoryMessage.DONE), index.count(MemoryMessage.FAILED))
 
     /**
      * Saves a note's text to memory and queues its extraction. Does nothing if this exact text is already there; an
@@ -123,6 +148,7 @@ class MemoryIngest(
      *     [Long.MAX_VALUE] if nothing is queued.
      */
     suspend fun step(now: Long = System.currentTimeMillis()): Long {
+        if (now < restUntil) return restUntil
         val row = index.nextPending(now) ?: return index.earliestPending() ?: Long.MAX_VALUE
         val errors: List<String>? = try {
             memory.use { m ->
@@ -142,8 +168,15 @@ class MemoryIngest(
             listOf("${e.javaClass.simpleName}: ${e.message}")
         }
         if (errors == null) { index.delete(row.messageId); return 0 }
-        if (errors.isEmpty()) { index.done(row.messageId, model.lastModel); return 0 }
+        if (errors.isEmpty()) { index.done(row.messageId, model.lastModel); rests = 0; return 0 }
         val failure = model.lastFailure ?: AiFailure.OTHER
+        if (failure in RESTING) {
+            // Nothing wrong with this message: leave it as it is and rest the queue.
+            val rest = (60_000L shl rests.coerceAtMost(4)).coerceAtMost(15 * 60_000L); rests++
+            restUntil = now + rest
+            Log.w(TAG, "extraction resting ${rest / 1000} s: ${failure.name.lowercase().replace('_', ' ')}")
+            return restUntil
+        }
         val attempts = row.attempts + 1
         val error = errors.joinToString("; ").take(300)
         // A safety refusal comes back the same every time (the model runs at temperature 0): don't retry it.
@@ -167,6 +200,8 @@ class MemoryIngest(
         const val TAG = "KeptMemory"
         const val CHAT_SESSION = "chat"
         const val MAX_ATTEMPTS = 6
+        /** Failures of the model's availability, not of a message. */
+        private val RESTING = setOf(AiFailure.BUSY, AiFailure.QUOTA, AiFailure.MODEL_UNAVAILABLE, AiFailure.CLOUD_UNAVAILABLE, AiFailure.BACKGROUND_BLOCKED)
         /** A piece of a note sent to the extractor in one call: about 750 tokens, well inside Nano's limit with the prompt. */
         const val PIECE_CHARS = 3_000
         private const val NO_SPEECH = "(no speech detected)"
