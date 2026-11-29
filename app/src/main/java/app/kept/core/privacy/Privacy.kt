@@ -77,7 +77,20 @@ object Redactor {
     }
 
     /** A part, matched only where it starts with a capital letter, never inside a token like [PERSON_1]. */
-    internal fun partRegex(part: String) = Regex("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(part) + "(?:[’']s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+    internal fun partRegex(part: String) = compiled("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(part) + "(?:[’']s)?(?![\\p{L}\\p{N}])", ignoreCase = true)
+
+    /** An alias as a whole word, with or without "'s". */
+    internal fun aliasRegex(alias: String) = compiled("(?<![\\p{L}\\p{N}])" + Regex.escape(alias) + "(?:[’']s)?(?![\\p{L}\\p{N}])", ignoreCase = true)
+
+    // Sealing one request runs the same few hundred name patterns over every part: each is compiled once.
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    internal fun compiled(pattern: String, ignoreCase: Boolean): Regex {
+        if (cache.size > CACHE_MAX) cache.clear()
+        return cache.getOrPut((if (ignoreCase) "i:" else "c:") + pattern) {
+            if (ignoreCase) Regex(pattern, RegexOption.IGNORE_CASE) else Regex(pattern)
+        }
+    }
+    private const val CACHE_MAX = 20_000
 
     fun redact(text: String, scope: List<ScopeEntity>, withRelationshipLabels: Boolean = true): Redacted {
         // One token per entity, however the caller built the list: the same name in two lists is one entity, and two
@@ -101,22 +114,21 @@ object Redactor {
             (e.aliases + e.canonical).map { it.trim() }.filter { it.length >= 2 }.distinct().map { it to e }
         }.sortedByDescending { it.first.length }
 
-        val patterns = replacements.map { (alias, e) ->
-            Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(alias) + "(?:[’']s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE) to tokenOf.getValue(e.id)
-        }
+        val patterns = replacements.map { (alias, e) -> alias to tokenOf.getValue(e.id) }
         val parts = entities.filter { it.type in PART_TYPES }.flatMap { e -> nameParts(e.aliases + e.canonical).map { it to e } }
             .filter { (p, _) -> replacements.none { it.first.equals(p, ignoreCase = true) } }
             .distinctBy { it.first.lowercase() }.sortedByDescending { it.first.length }
-            .map { (p, e) -> partRegex(p) to tokenOf.getValue(e.id) }
+            .map { (p, e) -> p to tokenOf.getValue(e.id) }
         fun replaceAliases(input: String): String {
-            val whole = patterns.fold(input) { acc, (rx, token) ->
-                rx.replace(acc) { m ->
+            // A name's pattern can only match where its letters are: names the text doesn't contain are skipped.
+            val whole = patterns.filter { (alias, _) -> input.contains(alias, ignoreCase = true) }.fold(input) { acc, (alias, token) ->
+                aliasRegex(alias).replace(acc) { m ->
                     val possessive = m.value.endsWith("'s") || m.value.endsWith("’s")
                     Regex.escapeReplacement(token + if (possessive) "'s" else "")
                 }
             }
-            return parts.fold(whole) { acc, (rx, token) ->
-                rx.replace(acc) { m ->
+            return parts.filter { (part, _) -> input.contains(part, ignoreCase = true) }.fold(whole) { acc, (part, token) ->
+                partRegex(part).replace(acc) { m ->
                     if (!m.value.first().isUpperCase()) m.value
                     else token + if (m.value.endsWith("'s") || m.value.endsWith("’s")) "'s" else ""
                 }
@@ -174,11 +186,15 @@ object LeakAssertions {
               nameParts: Collection<String> = emptyList()): AssertionReport {
         val f = mutableListOf<String>()
         val lower = payload.lowercase()
+        // Each check runs only where the name's letters are (the same result, much faster).
         knownAliases.map { it.trim() }.filter { it.length >= 3 }.distinct().forEach { a ->
-            if (Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(a.lowercase()) + "(?![\\p{L}\\p{N}])").containsMatchIn(lower)) f += "A1 alias leaked: ${a.take(1)}…"
+            val al = a.lowercase()
+            if (al in lower && Redactor.compiled("(?<![\\p{L}\\p{N}])" + Regex.escape(al) + "(?![\\p{L}\\p{N}])", ignoreCase = false).containsMatchIn(lower))
+                f += "A1 alias leaked: ${a.take(1)}…"
         }
         nameParts.distinct().forEach { p ->
-            if (Redactor.partRegex(p).findAll(payload).any { it.value.first().isUpperCase() }) f += "A1 name leaked: ${p.take(1)}…"
+            if (payload.contains(p, ignoreCase = true) && Redactor.partRegex(p).findAll(payload).any { it.value.first().isUpperCase() })
+                f += "A1 name leaked: ${p.take(1)}…"
         }
         quotes.filter { it.split(' ').size >= 8 }.forEach { q -> if (lower.contains(q.lowercase())) f += "A2 note text leaked" }
         PiiScanner.findings(payload).forEach { f += "A3 PII: ${it.substringBefore(':')}" }
@@ -196,10 +212,11 @@ val IDENTIFYING_TYPES = setOf("person", "place", "org", "health")
  */
 fun leakedChars(payload: String, knownAliases: Collection<String>, nameParts: Collection<String> = Redactor.nameParts(knownAliases)): Int {
     var n = 0
-    knownAliases.map { it.trim() }.filter { it.length >= 3 }.distinct().forEach { a ->
-        Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(a) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).findAll(payload).forEach { n += it.value.length }
+    knownAliases.map { it.trim() }.filter { it.length >= 3 }.distinct().filter { payload.contains(it, ignoreCase = true) }.forEach { a ->
+        Redactor.compiled("(?<![\\p{L}\\p{N}])" + Regex.escape(a) + "(?![\\p{L}\\p{N}])", ignoreCase = true).findAll(payload).forEach { n += it.value.length }
     }
-    nameParts.forEach { p -> Redactor.partRegex(p).findAll(payload).filter { it.value.first().isUpperCase() }.forEach { n += it.value.length } }
+    nameParts.filter { payload.contains(it, ignoreCase = true) }
+        .forEach { p -> Redactor.partRegex(p).findAll(payload).filter { it.value.first().isUpperCase() }.forEach { n += it.value.length } }
     PiiScanner.RULES.forEach { r -> r.regex.findAll(payload).forEach { n += it.value.length } }
     return n
 }
