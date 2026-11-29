@@ -9,9 +9,9 @@ import com.google.adk.kt.agents.LlmAgent
 import com.google.adk.kt.agents.RunConfig
 import com.google.adk.kt.agents.ToolExecutionMode
 import com.google.adk.kt.callbacks.AfterAgentCallback
-import com.google.adk.kt.callbacks.BeforeModelCallback
 import com.google.adk.kt.callbacks.CallbackChoice
 import com.google.adk.kt.models.LlmRequest
+import com.google.adk.kt.models.LlmResponse
 import com.google.adk.kt.models.Model
 import com.google.adk.kt.runners.InMemoryRunner
 import com.google.adk.kt.tools.BaseTool
@@ -22,6 +22,8 @@ import com.google.adk.kt.types.FunctionCallingConfigMode
 import com.google.adk.kt.types.Part
 import com.google.adk.kt.types.ToolConfig
 import io.github.pramodthe.relatememory.adk.RelateMemoryService
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import io.github.pramodthe.relatememory.adk.RememberedTurn
 import io.github.pramodthe.relatememory.providers.LLMException
 
@@ -63,19 +65,15 @@ class AdkMemoryAgent(
         val service = RelateMemoryService(m, shareAcrossApps = true)
         check(service.memoryUserId(APP, KeptMemory.USER) == KeptMemory.USER) { "the agent would read another memory user" }
         var remembered: RememberedTurn? = null
-        var rounds = 0
         val agent = LlmAgent(
             name = AGENT,
-            model = model(health),
+            // The limits are applied in the model itself: ADK doesn't use a request changed by a before-model callback.
+            model = Limited(model(health)),
             instruction = service.agentInstruction(INSTRUCTION),
             tools = listOf(PreloadMemoryTool()) + service.tools(includeSummary = false) + otherTools(),
             afterAgentCallbacks = listOf(AfterAgentCallback { context ->
                 remembered = service.remember(context)
                 CallbackChoice.Continue(Unit)
-            }),
-            beforeModelCallbacks = listOf(BeforeModelCallback { _, request ->
-                rounds++
-                CallbackChoice.Continue(limited(recent(request), rounds))
             }),
         )
         var reply = ""
@@ -98,8 +96,29 @@ class AdkMemoryAgent(
         Log.i(KeptMemory.TAG, "agent (cloud, ADK, %.1f s): ${turn?.calls?.size ?: 0} tool call(s)".format(seconds) +
             turn?.calls.orEmpty().joinToString("") { "; ${it.name}(${it.arguments.take(60)}) -> ${if (it.found) "found" else "nothing"}" } +
             "; learned ${turn?.saved?.update?.relations?.size ?: 0} fact(s)")
-        AskAgent.Reply(reply.trim(), turn?.traceId, turn?.calls.orEmpty().map { ToolUse(it.step, it.name, it.arguments, it.result, it.found) },
+        // The chat shows plain text: Markdown's bold and headings would show as "**" and "#".
+        AskAgent.Reply(plain(reply), turn?.traceId, turn?.calls.orEmpty().map { ToolUse(it.step, it.name, it.arguments, it.result, it.found) },
             onPhone = false, seconds = seconds, savedIds = turn?.saved?.messages?.map { it.id }.orEmpty())
+    }
+
+    /**
+     * The agent's model with Kept's limits on every request: only the last [HISTORY_TURNS] turns, and no tools after
+     * [MAX_ROUNDS] rounds of tool calls. One per turn: it counts that turn's model calls.
+     */
+    private class Limited(private val inner: Model) : Model {
+        private var calls = 0
+        override val name: String get() = inner.name
+        override val capabilities get() = inner.capabilities
+        override fun generateContent(request: LlmRequest, stream: Boolean): Flow<LlmResponse> {
+            val call = ++calls
+            val replies = inner.generateContent(limited(recent(request), call), stream)
+            if (call <= MAX_ROUNDS) return replies
+            // Out of rounds, the model may still ask for a tool (none is offered): the turn ends as "not found" instead.
+            return replies.map { r ->
+                if (r.content?.parts.orEmpty().none { it.functionCall != null }) r
+                else r.copy(content = Content(role = "model", parts = listOf(Part(text = NOT_FOUND))))
+            }
+        }
     }
 
     companion object {
@@ -113,8 +132,14 @@ class AdkMemoryAgent(
         private const val INSTRUCTION = "You are Kept, a private assistant that remembers the user's life: their notes, " +
             "documents, calendar and chats. Answer briefly, in plain sentences. Names are hidden as tokens such as [PERSON_1] " +
             "or [PLACE_2]: a token is that entity's name, so write it exactly as it appears, with its square brackets, in tool " +
-            "arguments and in your answer, and never guess the real name. If memory doesn't say, say you don't know."
+            "arguments and in your answer, and never guess the real name. If memory doesn't say, say you don't know. " +
+            "Write plain text, without Markdown."
+        // What a turn that ran out of rounds answers; Ask then answers from the notes.
+        private const val NOT_FOUND = "I don't know."
         private const val OUT_OF_ROUNDS = "You have used all your tool calls. Answer now from what the tools returned and what memory showed."
+
+        // Removes Markdown's bold, italics and heading marks, which the chat would show as they are.
+        internal fun plain(text: String) = text.replace("**", "").replace(Regex("(?m)^#{1,6}\\s+"), "").trim()
 
         /**
          * Keeps only the last [HISTORY_TURNS] turns of the chat in a request, besides the current one (a turn starts with
@@ -126,10 +151,17 @@ class AdkMemoryAgent(
             return request.copy(contents = request.contents.drop(starts[starts.size - HISTORY_TURNS - 1]))
         }
 
-        // After MAX_ROUNDS rounds of tool calls the model must answer: tool calling off, and a note saying so.
-        private fun limited(request: LlmRequest, round: Int): LlmRequest {
+        /**
+         * After [MAX_ROUNDS] rounds of tool calls the model must answer: no tools are offered any more, tool calling is
+         * off, and a note says so. (Turning tool calling off alone isn't enough: the Firebase model ignores it.)
+         *
+         * @param round The model call about to be made, counting from 1.
+         * @return [request] unchanged up to round [MAX_ROUNDS]; after that, the request without tools.
+         */
+        fun limited(request: LlmRequest, round: Int): LlmRequest {
             if (round <= MAX_ROUNDS) return request
             return request.copy(config = request.config.copy(
+                tools = emptyList(),
                 toolConfig = ToolConfig(FunctionCallingConfig(mode = FunctionCallingConfigMode.NONE)),
                 systemInstruction = (request.config.systemInstruction ?: Content()).let { it.copy(parts = it.parts + Part(text = OUT_OF_ROUNDS)) },
             ))

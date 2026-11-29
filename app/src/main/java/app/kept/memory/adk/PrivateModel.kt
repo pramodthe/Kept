@@ -63,12 +63,18 @@ class PrivateModel(
         }
         val id = ledger.insert(LedgerItem(at = at, feature = FEATURE, consentLevel = "answer_fallback", model = name,
             payloadText = sealer.sent, payloadBytes = sealer.sent.length, responseBytes = 0, assertionReportJson = sealer.report, status = "pending"))
-        log("cloud request (ADK): ${sealer.tokens.size} name(s) hidden")
+        log("cloud request (ADK): ${sealer.tokens.size} name(s) hidden, " +
+            "${request.config.tools.orEmpty().sumOf { it.functionDeclarations.orEmpty().size }} tool(s) offered")
         var failure: Exception? = null
         for ((i, model) in models.withIndex()) {
             try {
                 val replies = model.generateContent(sealed, stream).toList()
                 ledger.finalize(id, "sent", sealer.sent, replies.sumOf { it.content?.text()?.length ?: 0 }, model.name)
+                // What came back, without its words: tool calls by name, text length, why the model stopped.
+                log("cloud reply (ADK): " + replies.joinToString(" | ") { r ->
+                    val calls = r.content?.parts.orEmpty().mapNotNull { it.functionCall?.name }
+                    "calls=$calls text=${r.content?.text()?.length ?: 0} finish=${r.finishReason} error=${r.errorCode ?: "-"} ${r.errorMessage?.take(80) ?: ""}"
+                })
                 replies.forEach { emit(sealer.restore(it)) }
                 return@flow
             } catch (e: CancellationException) {

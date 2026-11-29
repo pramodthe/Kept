@@ -29,4 +29,13 @@ class AdkMemoryAgentTest {
         val chat = listOf(user("a"), model("b"), user("c"))
         assertEquals(chat, AdkMemoryAgent.recent(LlmRequest(contents = chat)).contents)
     }
+
+    @Test fun afterThreeRoundsNoToolsAreOffered() {
+        val tool = com.google.adk.kt.types.Tool(functionDeclarations = listOf(com.google.adk.kt.types.FunctionDeclaration(name = "search_memory", description = "Search memory.")))
+        val request = LlmRequest(contents = listOf(user("a")), config = com.google.adk.kt.types.GenerateContentConfig(tools = listOf(tool)))
+        assertEquals(request, AdkMemoryAgent.limited(request, AdkMemoryAgent.MAX_ROUNDS))
+        val last = AdkMemoryAgent.limited(request, AdkMemoryAgent.MAX_ROUNDS + 1)
+        assertEquals(emptyList<com.google.adk.kt.types.Tool>(), last.config.tools.orEmpty())
+        assertEquals(com.google.adk.kt.types.FunctionCallingConfigMode.NONE, last.config.toolConfig?.functionCallingConfig?.mode)
+    }
 }
