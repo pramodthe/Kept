@@ -62,12 +62,34 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
             val names = memory.client.db.run(HEALTH_ONLY_NAMES, *params).flatMap { r ->
                 listOfNotNull(r["name"]?.toString()) + (r["aliases"] as? List<*>).orEmpty().mapNotNull { it?.toString() }
             }
-            return HealthGuard(texts.flatMap { it.lines() }, names)
+            val others = memory.client.db.run(OTHER_MESSAGES, *params).mapNotNull { it["text"]?.toString() }
+            return HealthGuard(texts.flatMap { it.lines() }, healthOnly(names, others))
+        }
+
+        /**
+         * Returns the [names] that no other text mentions. A name a health note shares with other notes is not health
+         * information (the user's own name is on their prescription and in their "about me" note), even when memory
+         * learned the other mention as "user" rather than as that name.
+         *
+         * @param names Names that only health notes' learned entities mention, e.g. "Keppra", "Maya Hart".
+         * @param others The texts of every other message and source part.
+         * @return The names to keep out of the cloud, e.g. "Keppra". Empty if every name appears elsewhere.
+         */
+        fun healthOnly(names: List<String>, others: List<String>): List<String> {
+            val lower = others.map { it.lowercase() }
+            return names.filter { n -> n.isNotBlank() && lower.none { n.lowercase() in it } }
         }
 
         private const val HEALTH_MESSAGES = """
             MATCH (:User {id: ${'$'}user})-[:HAS_CONVERSATION]->(c:Conversation)-[:HAS_MESSAGE]->(m:Message)
             WHERE c.session_id IN ${'$'}sessions
+            RETURN m.content AS text
+        """
+
+        // Every message outside the health notes: sources' parts and the chat.
+        private const val OTHER_MESSAGES = """
+            MATCH (:User {id: ${'$'}user})-[:HAS_CONVERSATION]->(c:Conversation)-[:HAS_MESSAGE]->(m:Message)
+            WHERE NOT c.session_id IN ${'$'}sessions
             RETURN m.content AS text
         """
 

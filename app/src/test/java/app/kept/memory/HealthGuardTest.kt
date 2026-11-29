@@ -28,6 +28,11 @@ class HealthGuardTest {
         assertEquals("- [transport] prefers walking to work", guard.strip(prefs))
     }
 
+    @Test fun aNameOtherNotesMentionIsNotHealthOnly() {
+        val others = listOf("About me: I'm Maya Hart. I live in Brighton.", "Lunch with Priya")
+        assertEquals(listOf("Keppra"), HealthGuard.healthOnly(listOf("Keppra", "Maya Hart"), others))
+    }
+
     @Test fun withoutHealthNotesOnlyHealthWordsAreLeftOut() {
         assertEquals("Anna lives in Lewes", HealthGuard.WORDS_ONLY.strip("Anna lives in Lewes\nMy GP is Dr Shah"))
     }
