@@ -18,7 +18,7 @@ interface NameBook {
  */
 suspend fun NameBook.scope(): List<app.kept.core.privacy.ScopeEntity> = all()
     // Tidied as they are read, so names an older, looser rule stored ("Called Daniel") are hidden as "Daniel".
-    .mapNotNull { n -> NameSpotter.tidy(n.text)?.let { n.copy(text = it) } }.distinctBy { it.text.lowercase() }
+    .mapNotNull { n -> NameSpotter.tidy(n.text, n.type)?.let { n.copy(text = it) } }.distinctBy { it.text.lowercase() }
     .sortedByDescending { it.text.length }
     .mapIndexed { i, n -> app.kept.core.privacy.ScopeEntity(id = -1L - i, type = n.type, canonical = n.text, aliases = listOf(n.text)) }
 
@@ -33,7 +33,7 @@ class InMemoryNameBook : NameBook {
 class StoredNameBook(private val dao: MemoryIndexDao) : NameBook {
     override suspend fun all(): List<NameSpotter.Name> = dao.names().map { NameSpotter.Name(it.text, it.type) }
     override suspend fun add(names: List<NameSpotter.Name>) {
-        val names = names.mapNotNull { n -> NameSpotter.tidy(n.text)?.let { n.copy(text = it) } }
+        val names = names.mapNotNull { n -> NameSpotter.tidy(n.text, n.type)?.let { n.copy(text = it) } }
         if (names.isEmpty()) return
         val now = System.currentTimeMillis()
         dao.addNames(names.map { KnownName(it.text.lowercase(), it.text, it.type, now) })

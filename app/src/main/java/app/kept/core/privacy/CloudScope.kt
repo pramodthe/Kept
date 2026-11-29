@@ -39,15 +39,18 @@ object CloudScope {
                 canonical = if (e.canonical.count(Char::isUpperCase) > old.canonical.count(Char::isUpperCase)) e.canonical else old.canonical,
                 aliases = (old.aliases + e.aliases).distinct())
         }
-        for ((name, stored, aliases) in entities) {
-            if (!NameSpotter.canBeName(name)) continue
+        for ((learned, stored, aliases) in entities) {
             val type = when (stored.uppercase()) { "PERSON" -> "person"; "LOCATION" -> "place"; "ORGANIZATION" -> "org"; else -> "thing" }
+            // Tidied like the name book's ("Lent Jonah", which a small model learned from "Lent Jonah £60", is Jonah).
+            val name = NameSpotter.tidy(learned, type, capped = false) ?: continue
+            // A relation word learned as an entity ("sister") names nobody, and hiding it would hide the word everywhere.
+            if (' ' !in name && Redactor.isGeneric(name)) continue
             if (name.length < 2 || name.equals("user", true) || (type == "thing" && !proper(name))) continue
-            val kept = aliases.map { it.trim() }.filter { NameSpotter.canBeName(it) && proper(it) && !Redactor.isGeneric(it) }
+            val kept = aliases.mapNotNull { NameSpotter.tidy(it.trim(), type, capped = false) }.filter { proper(it) && !Redactor.isGeneric(it) }
             put(ScopeEntity(0, type, name, (listOf(name) + kept).distinct()))
         }
         // A word learned as a name by mistake ("in", "Called Daniel") would hide that word everywhere: tidied first.
-        for (n in spotted) NameSpotter.tidy(n.text)?.let { put(ScopeEntity(0, n.type, it, listOf(it))) }
+        for (n in spotted) NameSpotter.tidy(n.text, n.type)?.let { put(ScopeEntity(0, n.type, it, listOf(it))) }
         return byKey.values.sortedByDescending { it.canonical.length }.mapIndexed { i, e -> e.copy(id = -1L - i) }
     }
 }

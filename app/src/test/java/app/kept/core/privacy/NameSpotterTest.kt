@@ -81,4 +81,11 @@ class NameSpotterTest {
         assertEquals(null, NameSpotter.tidy("Hydroxy Total Cholesterol LDL Cholesterol HDL Cholesterol HbA1c"))
         assertEquals("Aunt Carol", NameSpotter.tidy("Aunt Carol"))
     }
+
+    @Test fun aPhraseThatOpensASentenceIsNotAName() {
+        assertEquals(null, NameSpotter.tidy("Desk lamp"))
+        assertEquals(null, NameSpotter.tidy("Kettle 1.7L stainless"))
+        assertEquals("Bank of England", NameSpotter.tidy("Bank of England"))
+        assertEquals("Anna smith", NameSpotter.tidy("Anna smith", "person"))
+    }
 }
