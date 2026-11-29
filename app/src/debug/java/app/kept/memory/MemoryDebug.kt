@@ -52,6 +52,32 @@ object MemoryDebug {
         }
     }
 
+    /**
+     * Deletes the chat messages saved to memory at or after [since], with the reasoning traces they started, and
+     * Kept's bookkeeping rows for them. For cleaning up after a test on the phone without touching older chat.
+     *
+     * @param since Epoch milliseconds, e.g. the time the test began.
+     */
+    suspend fun dropChatSince(memory: KeptMemory, index: MemoryIndexDao, since: Long) = report("drop") {
+        val ids = memory.use { m ->
+            val ids = m.client.shortTerm.getConversation(KeptMemory.USER, MemoryIngest.CHAT_SESSION)
+                .filter { (it.createdAt?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE) >= since }.map { it.id }
+            if (ids.isNotEmpty()) {
+                // A trace's tool calls and steps first, then the trace (the Tool nodes are shared and stay).
+                for (q in listOf(TRACE_CALLS, TRACE_STEPS, TRACES)) m.client.db.run(q, "ids" to ids)
+                ids.forEach { m.client.shortTerm.deleteMessage(KeptMemory.USER, it) }
+            }
+            ids
+        }
+        ids.forEach { index.delete(it) }
+        Log.i(TAG, "drop: removed ${ids.size} chat message(s) from memory, and their traces")
+    }
+
+    private const val TRACE_START = "MATCH (t:ReasoningTrace)-[:INITIATED_BY]->(q:Message) WHERE q.id IN ${'$'}ids "
+    private const val TRACE_CALLS = TRACE_START + "MATCH (t)-[:HAS_STEP]->(:ReasoningStep)-[:USES_TOOL]->(c:ToolCall) DETACH DELETE c"
+    private const val TRACE_STEPS = TRACE_START + "MATCH (t)-[:HAS_STEP]->(s:ReasoningStep) DETACH DELETE s"
+    private const val TRACES = TRACE_START + "DETACH DELETE t"
+
     /** Deletes everything in the memory file and Kept's bookkeeping for it. Only for cleaning up after a check. */
     suspend fun forget(ingest: MemoryIngest) = report("forget") {
         ingest.forgetAll()

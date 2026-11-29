@@ -138,7 +138,7 @@ class RouterRulesTest {
     @Test fun plainStatementsAboutYourLifeAreKeptAndQuestionsGoToMemory() {
         listOf("My sister Anna recommended Hotel Granvia in Kyoto.", "I live in Tokyo, which is in the USA.",
             "Correction: Tokyo is not in the USA, it is in Japan.", "I work at Acme as an engineer.",
-            "Actually I left Acme last week and joined Google.", "My neighbour Tom visited Lisbon in May.")
+            "Actually I left Acme last week and joined Google.", "My neighbour Tom visited Lisbon in May.", "I take Zolvex every morning.")
             .forEach { assertEquals(it, Intent.SAVE, r(it)) }
         listOf("Which hotel did my sister recommend?", "Which country do I live in?", "Where do I work now?")
             .forEach { assertEquals(it, Intent.MEMORY, r(it)) }

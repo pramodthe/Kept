@@ -1,16 +1,13 @@
 package app.kept.ui
 
-import androidx.compose.ui.semantics.Role
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,26 +21,17 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,25 +41,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import app.kept.AppGraph
-import app.kept.data.Note
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 // ---------------------------------------------------------------- one way in
 
@@ -125,35 +112,6 @@ fun RoundTool(icon: ImageVector, label: String, size: Dp = 40.dp, solid: Boolean
     }
 }
 
-/** Something added to the conversation from outside it: a photo (sorted on the phone) or a file. */
-sealed interface Attach {
-    /** Words from the Home box or a suggestion. [id] makes the same words sent twice two requests. */
-    data class Say(val text: String, val id: Long = System.nanoTime()) : Attach
-    data class Photo(val path: String) : Attach
-    data class Doc(val uri: Uri, val mime: String?) : Attach
-    /** "Remind me" on a suggestion: a to-do with a reminder, shown for Confirm. [at] is an ISO local date-time. */
-    data class Remind(val text: String, val at: String, val briefKey: String? = null) : Attach
-    /** "Add to calendar" on a suggestion: the calendar event, shown for Confirm. */
-    data class Event(val title: String, val at: String, val briefKey: String? = null) : Attach
-    /** "Ask about this": a note or a Reflect insight pinned to the conversation, so questions are answered from it. */
-    data class About(val focus: app.kept.retrieval.Focus, val id: Long = System.nanoTime()) : Attach
-
-    companion object {
-        /**
-         * A suggestion's one tap ("ask:<words>", "remind:<at>", "calendar:<at>|<title>") as a request for the conversation.
-         * [briefKey] is marked done only once the user confirms there; Cancel leaves the suggestion where it was.
-         */
-        fun ofAct(act: String, title: String, briefKey: String?): Attach? = when {
-            act.startsWith("ask:") -> Say(act.removePrefix("ask:"))
-            act.startsWith("remind:") -> Remind(title, act.removePrefix("remind:"), briefKey)
-            act.startsWith("calendar:") -> act.removePrefix("calendar:").split('|', limit = 2).let { p -> Event(p.getOrElse(1) { title }, p[0], briefKey) }
-            else -> null
-        }
-
-        /** Remind me and Add to calendar wait for Confirm; anything else (a photo, a message) just waits till tomorrow. */
-        fun waitsForConfirm(act: String) = act.startsWith("remind:") || act.startsWith("calendar:")
-    }
-}
 
 /** Camera, photo library or a file. Every photo goes through the same on-phone sorting. */
 class PhotoTaker(val camera: () -> Unit, val gallery: () -> Unit, val file: () -> Unit)
@@ -206,107 +164,6 @@ fun AttachButton(photos: PhotoTaker, size: Dp = 40.dp, onDark: Boolean = false) 
 
 // ---------------------------------------------------------------- "Kept it"
 
-/** Something the user told Kept to keep: saved at once as a note, then shown with what Kept learned from it. */
-class SavedTurn(val noteId: Long, val text: String, val photoPath: String? = null, val sortedBy: String? = null, val reading: Boolean = photoPath != null) {
-    var undone by mutableStateOf(false)
-}
-
-/** A photo Gemini Nano couldn't sort: the user says what it is. */
-class PhotoChoice(val file: File) { var picked by mutableStateOf(false) }
-
-@Composable
-fun SavedCard(s: SavedTurn, graph: AppGraph, onOpenNote: (Long) -> Unit, onAskInstead: (() -> Unit)?, onAsk: (String) -> Unit) {
-    val t = LocalTokens.current
-    val scope = rememberCoroutineScope()
-    // What long-term memory learned from it; extraction runs in the background, so look again while it is waiting.
-    val learned by produceState(app.kept.memory.NoteMemory.ForNote(emptyList(), app.kept.memory.NoteMemory.NONE, null, false), s.noteId) {
-        repeat(25) {
-            value = runCatching { graph.noteMemory.forNote(s.noteId) }.getOrDefault(value)
-            if (value.state == app.kept.memory.NoteMemory.DONE || value.state == app.kept.memory.NoteMemory.FAILED) return@produceState
-            kotlinx.coroutines.delay(3_000)
-        }
-    }
-    val facts = learned.facts
-    val note by remember(s.noteId) { graph.db.notes().observe(s.noteId) }.collectAsState(initial = null)
-    val doc by remember(s.noteId) { graph.db.docs().observe(s.noteId) }.collectAsState(initial = null)
-    val working = (note != null && note?.status != Note.Status.PROCESSED && note?.status != Note.Status.FAILED) ||
-        learned.state == app.kept.memory.NoteMemory.WAITING || learned.state == app.kept.memory.NoteMemory.NONE
-    Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(if (s.undone) t.fill else t.ok), contentAlignment = Alignment.Center) {
-                    Icon(if (s.undone) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.Check, null, tint = if (s.undone) t.muted else t.inkLabel, modifier = Modifier.size(14.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(when {
-                    s.undone -> "Removed"
-                    doc != null -> "Kept your ${doc!!.type.takeUnless { it == "other" || it == "photo" } ?: "photo"}"
-                    s.photoPath != null -> "Kept your photo"
-                    s.reading -> "Kept your document"
-                    else -> "Kept it"
-                }, style = MaterialTheme.typography.titleSmall)
-            }
-            if (s.photoPath == null && s.text.isNotBlank()) Text("“${s.text}”", style = MaterialTheme.typography.bodyLarge)
-            when {
-                s.undone -> Text("Nothing was kept.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
-                doc != null -> doc!!.let { d ->
-                    Text(listOfNotNull(d.title, d.merchant?.takeIf { !d.title.contains(it, ignoreCase = true) }, d.total).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-                    d.appointmentAt?.let { at ->
-                        Text("Mentions ${d.appointmentWhat ?: "an appointment"}, ${at.replace('T', ' ').take(16)}", style = MaterialTheme.typography.bodySmall, color = t.link)
-                    }
-                }
-                facts.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // What memory took from it, in plain words.
-                    Text("What Kept learned", style = MaterialTheme.typography.labelMedium, color = t.muted)
-                    facts.filterNot { it.ended }.take(4).forEach { f ->
-                        Row(verticalAlignment = Alignment.Top) {
-                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(t.link)); Spacer(Modifier.width(8.dp))
-                            Text(FactWords.plain(f.triple), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                working || note == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
-                    Text(if (s.reading) "Reading it on this phone…" else "Organising it on this phone…", style = MaterialTheme.typography.bodySmall, color = t.muted)
-                }
-                else -> Text("Saved in your notes.", style = MaterialTheme.typography.bodySmall, color = t.muted)
-            }
-            if (!s.undone) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TellChip(Icons.Outlined.OpenInNew, "Open") { onOpenNote(s.noteId) }
-                TellChip(Icons.AutoMirrored.Outlined.Undo, "Undo") { scope.launch { graph.notes.discard(s.noteId); s.undone = true } }
-                onAskInstead?.let { TellChip(Icons.Outlined.Search, "I was asking") { scope.launch { graph.notes.discard(s.noteId); s.undone = true; it() } } }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.PhoneAndroid, null, tint = t.faint, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(6.dp))
-                Text(s.sortedBy ?: when {
-                    learned.onPhoneOnly || learned.model == null -> "Kept on this phone."
-                    else -> "Kept on this phone. Organised by ${learned.model}, with names hidden."
-                }, style = MaterialTheme.typography.labelSmall, color = t.faint)
-            }
-        }
-    }
-}
-
-/** Gemini Nano couldn't look at the photo: two plain choices. */
-@Composable
-fun PhotoChoiceCard(c: PhotoChoice, onMeal: () -> Unit, onKeep: () -> Unit) {
-    val t = LocalTokens.current
-    if (c.picked) return
-    Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("What is this photo?", style = MaterialTheme.typography.bodyLarge)
-            Text("Gemini Nano on this phone couldn't look just now.", style = MaterialTheme.typography.bodySmall, color = t.muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TellChip(Icons.Outlined.Restaurant, "A meal: count the calories") { c.picked = true; onMeal() }
-                TellChip(Icons.Outlined.Check, "Something to keep") { c.picked = true; onKeep() }
-            }
-        }
-    }
-}
 
 @Composable
 fun TellChip(icon: ImageVector, label: String, onClick: () -> Unit) {

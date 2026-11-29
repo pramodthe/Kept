@@ -61,6 +61,10 @@ class MemoryMapTest {
         assertEquals("DELETE", MemoryQuery.writeClause("MATCH (n) DETACH DELETE n")?.let { if (it == "DETACH") "DELETE" else it })
         assertEquals("SET", MemoryQuery.writeClause("match (e:Entity) set e.name = 'x' return e"))
         assertEquals("CREATE", MemoryQuery.writeClause("CREATE (n:Thing)"))
+        // Words that only look like clauses: a variable named call, a label ending in Call, a property named set.
+        assertNull(MemoryQuery.writeClause("MATCH (s)-[u:USES_TOOL]->(call:ToolCall) RETURN call.tool_name, s.set"))
+        assertEquals("CALL", MemoryQuery.writeClause("CALL db.ontology.set('x')"))
+        assertEquals("REMOVE", MemoryQuery.writeClause("MATCH (n) REMOVE n:Old"))
     }
 
     @Test fun everyPresetOnlyReads() {

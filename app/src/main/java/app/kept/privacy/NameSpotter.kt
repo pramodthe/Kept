@@ -20,6 +20,27 @@ object NameSpotter {
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
         "christmas", "easter", "mr", "mrs", "ms", "dr", "prof",
     )
+    /** Ordinary words, written in capitals or not ("IN", "OF", "The"): never a name on their own. */
+    private val ORDINARY = setOf(
+        "a", "an", "the", "and", "or", "but", "nor", "so", "yet", "of", "in", "on", "at", "to", "by", "for", "from", "with",
+        "into", "onto", "over", "under", "about", "after", "before", "as", "is", "are", "was", "were", "be", "been", "it",
+        "its", "this", "that", "these", "those", "there", "here", "not", "no", "yes", "all", "any", "some", "each", "now",
+        "then", "than", "if", "when", "where", "who", "what", "which", "why", "how", "do", "does", "did", "has", "have",
+        "had", "he", "she", "they", "them", "his", "her", "their", "our", "your", "you", "we", "me", "my", "up", "down",
+        "out", "off", "via", "per",
+    )
+
+    /**
+     * Returns true if [text] can be a name: two letters or more, not an ordinary word such as "in" or "The" on its own,
+     * and no ordinary word written in capitals inside it ("IN Japan"). For names learned earlier, e.g. words picked
+     * up from a fact label like "LOCATED_IN".
+     */
+    fun canBeName(text: String): Boolean {
+        val t = text.trim()
+        if (t.length < 2 || t.lowercase() in ORDINARY) return false
+        // "IN Japan": an ordinary word in capitals came from a label or a shouted word, not from a name.
+        return t.split(Regex("\\s+")).none { w -> w.length >= 2 && w == w.uppercase() && w.lowercase() in ORDINARY }
+    }
 
     /**
      * Returns the capitalised words and runs of words that stand inside a sentence, e.g. "Hotel Granvia" and "Anna"
@@ -43,7 +64,10 @@ object NameSpotter {
             val gap = text.substring(lastEnd, m.range.first)
             val opens = lastEnd == 0 || gap.any { it in SENTENCE_END }
             val word = m.value.removeSuffix("'s").removeSuffix("’s")
-            val capital = word.first().isUpperCase() && word.lowercase() !in NOT_NAMES && word.length >= 2
+            // Part of an identifier such as a fact label ("LOCATED_IN") is not a name.
+            val inLabel = text.getOrNull(m.range.first - 1) == '_' || text.getOrNull(m.range.last + 1) == '_'
+            val capital = word.first().isUpperCase() && word.lowercase() !in NOT_NAMES && word.length >= 2 &&
+                word.lowercase() !in ORDINARY && !inLabel
             // A run continues only across plain spaces: "Anna, Tom" are two names.
             if (run.isNotEmpty() && (gap.any { !it.isWhitespace() } || !capital)) flush()
             if (capital) {
@@ -68,7 +92,7 @@ object NameSpotter {
         val byKey = LinkedHashMap<String, Name>()
         for ((raw, kind) in listed) {
             val name = raw.trim().trim('"', '\'', '.', ',')
-            if (name.length < 2 || name.lowercase() in SELF || !text.contains(name, ignoreCase = true)) continue
+            if (!canBeName(name) || name.lowercase() in SELF || !text.contains(name, ignoreCase = true)) continue
             val type = when (kind.trim().lowercase()) {
                 "person", "people" -> "person"; "place", "location" -> "place"; "org", "organisation", "organization", "company" -> "org"
                 else -> "name"

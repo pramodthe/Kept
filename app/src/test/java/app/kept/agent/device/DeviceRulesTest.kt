@@ -148,7 +148,8 @@ class DeviceRulesTest {
         fun tools(s: String) = DeviceRules.steps(s)?.map { it.call.tool }
         assertEquals(listOf(DeviceTool.FLASHLIGHT_ON, DeviceTool.SET_TIMER), tools("Turn on the flashlight and set a timer for 5 minutes"))
         assertEquals("\"an hour and a half\" is not split", listOf(DeviceTool.SET_TIMER, DeviceTool.OPEN_APP), tools("Set a timer for an hour and a half and open YouTube"))
-        assertEquals(listOf(DeviceTool.FLASHLIGHT_OFF, DeviceTool.SEARCH_APP), tools("Turn off the flashlight, then open Spotify and play lo-fi"))
+        assertEquals(listOf(DeviceTool.FLASHLIGHT_OFF, DeviceTool.PLAY_MUSIC), tools("Turn off the flashlight, then open Spotify and play lo-fi"))
+        assertEquals(listOf(DeviceTool.FLASHLIGHT_OFF, DeviceTool.SEARCH_APP), tools("Turn off the flashlight, then open YouTube and play lo-fi"))
         assertEquals(listOf(DeviceTool.CALL, DeviceTool.SEND_MESSAGE), tools("Call mum and text Daniel I'm running late"))
         assertEquals(listOf(DeviceTool.SET_ALARM, DeviceTool.FLASHLIGHT_ON), tools("Set an alarm for 7 and turn on the flashlight"))
     }

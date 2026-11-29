@@ -1,4 +1,4 @@
-package app.kept.ui
+package app.kept.chat
 
 import android.content.Context
 import android.util.Log
@@ -8,6 +8,7 @@ import app.kept.agent.GeneralAgent
 import app.kept.agent.device.DeviceResult
 import app.kept.agent.device.Understanding
 import app.kept.ai.Source
+import app.kept.memory.HealthWords
 import app.kept.retrieval.AskOutcome
 import app.kept.retrieval.Citation
 import app.kept.retrieval.DocQuery
@@ -15,6 +16,9 @@ import app.kept.retrieval.FoundDoc
 import app.kept.retrieval.RankedResult
 import app.kept.retrieval.RetrievalTrace
 import app.kept.retrieval.SourceRef
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -24,12 +28,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
-import java.io.File
-import java.time.LocalDate
-import java.time.LocalDateTime
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The assistant's one conversation, kept on this phone (`conversation.json` in the app's private files), so it's still
@@ -67,6 +68,12 @@ object ConversationStore {
         val reply: String? = null, val replyFoot: String? = null,
         /** Memory's record of an answer and the user's verdict on it ("up" or "down"). */
         val trace: String? = null, val feedback: String? = null,
+        /** The memory tools the agent called for the answer, and how long it took. */
+        val calls: List<app.kept.retrieval.ToolUse> = emptyList(), val seconds: Double? = null,
+        /** Answered from the user's health data (a health, lab or medicine answer): kept out of memory's chat. */
+        val health: Boolean = false,
+        /** A phone command ("vibrate", "battery level"): kept out of memory's chat, as its result is only true for a moment. */
+        val device: Boolean = false,
     )
 
     private fun file(c: Context) = File(c.filesDir, FILE)
@@ -99,14 +106,17 @@ object ConversationStore {
 
     /**
      * Saves finished turns to memory's "chat" conversation, each once, so the chat is searchable by meaning later.
-     * Turns from before memory existed are not imported here, and a turn that became a note is left to the note.
+     * Turns from before memory existed are not imported here, a turn that became a note is left to the note, and
+     * health answers and phone commands are never saved.
      */
     private suspend fun toMemory(c: Context, list: List<Stored>) {
         val since = app.kept.memory.MemoryPrefs.chatSavedAt(c)
             ?: (list.maxOfOrNull { it.at } ?: System.currentTimeMillis()).also { app.kept.memory.MemoryPrefs.setChatSavedAt(c, it) }
         val ingest = app.kept.AppGraph.get(c).memoryIngest
         for (t in list.filter { it.at > since }.sortedBy { it.at }) {
-            if (t.marker == null && t.savedNoteId == null) {
+            // Health answers stay out: the memory agent searches the chat, and what it finds can go to cloud Gemini.
+            // Phone commands stay out too: "Battery at 100%" is true for a moment, and the agent would repeat it later.
+            if (t.marker == null && t.savedNoteId == null && !t.health && !t.device) {
                 val ok = runCatching { ingest.chatTurn(t.at, t.question, (t.answer ?: t.reply)?.replace(CITE_MARK, "")?.trim()) }
                     .onFailure { Log.w("KeptChat", "couldn't save a turn to memory", it) }.isSuccess
                 if (!ok) return   // try again from this turn on the next save
@@ -150,6 +160,9 @@ object ConversationStore {
             savedNoteId = t.saved?.noteId, savedText = t.saved?.text, savedPhoto = t.saved?.photoPath, savedUndone = t.saved?.undone ?: false,
             reply = t.pastReply ?: summary(t), replyFoot = t.pastFoot ?: summaryFoot(t),
             trace = (o as? AskOutcome.Answer)?.traceId, feedback = t.feedback,
+            calls = (o as? AskOutcome.Answer)?.calls.orEmpty(), seconds = (o as? AskOutcome.Answer)?.seconds,
+            health = t.health != null || t.screen != null || HealthWords.matches(t.question),
+            device = t.device != null,
         )
     }
 
@@ -162,6 +175,7 @@ object ConversationStore {
                 is DeviceResult.Opened -> lines += r.message
                 is DeviceResult.Failed -> lines += r.reason
                 is DeviceResult.NeedsPermission -> lines += r.why
+                is DeviceResult.NeedsAccess -> lines += r.why
                 DeviceResult.OpenCamera -> lines += "Opened the camera"
                 null -> when (val u = d.understanding) {
                     is Understanding.Ready -> lines += "Offered: ${u.plan.summary}" + if (d.cancelled) " (cancelled)" else " (not confirmed)"
@@ -232,7 +246,7 @@ object ConversationStore {
         marker = s.marker
         outcome = when {
             s.answer != null -> AskOutcome.Answer(s.answer, runCatching { Source.valueOf(s.source ?: "") }.getOrDefault(Source.ON_DEVICE),
-                s.cites.map(::citation), s.cited.toSet(), emptyMap(), 0, traceId = s.trace)
+                s.cites.map(::citation), s.cited.toSet(), emptyMap(), 0, traceId = s.trace, calls = s.calls, seconds = s.seconds)
             s.found -> AskOutcome.Found(s.cites.map(::citation), emptyMap())
             s.docs != null -> AskOutcome.Documents(DocQuery(about = s.docAbout, label = s.docLabel ?: "item", newest = s.docNewest),
                 s.docs.map { d -> FoundDoc(d.noteId, d.kind, d.type, d.title, d.date, d.mediaPath, d.merchant, d.total,

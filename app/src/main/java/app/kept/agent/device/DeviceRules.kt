@@ -23,6 +23,53 @@ object DeviceRules {
     private val FLASH_ON = Regex("^(?:(?:turn|switch|put|flip) on $LIGHT|(?:turn|switch|put|flip) $LIGHT on|$LIGHT on|i need (?:some )?light|it's (?:too )?dark(?: in here)?)$")
     private val FLASH_OFF = Regex("^(?:(?:turn|switch|put|flip|shut) off $LIGHT|(?:turn|switch|put|flip|shut) $LIGHT off|$LIGHT off|kill $LIGHT)$")
 
+    // ---- the phone itself: find it, buzz it, its sound mode and volumes, battery, Do Not Disturb, screen
+    private const val PHONE = "(?:my |the )?(?:phone|mobile|device)"
+    private val FIND_PHONE = Regex("^(?:find|locate) $PHONE$|^(?:ring|beep|sound) $PHONE$|^where(?:'s| is) $PHONE$|^make $PHONE (?:ring|beep)$|^i can't find $PHONE$")
+    private val VIBRATE = Regex("^(?:vibrate|buzz)(?: $PHONE)?(?: for (.+))?$|^make $PHONE (?:vibrate|buzz)(?: for (.+))?$")
+    private val RINGER = Regex("^(?:put|set|switch|turn) $PHONE (?:on|to|into) (silent|vibrate|vibration|ring|sound|normal|loud)(?: mode)?$" +
+        "|^(silent|vibrate|ring|sound|normal) mode(?: on)?$|^(?:turn|switch|go) (?:on |to )?(silent|vibrate|ring) mode$")
+    private val SILENCE = Regex("^(?:silence|mute|quiet) $PHONE$|^(?:turn|switch) (?:the |my )?ringer off$|^(?:turn|switch) off (?:the |my )?ringer$")
+    private val UNSILENCE = Regex("^(?:unmute|unsilence) $PHONE$|^(?:turn|switch) (?:the |my )?ringer (?:back )?on$|^(?:turn|switch) on (?:the |my )?ringer$")
+    private const val SOUND = "(ringtone|ringer|ring|alarm|alarms|notification|notifications|call|calls)"
+    private val VOL_SOUND_A = Regex("^(?:turn|crank|put|set) (?:the |my )?$SOUND (?:volume |sound )?(up|down|to max|to maximum|to full|all the way up)$")
+    private val VOL_SOUND_B = Regex("^(?:turn|crank) (up|down) (?:the |my )?$SOUND(?: volume| sound)?$")
+    private val VOL_SOUND_C = Regex("^(mute|silence|unmute|louder|quieter|increase|raise|decrease|lower|reduce) (?:the |my )?$SOUND(?: volume| sound)?$")
+    private val VOL_SOUND_D = Regex("^$SOUND volume (up|down|max)$")
+    private val BATTERY = Regex("^(?:how much|what's my|whats my|what is my|check(?: my| the)?|show(?: me)?(?: my| the)?|what's the|what is the) battery(?: level| left| life| percentage| status| percent)?$" +
+        "|^how much battery(?: do i have| have i got| is left| left| does my phone have)?$|^is (?:my |the )?(?:phone|battery) charging$|^(?:battery|battery level|battery status)$" +
+        "|^how (?:charged|full) is (?:my |the )?(?:phone|battery)$")
+    // Looser: a short question now about the battery or charging ("how charged is my phone right now?"), not about the past.
+    private val BATTERY_NOW = Regex("^(?:how|what's|whats|what is|is|check|tell me)\\b.{0,30}\\b(?:battery|charged|charging)\\b.{0,25}$")
+    private val PAST = Regex("\\b(?:was|were|did|yesterday|last|ago|used to)\\b")
+    private val DND = Regex("^(?:(?:turn|switch|put) (?:on |off )?|enable |disable |start |stop |end |activate |deactivate )?(?:the )?(?:do not disturb|dnd)(?: mode)?(?: (?:on|off))?(?: (?:until|till|for) .+)?$" +
+        "|^don'?t disturb me(?: (?:until|till|for) .+)?$")
+    private val BRIGHTNESS = Regex("^(?:turn|make|set|put) (?:the |my )?(?:screen |display )?brightness (?:up|down|to .+|all the way up|all the way down)$" +
+        "|^(?:turn |make )?(?:the |my )?(?:screen|display) (?:brighter|dimmer|darker)$|^(?:brighter|dimmer|darker) screen$" +
+        "|^(?:increase|raise|decrease|lower|reduce) (?:the |my )?(?:screen )?brightness$|^(?:max|maximum|full|min|minimum|lowest|highest) brightness$|^brightness (?:to )?.+$")
+    private val ROTATE = Regex("^(?:turn|switch) (?:on|off) (?:the )?(?:auto[ -]?rotat(?:e|ion)|screen rotation|rotation)$" +
+        "|^(?:turn|switch) (?:the )?(?:auto[ -]?rotat(?:e|ion)|screen rotation|rotation) (?:on|off)$|^(?:lock|unlock) (?:the )?(?:screen )?(?:rotation|orientation)$" +
+        "|^(?:enable|disable) auto[ -]?rotat(?:e|ion)$")
+    private val TORCH_LEVEL = Regex("^(?:dim|brighten) $LIGHT$|^(?:make|turn|set) $LIGHT (?:brighter|dimmer|lower|higher|up|down|(?:to |on )?(?:low|medium|high|max|maximum|full|\\d{1,3} ?%))$" +
+        "|^$LIGHT (?:to |on )?(?:low|medium|high|max|\\d{1,3} ?%)$")
+    private val DISMISS = Regex("^(?:cancel|dismiss|delete|remove|turn off|switch off|stop|disable|kill) (?:my |the )?(?:(\\d{1,2}(?::\\d{2})?(?: ?[ap]\\.?m\\.?)?|morning|next) )?alarm(?: (?:for|at|set for) (.+))?$" +
+        "|^(?:turn|switch) (?:my |the )?(?:(\\d{1,2}(?::\\d{2})?(?: ?[ap]\\.?m\\.?)?|morning|next) )?alarm off$")
+    private val SNOOZE = Regex("^snooze(?: (?:the |my |this )?alarm)?(?: (?:for|by) (.+))?$")
+    private val VIDEO = Regex("^(?:record|take|shoot|film|capture|make)(?: me)? (?:a )?video(?: of .+)?$|^start (?:recording|filming)(?: a video)?$")
+    private const val MUSIC_APP = "spotify|youtube music|yt music|apple music|deezer|soundcloud|amazon music|tidal"
+    private val MUSIC_ON = Regex("^(?:play|put on|listen to) (.+?) (?:on|in|from|with) ($MUSIC_APP)$")
+    private val MUSIC = Regex("^(?:play|put on) (?:the )?(?:song |album |artist |playlist |track )?(.+)$")
+    private val NOT_MUSIC = Regex("^(?:a |the |some )?(?:game|games|video|videos|movie|film|music|something|it|that|this)\\b")
+    private val SHARE_LOC = Regex("^(?:share|send) (?:my )?(?:current )?location (?:with|to) (.+)$|^send (.+?) my (?:current )?location$|^(?:tell|show|let) (.+?)(?: know)? where i am$|^(?:text|message|sms|whatsapp) (.+?) (?:where i am|my (?:current )?location)$")
+    private val SHARE_THIS = Regex("^(?:share|send) (this|that|it|the answer|the last answer|your answer|this note|that note)(?: (?:with|to) (.+))?$")
+    private val SHARE_WITH = Regex("^share (.+?) with (.+)$")
+    private val COPY = Regex("^copy (this|that|it|the answer|the last answer|your answer|the text|that text|what you said)(?: to (?:the |my )?clipboard)?$|^copy (.+?) to (?:the |my )?clipboard$")
+    private val LOOKUP = Regex("^(?:what(?:'s| is)|look up|find|get|show me|give me|tell me) (.+?)(?:'s|’s) (?:phone |mobile |cell )?(number|email|email address|e-mail|contact details|details)$" +
+        "|^what(?:'s| is) the (?:phone )?number for (.+)$")
+    private val MOVE_EVENT = Regex("^(?:move|reschedule|push|shift|change|postpone) (?:my |the )?(.+?) (?:to|till|until|for) (.+)$")
+    private val DELETE_EVENT_A = Regex("^(?:cancel|delete|remove|clear) (?:my |the )?(.+?) (?:from|in|off) (?:my |the )?$CAL_WORD$")
+    private val DELETE_EVENT_B = Regex("^(?:cancel|delete|remove) (?:my |the )?(.+?) (?:event|meeting|appointment)(?: (?:on|for) (.+))?$")
+
     private val TIMER_A = Regex("^(?:set|start|make|create|put on)(?: me)? (?:a |an )?(.+?) timer(?: for (?:the |my )?(.+))?$")
     private val TIMER_B = Regex("^(?:set|start|make|create|put on)(?: me)? (?:a |an )?timer (?:for |of )?(.+?)(?: for (?:the |my )?(.+))?$")
     private val TIMER_C = Regex("^timer (?:for )?(.+)$")
@@ -35,6 +82,7 @@ object DeviceRules {
     private val SHOW_ALARMS = Regex("^(?:show|open|list|check|see)(?: me)? (?:my |the |all )?(?:alarms?|timers?)$")
 
     private const val CAL = "(?:calendar|schedule|agenda|diary)"
+    private const val CAL_WORD = "(?:calendar|schedule|agenda|diary)"
     private val CAL_READ_A = Regex("^(?:what's|whats|what is|anything|is there anything|is anything) (?:on |in )?(?:my |the )?$CAL(?: (?:for|on))?(?: (.+))?$")
     private val CAL_READ_B = Regex("^(?:show|check|read|look at)(?: me)? (?:my |the )?$CAL(?: (?:for|on))?(?: (.+))?$")
     private val CAL_READ_C = Regex("^(?:what do i have|what have i got|do i have anything|have i got anything) (?:on |in )?(?:my |the )?$CAL(?: (?:for|on))?(?: (.+))?$")
@@ -102,6 +150,46 @@ object DeviceRules {
 
         if (FLASH_ON.matches(n)) return call(DeviceTool.FLASHLIGHT_ON)
         if (FLASH_OFF.matches(n)) return call(DeviceTool.FLASHLIGHT_OFF)
+        if (TORCH_LEVEL.matches(n)) return call(DeviceTool.FLASHLIGHT_LEVEL, "level" to levelWord(n, torch = true))
+
+        // The phone itself.
+        if (FIND_PHONE.matches(n)) return call(DeviceTool.RING)
+        VIBRATE.matchEntire(n)?.let { m -> return call(DeviceTool.VIBRATE, "duration" to m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }) }
+        RINGER.matchEntire(n)?.let { m -> return call(DeviceTool.RINGER_MODE, "mode" to m.groupValues.drop(1).first { it.isNotEmpty() }) }
+        if (SILENCE.matches(n)) return call(DeviceTool.RINGER_MODE, "mode" to "silent")
+        if (UNSILENCE.matches(n)) return call(DeviceTool.RINGER_MODE, "mode" to "ring")
+        DISMISS.matchEntire(n)?.let { m ->
+            val which = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() && it != "next" && it != "morning" }
+            return call(DeviceTool.DISMISS_ALARM, "time" to which)
+        }
+        SNOOZE.matchEntire(n)?.let { return call(DeviceTool.SNOOZE_ALARM, "duration" to it.groupValues[1]) }
+        VOL_SOUND_A.matchEntire(n)?.let { return call(DeviceTool.VOLUME, "sound" to it.groupValues[1], "action" to volumeWord(it.groupValues[2])) }
+        VOL_SOUND_B.matchEntire(n)?.let { return call(DeviceTool.VOLUME, "action" to it.groupValues[1], "sound" to it.groupValues[2]) }
+        VOL_SOUND_C.matchEntire(n)?.let { return call(DeviceTool.VOLUME, "action" to volumeWord(it.groupValues[1]), "sound" to it.groupValues[2]) }
+        VOL_SOUND_D.matchEntire(n)?.let { return call(DeviceTool.VOLUME, "sound" to it.groupValues[1], "action" to it.groupValues[2]) }
+        if (BATTERY.matches(n) || (BATTERY_NOW.matches(n) && !PAST.containsMatchIn(n))) return call(DeviceTool.BATTERY)
+        if (DND.matches(n)) {
+            val off = Regex("\\b(?:off|disable|stop|end|deactivate)\\b").containsMatchIn(n) && !n.startsWith("don")
+            val until = Regex("\\b(until|till|for) (.+)$").find(n)?.let { m -> if (m.groupValues[1] == "for") "for " + m.groupValues[2] else m.groupValues[2] }
+            return call(DeviceTool.DO_NOT_DISTURB, "mode" to if (off) "off" else "on", "until" to until)
+        }
+        if (BRIGHTNESS.matches(n)) return call(DeviceTool.BRIGHTNESS, "level" to levelWord(n, torch = false))
+        if (ROTATE.matches(n)) return call(DeviceTool.AUTO_ROTATE, "mode" to if (Regex("\\b(?:off|lock|disable)\\b").containsMatchIn(n) && !n.contains("unlock")) "off" else "on")
+
+        // Contacts, sharing, the clipboard.
+        LOOKUP.matchEntire(n)?.let { m ->
+            val who = m.groupValues[1].ifEmpty { m.groupValues[3] }
+            if (!Regex("^(?:my|your|our|me)$").matches(who)) return call(DeviceTool.LOOKUP_CONTACT, "person" to person(text, who),
+                "what" to when { m.groupValues[2].startsWith("e") -> "email"; m.groupValues[2] == "number" || m.groupValues[3].isNotEmpty() -> "number"; else -> null })
+        }
+        SHARE_LOC.matchEntire(n)?.let { m ->
+            val who = m.groupValues.drop(1).first { it.isNotEmpty() }
+            if (!Regex("^(?:me|us)$").matches(who)) return call(DeviceTool.SHARE_LOCATION, "person" to person(text, who))
+        }
+        SHARE_THIS.matchEntire(n)?.let { m -> return call(DeviceTool.SHARE_TEXT, "text" to "that", "person" to m.groupValues[2].takeIf { it.isNotEmpty() }?.let { person(text, it) }) }
+        SHARE_WITH.matchEntire(n)?.let { m -> return call(DeviceTool.SHARE_TEXT, "text" to originalTail(text, m.groupValues[1]), "person" to person(text, m.groupValues[2])) }
+        COPY.matchEntire(n)?.let { m -> return call(DeviceTool.COPY_TEXT, "text" to if (m.groupValues[1].isNotEmpty()) "that" else originalTail(text, m.groupValues[2])) }
+        if (VIDEO.matches(n)) return call(DeviceTool.RECORD_VIDEO)
 
         for (r in listOf(TIMER_A, TIMER_B, TIMER_C, TIME_ME)) r.matchEntire(n)?.let { m ->
             val d = m.groupValues[1]
@@ -117,6 +205,18 @@ object DeviceRules {
         FREE_A.matchEntire(n)?.let { return call(DeviceTool.FREE_TIME, "day" to it.groupValues[1]) }
         FREE_B.matchEntire(n)?.let { return call(DeviceTool.FREE_TIME, "day" to it.groupValues[1]) }
         FREE_C.matchEntire(n)?.let { return call(DeviceTool.FREE_TIME, "duration" to it.groupValues[1].takeIf { d -> parseDuration(d) != null }, "day" to it.groupValues[2]) }
+
+        // An event already in the calendar: move it, or delete it.
+        MOVE_EVENT.matchEntire(n)?.let { m ->
+            val what = m.groupValues[1]
+            if (TIME_TOKEN.containsMatchIn(m.groupValues[2]) && !NOT_AN_APP.containsMatchIn(what) && !what.contains("alarm"))
+                return call(DeviceTool.MOVE_EVENT, "title" to originalTail(text, what), "datetime" to originalTail(text, m.groupValues[2]))
+        }
+        DELETE_EVENT_A.matchEntire(n)?.let { m -> if (!NOT_AN_APP.containsMatchIn(m.groupValues[1])) return call(DeviceTool.DELETE_EVENT, "title" to originalTail(text, m.groupValues[1])) }
+        DELETE_EVENT_B.matchEntire(n)?.let { m ->
+            if (!NOT_AN_APP.containsMatchIn(m.groupValues[1])) return call(DeviceTool.DELETE_EVENT, "title" to originalTail(text, m.groupValues[1]),
+                "day" to m.groupValues[2].takeIf { it.isNotEmpty() }?.let { originalTail(text, it) })
+        }
 
         for (r in listOf(EVENT_A, EVENT_B, EVENT_C)) r.matchEntire(n)?.let { m ->
             val tail = m.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { " " + originalTail(text, it) } ?: ""
@@ -139,6 +239,7 @@ object DeviceRules {
         if (PAUSE.matches(n)) return call(DeviceTool.MEDIA, "action" to "pause")
         if (NEXT.matches(n)) return call(DeviceTool.MEDIA, "action" to "next")
         if (PREV.matches(n)) return call(DeviceTool.MEDIA, "action" to "previous")
+        MUSIC_ON.matchEntire(n)?.let { m -> return call(DeviceTool.PLAY_MUSIC, "query" to originalTail(text, m.groupValues[1]), "app" to m.groupValues[2]) }
 
         VOL_UPDOWN.matchEntire(n)?.let { return call(DeviceTool.VOLUME, "action" to it.groupValues.drop(1).first { g -> g.isNotEmpty() }) }
         if (VOL_UP.matches(n)) return call(DeviceTool.VOLUME, "action" to "up")
@@ -150,6 +251,12 @@ object DeviceRules {
         if (PHOTO.matches(n)) return call(DeviceTool.TAKE_PHOTO)
 
         for (r in listOf(MAP_A, MAP_B, MAP_C)) r.matchEntire(n)?.let { return call(DeviceTool.SHOW_MAP, "query" to originalTail(text, it.groupValues[1])) }
+        // "Play Coldplay": music, unless it names an app or site to search ("play lo-fi on YouTube" stays a search).
+        MUSIC.matchEntire(n)?.let { m ->
+            val q = m.groupValues[1]
+            if (!NOT_MUSIC.containsMatchIn(q) && !Regex(" (?:on|in) (?:the )?(?:${WebTargets.SEARCHABLE})(?: app| website| site)?$").containsMatchIn(q))
+                return call(DeviceTool.PLAY_MUSIC, "query" to originalTail(text, q))
+        }
         if (!RETRIEVE.containsMatchIn(n)) {
             SEARCH_APP_FOR.matchEntire(n)?.let { return call(DeviceTool.SEARCH_APP, "app" to it.groupValues[1], "query" to originalTail(text, it.groupValues[2])) }
             SEARCH_ON.matchEntire(n)?.let { return call(DeviceTool.SEARCH_APP, "app" to it.groupValues[2],
@@ -213,6 +320,26 @@ object DeviceRules {
         return null
     }
 
+    /** The volume word a rule matched, as set_volume's action: "louder" → "up", "to max" → "max", "silence" → "mute". */
+    private fun volumeWord(w: String) = when {
+        w in setOf("up", "louder", "increase", "raise") -> "up"; w in setOf("down", "quieter", "decrease", "lower", "reduce") -> "down"
+        w.contains("max") || w.contains("full") || w.contains("all the way") -> "max"; w == "unmute" -> "unmute"; else -> "mute"
+    }
+
+    /** The level asked for in a brightness or flashlight request: a percentage, or brighter / dimmer / max / min (the flashlight: high / low). */
+    private fun levelWord(n: String, torch: Boolean): String {
+        Regex("(\\d{1,3}) ?(?:%|percent)").find(n)?.let { return it.groupValues[1] + "%" }
+        return when {
+            Regex("\\b(?:max|maximum|full|highest|all the way up)\\b").containsMatchIn(n) -> if (torch) "high" else "max"
+            Regex("\\b(?:min|minimum|lowest|all the way down)\\b").containsMatchIn(n) -> if (torch) "low" else "min"
+            torch && Regex("\\bmedium\\b").containsMatchIn(n) -> "medium"
+            torch && Regex("\\bhigh\\b").containsMatchIn(n) -> "high"
+            torch && Regex("\\blow\\b").containsMatchIn(n) -> "low"
+            Regex("\\b(?:dim|dimmer|darker|down|lower|decrease|reduce)\\b").containsMatchIn(n) -> if (torch) "dimmer" else "down"
+            else -> if (torch) "brighter" else "up"
+        }
+    }
+
     // ------------------------------------------------------------------ several steps in one message
 
     /** One step of a multi-step request: its own words and the call they parse to. */
@@ -220,7 +347,8 @@ object DeviceRules {
 
     private val STEP_SEP = Regex("\\s*(?:,\\s*|;\\s*|\\s)(?:and then|and also|and after that|after that|then|and)\\s+|\\s*;\\s*", RegexOption.IGNORE_CASE)
     /** Tools whose words may themselves contain "and" (a message, an email, an event title): never split those. */
-    private val FREE_TEXT = setOf(DeviceTool.SEND_MESSAGE, DeviceTool.SEND_EMAIL, DeviceTool.CREATE_EVENT, DeviceTool.CREATE_CONTACT)
+    private val FREE_TEXT = setOf(DeviceTool.SEND_MESSAGE, DeviceTool.SEND_EMAIL, DeviceTool.CREATE_EVENT, DeviceTool.CREATE_CONTACT,
+        DeviceTool.SHARE_TEXT, DeviceTool.COPY_TEXT, DeviceTool.PLAY_MUSIC, DeviceTool.MOVE_EVENT, DeviceTool.DELETE_EVENT)
 
     /**
      * "Turn on the flashlight and set a timer for five minutes" → two steps. Returns null unless the message splits
@@ -272,12 +400,16 @@ object DeviceRules {
                 b.copy(args = b.args + ("app" to "web") + ("browser" to app))
             WebTargets.isBrowser(app) && b.tool == DeviceTool.SEARCH_APP -> b.copy(args = b.args + ("browser" to app))
             b.tool == DeviceTool.SEARCH_APP && b.arg("app").equals(app, true) -> b
+            // "Open Spotify and play lo-fi" plays it there; "open YouTube and play lo-fi" searches YouTube.
+            b.tool == DeviceTool.PLAY_MUSIC && b.arg("app") == null ->
+                if (Regex("^(?:$MUSIC_APP)$").matches(app.lowercase().trim())) b.copy(args = b.args + ("app" to app))
+                else DeviceCall(DeviceTool.SEARCH_APP, mapOf("app" to app, "query" to (b.arg("query") ?: return null)), Engine.RULES)
             else -> null
         }
     }
 
-    private val DEVICE_START = Regex("^(?:turn|switch|flip|set|start|make|create|add|put|schedule|book|call|ring|phone|dial|text|message|sms|whatsapp|email|e-mail|mail|send|navigate|take me|drive me|directions|show|find|open|launch|play|pause|resume|skip|stop|mute|unmute|volume|wake me|save|snap|take|give|draft|write|compose|shoot|drop|fire off|ping)\\b")
-    private val DEVICE_NOUN = Regex("\\b(?:flash ?light|torch|lights?|alarm|timer|calendar|diary|schedule|agenda|meeting|appointment|event|wi-?fi|bluetooth|nfc|volume|sound|music|song|track|playlist|podcast|maps?|directions|route|contact|number|photo|picture|camera|app|settings|text|message|sms|email|e-mail|call|ring)\\b")
+    private val DEVICE_START = Regex("^(?:turn|switch|flip|set|start|make|create|add|put|schedule|book|call|ring|phone|dial|text|message|sms|whatsapp|email|e-mail|mail|send|navigate|take me|drive me|directions|show|find|open|launch|play|pause|resume|skip|stop|mute|unmute|volume|wake me|save|snap|take|give|draft|write|compose|shoot|drop|fire off|ping|vibrate|buzz|dim|brighten|snooze|dismiss|cancel|copy|share|record|lock|unlock|move|reschedule|delete|silence)\\b")
+    private val DEVICE_NOUN = Regex("\\b(?:flash ?light|torch|lights?|alarm|timer|calendar|diary|schedule|agenda|meeting|appointment|event|wi-?fi|bluetooth|nfc|volume|sound|music|song|track|playlist|podcast|maps?|directions|route|contact|number|photo|picture|camera|app|settings|text|message|sms|email|e-mail|call|ring|battery|brightness|screen|rotation|vibrat\\w*|ringer|silent|do not disturb|dnd|location|clipboard|video)\\b")
 
     /** "Find / show me / where's … my receipt, the photo of the letter, the scan…": retrieving something Kept stored. */
     private val RETRIEVE = Regex("^(?:find|show|where's|where is|where are|open|look up|pull up|get|bring up|dig out|search for|search|i need|i'm looking for|looking for|do i (?:still )?have|have i got)(?: me)?\\b.*\\b(?:receipts?|photos?|pictures?|pics?|letters?|documents?|docs?|scans?|pdfs?|results?|prescriptions?|invoices?|bills?|statements?|tickets?|warrant(?:y|ies)|notes?|screenshots?|reports?|forms?|contracts?|certificates?|passport|insurance|recordings?|voice notes?)\\b")

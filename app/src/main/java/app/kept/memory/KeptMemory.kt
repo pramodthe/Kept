@@ -3,11 +3,12 @@ package app.kept.memory
 import io.github.pramodthe.relatememory.Memory
 import io.github.pramodthe.relatememory.providers.ChatModel
 import io.github.pramodthe.relatememory.providers.Embedder
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * The app's one memory: a single Relate graph file, opened when first needed and closed when the app is not in use.
@@ -45,7 +46,8 @@ class KeptMemory(private val file: File, private val llm: ChatModel, private val
             opened
         }
         try {
-            return block(m)
+            // The library's database calls block until done: never on the main thread.
+            return withContext(Dispatchers.IO) { block(m) }
         } finally {
             withContext(NonCancellable) { gate.withLock { users--; closeIfIdle() } }
         }

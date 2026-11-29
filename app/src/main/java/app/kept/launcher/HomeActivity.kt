@@ -24,17 +24,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.kept.AppGraph
 import app.kept.MainActivity
 import app.kept.capture.Everywhere
+import app.kept.chat.Attach
 import app.kept.health.HealthMath
 import app.kept.ui.KeptTheme
 import app.kept.ui.LocalTokens
@@ -89,13 +90,13 @@ import app.kept.ui.Mascot
 import app.kept.ui.TellBox
 import app.kept.ui.rememberPhotoTaker
 import app.kept.ui.softCard
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Kept Home: Kept as the phone's home screen. The box searches your apps as you type and sends anything else to Kept;
@@ -230,7 +231,7 @@ private fun Suggestions(graph: AppGraph, ctx: android.content.Context, resumes: 
                 "brief" -> { briefer.mark("${c["key"]}", "${c["action"]}"); version++ }
                 "brief_act" -> {
                     val act = "${c["act"]}"; val key = "${c["key"]}"
-                    if (!app.kept.ui.Attach.waitsForConfirm(act)) { briefer.mark(key, "later"); version++ }
+                    if (!app.kept.chat.Attach.waitsForConfirm(act)) { briefer.mark(key, "later"); version++ }
                     if (act == "camera") onCamera() else kept { putExtra("kept_act", act); putExtra("kept_title", "${c["title"]}"); putExtra("kept_key", key) }
                 }
                 "open_note" -> (c["noteId"] as? Number)?.toLong()?.let { id -> kept { putExtra("open", "note:$id") } }

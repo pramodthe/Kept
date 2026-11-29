@@ -27,7 +27,7 @@ flowchart TD
 | Extract | `memory/MemoryAdapters.kt` (`KeptChatModel`) | Cloud Gemini (`memory_cloud_model` in Remote Config, lowest thinking level) or Gemini Nano proposes entities, facts and preferences, each fact with a quote as evidence. |
 | Put names back | `KeptChatModel.namesBack` | Tokens become names again on the phone. Where the reply quotes the note, each name is spelt as the note spells it at that place ("Tom", not "Tom Reed"), so the quote can be found. |
 | Check | relate-memory | A fact is kept only if its type is allowed by the library's ontology and its quote is found in the message. A new value of a single-valued fact ends the old one, which stays as history. |
-| Read | `memory/NoteMemory.kt`, `memory/ChatMemory.kt`, `memory/MemoryQuery.kt` | What a note taught Kept (the note page), recall for Ask, and Cypher for the graph browser. |
+| Read | `memory/NoteMemory.kt`, `memory/MemoryAgent.kt`, `memory/MemoryQuery.kt` | What a note taught Kept (the note page), Ask's answers by the memory library's agent, and Cypher for the graph browser. |
 
 **Design principle: the model proposes, code verifies.** Nothing a model says is stored without its quote being found in the user's own words.
 

@@ -10,43 +10,13 @@ import app.kept.privacy.CloudPayload
 import app.kept.privacy.ConsentLevel
 import app.kept.privacy.NameSpotter
 import app.kept.privacy.ScopeEntity
-import app.kept.retrieval.GemmaEmbedder
 import io.github.pramodthe.relatememory.providers.AssistantReply
 import io.github.pramodthe.relatememory.providers.ChatMessage
 import io.github.pramodthe.relatememory.providers.ChatModel
-import io.github.pramodthe.relatememory.providers.Embedder
 import io.github.pramodthe.relatememory.providers.LLMException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-
-/**
- * Kept's EmbeddingGemma (on the phone, 256 numbers per text) as the memory library's embedder.
- *
- * A memory file is tied to this embedder's [name] and size. Every text is embedded as a document, also a question:
- * the library has one method for both, while EmbeddingGemma has a separate prompt for questions.
- *
- * @param gemma Kept's embedder; its model file must be on the phone (downloaded at onboarding).
- */
-class GemmaMemoryEmbedder(private val gemma: GemmaEmbedder) : Embedder {
-    /** "embeddinggemma-300m@256". */
-    override val name: String = gemma.modelId
-
-    /** Returns 256. */
-    override suspend fun dimensions(): Int = gemma.dims
-
-    /**
-     * Returns the vectors of [texts], e.g. listOf("I live in Hove"), in the same order, each of length 1. Empty in,
-     * empty out.
-     *
-     * @throws LLMException If the embedding model is not on the phone yet.
-     */
-    override suspend fun embedMany(texts: List<String>): List<List<Double>> {
-        if (texts.isEmpty()) return emptyList()
-        if (!gemma.isAvailable()) throw LLMException("EmbeddingGemma is not on this phone yet")
-        return texts.map { t -> gemma.embedDocument(t.ifBlank { " " }).map { it.toDouble() } }
-    }
-}
 
 /**
  * Kept's models as the memory library's LLM: Gemini Nano on the phone, or cloud Gemini with names hidden.
@@ -66,6 +36,9 @@ class GemmaMemoryEmbedder(private val gemma: GemmaEmbedder) : Embedder {
  *     up, e.g. 0 for a call the user is waiting on, 6 for a batch.
  * @param cloudModel The cloud model for memory's calls, e.g. `{ "gemini-3.8-flash" }`; null uses the app's usual one.
  * @param trace Debug only: log what each cloud request carried besides the fixed instructions. Never set in the app.
+ * @param agent True for the model that drives Ask's memory agent: every cloud call it makes then goes through
+ *     [HealthGuard] and the names checked in [prepare]. Give the agent its own instance, so its failures and the
+ *     extraction queue's are not mixed up.
  */
 class KeptChatModel(
     private val ai: AiClient,
@@ -76,6 +49,7 @@ class KeptChatModel(
     private val patience: Int = 0,
     private val trace: Boolean = false,
     private val cloudModel: () -> String? = { null },
+    private val agent: Boolean = false,
 ) : ChatModel {
     /** Where memory's LLM calls run. */
     enum class Where { ON_DEVICE, CLOUD }
@@ -104,7 +78,16 @@ class KeptChatModel(
         // The library's extraction call: its prompt (which spells out the JSON answer) and one message, at temperature 0.
         val extraction = temperature == 0.0 && rest.size == 1 && "\"relations\"" in system && "\"entities\"" in system
         lastFailure = null
-        val reply = when (if (kotlin.coroutines.coroutineContext[OnDeviceOnly] != null) Where.ON_DEVICE else where()) {
+        val route = if (kotlin.coroutines.coroutineContext[OnDeviceOnly] != null) Where.ON_DEVICE else where()
+        // The memory agent: every cloud call (a step choosing a tool, the answer after the last round, a summary of
+        // the chat) leaves out what came from health notes. On the phone the tools are left out and the model answers
+        // from what it was given: Gemini Nano has no tool calling.
+        if (agent && route == Where.CLOUD && !extraction) {
+            val safe = messages.map { m -> m.copy(content = guard.strip(m.content)) }
+            return if (!tools.isNullOrEmpty()) agentStep(safe, tools)
+                else AssistantReply(send(safe.joinToString("\n\n") { m -> if (m.role == "system") m.content else "${m.role}: ${m.content}" }, json = false))
+        }
+        val reply = when (route) {
             Where.ON_DEVICE -> onDevice(system, text, extraction)
             Where.CLOUD -> inCloud(system, text, extraction)
         }
@@ -148,8 +131,8 @@ class KeptChatModel(
                 ledger.finalize(id, "sent", payload.text, out.length, ai.lastCloudModel)
                 lastModel = ai.lastCloudModel
                 // So the library's evidence check sees the message's own words.
-                return if (extraction) namesBack(out, payload.map.tokens, payload.text.substringAfterLast("## The message\n"), text)
-                    else namesBack(out, payload.map.tokens)
+                return if (extraction) NamesBack.restore(out, payload.map.tokens, payload.text.substringAfterLast("## The message\n"), text)
+                    else NamesBack.restore(out, payload.map.tokens)
             } catch (e: AiException) {
                 lastFailure = e.failure
                 android.util.Log.w("KeptMemory", "cloud Gemini call failed: ${e.message?.take(400)}")
@@ -159,6 +142,64 @@ class KeptChatModel(
             }
         }
     }
+
+    /**
+     * Gets ready for one agent turn: lists the names in the question on the phone, so they are hidden in every cloud
+     * call of the turn, and sets what must be left out because it came from health notes.
+     *
+     * Call it before starting the turn: if the phone can't check the question (Gemini Nano busy, or Kept not on
+     * screen), this fails before anything is saved or sent.
+     *
+     * @param question What the user asked, e.g. "What did Anna recommend?".
+     * @param health What to leave out of the turn's cloud calls (see [HealthGuard.load]).
+     * @throws LLMException If the question can't be checked on the phone.
+     */
+    suspend fun prepare(question: String, health: HealthGuard) {
+        guard = health
+        val listed = try {
+            patiently { ai.spotNames(question).value.names.map { it.name to it.kind } }
+        } catch (e: AiException) {
+            throw LLMException("Gemini Nano couldn't check the question: ${e.failure.name.lowercase().replace('_', ' ')}", e)
+        }
+        names.add(NameSpotter.merge(question, listed))
+    }
+
+    // One step of the memory agent: the whole chat as one prompt; the reply is a tool to run or the answer.
+    private suspend fun agentStep(messages: List<ChatMessage>, tools: List<JsonObject>): AssistantReply {
+        val prompt = AgentProtocol.prompt(messages, tools, TOKEN_NOTE + " Use the tokens as they are in tool arguments too.")
+        return AgentProtocol.parse(send(prompt, json = true), "call_${++steps}")
+    }
+
+    // Sends one prompt of the agent to cloud Gemini with every known name hidden, and lists it in the ledger. The
+    // names go back on the phone, so a tool runs with the real name and the answer reads naturally.
+    private suspend fun send(prompt: String, json: Boolean): String {
+        val now = System.currentTimeMillis()
+        val payload = when (val o = CloudPayload.seal(prompt, scope() + names.scope(), ConsentLevel.ANSWER_FALLBACK, maxChars = AGENT_MAX_CHARS)) {
+            is CloudPayload.Outcome.Sealed -> o.payload
+            is CloudPayload.Outcome.Blocked -> {
+                ledger.insert(LedgerItem(at = now, feature = AGENT_FEATURE, consentLevel = "-", model = ai.cloudModel, payloadText = "",
+                    payloadBytes = o.redactedPreview.length, responseBytes = 0, assertionReportJson = o.report.toJson(), status = "blocked"))
+                throw LLMException("Kept stopped this before sending: ${o.report.failures.joinToString()}")
+            }
+        }
+        val id = ledger.insert(LedgerItem(at = now, feature = AGENT_FEATURE, consentLevel = "answer_fallback", model = ai.cloudModel,
+            payloadText = payload.text, payloadBytes = payload.text.length, responseBytes = 0, assertionReportJson = payload.report.toJson(), status = "pending"))
+        try {
+            val out = ai.cloudText(payload, cloudModel(), quick = true, json = json).value
+            ledger.finalize(id, "sent", payload.text, out.length, ai.lastCloudModel)
+            lastModel = ai.lastCloudModel
+            return NamesBack.restore(out, payload.map.tokens)
+        } catch (e: AiException) {
+            lastFailure = e.failure
+            android.util.Log.w("KeptMemory", "cloud Gemini call failed: ${e.message?.take(400)}")
+            ledger.fail(id, ai.lastCloudModel.ifBlank { ai.cloudModel })
+            throw LLMException("Cloud Gemini: ${e.failure.name.lowercase().replace('_', ' ')}", e)
+        }
+    }
+
+    // What the current agent turn must leave out (set by prepare).
+    @Volatile private var guard: HealthGuard = HealthGuard.WORDS_ONLY
+    @Volatile private var steps = 0
 
     // AiClient already retries short blips (a few seconds). Busy or out of quota beyond that is a rate limit that
     // clears in minutes: wait it out only when the caller said it has the patience.
@@ -178,98 +219,13 @@ class KeptChatModel(
         }
     }
 
-    companion object {
+    private companion object {
         private const val FEATURE = "memory"
+        private const val AGENT_FEATURE = "ask"
+        // The agent's prompt carries its instructions, the memory block and up to three tool results.
+        private const val AGENT_MAX_CHARS = 24_000
         private val JSON = Json { encodeDefaults = true }
         private const val TOKEN_NOTE = "Names in the text below are hidden as tokens such as [PERSON_1] or [PLACE_2]. " +
             "A token is that entity's name: write it exactly as it appears, with its square brackets, and never guess the real name."
-        private val TOKEN = Regex("\\[?\\b([A-Z]+_\\d+)\\b]?")
-
-        /**
-         * Puts the real names back into a cloud reply, also where the model dropped a token's brackets.
-         *
-         * @param reply The cloud model's text, e.g. `{"name": "PERSON_1"}` or "[PLACE_2] is nice".
-         * @param tokens The request's own table, token to name, e.g. "[PERSON_1]" to "Anna".
-         * @return The reply with every known token replaced by its name; unknown tokens are left as they are.
-         */
-        internal fun namesBack(reply: String, tokens: Map<String, String>): String =
-            TOKEN.replace(reply) { m -> tokens["[${m.groupValues[1]}]"] ?: m.value }
-
-        private val SEALED = Regex("\\[[A-Z]+_\\d+]")
-        private val JSON_STRING = Regex("\"(?:[^\"\\\\]|\\\\.)*\"")
-        // Alignment gives up beyond this many tries (a message with many tokens and almost no words between them).
-        private const val MAX_ALIGN_STEPS = 20_000
-        private const val MAX_SPELLING = 80
-
-        /**
-         * Puts the real names back into a cloud reply about one message, spelt as the message spells them wherever
-         * the reply quotes it.
-         *
-         * A person is one token however they are written ("Tom Reed", later just "Tom"). Restored with the full name,
-         * a quote of the second sentence would no longer be in the message, and the fact would be dropped as unquoted.
-         *
-         * @param reply The cloud model's JSON, e.g. `{"evidence": "[PERSON_1] works at [ORG_1]"}`.
-         * @param tokens The request's own table, token to name, e.g. "[PERSON_1]" to "Tom Reed".
-         * @param sealedMessage The message as it was sent, e.g. "[PERSON_1] is here. [PERSON_1] works at [ORG_1]."
-         * @param message The message as the user wrote it, e.g. "Tom Reed is here. Tom works at Acme."
-         * @return The reply with names back: `{"evidence": "Tom works at Acme"}`. A string that is not a quote of the
-         *     message, or any reply when the two messages can't be lined up, gets the table's names instead.
-         */
-        internal fun namesBack(reply: String, tokens: Map<String, String>, sealedMessage: String, message: String): String {
-            val spelt = spellings(sealedMessage, message) ?: return namesBack(reply, tokens)
-            val starts = SEALED.findAll(sealedMessage).map { it.range.first }.toList()
-            val quotesRestored = JSON_STRING.replace(reply) { literal ->
-                val raw = literal.value
-                if (!SEALED.containsMatchIn(raw)) return@replace raw
-                val at = sealedMessage.indexOf(raw.substring(1, raw.length - 1).replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\"))
-                if (at < 0) return@replace raw
-                var n = starts.indexOfFirst { it >= at }
-                SEALED.replace(raw) { m -> spelt.getOrNull(n++)?.replace("\\", "\\\\")?.replace("\"", "\\\"") ?: m.value }
-            }
-            return namesBack(quotesRestored, tokens)
-        }
-
-        /**
-         * Finds what each token in a sealed message stood for, by lining the sealed message up with the original.
-         *
-         * @return One spelling per token, in order, e.g. ["Tom Reed", "Tom", "Acme"]; empty if there are no tokens;
-         *     null if the two texts can't be lined up.
-         */
-        internal fun spellings(sealedMessage: String, message: String): List<String>? {
-            val marks = SEALED.findAll(sealedMessage).toList()
-            // The words between tokens, which both texts share; the redactor writes a straight apostrophe for "’s".
-            val between = (0..marks.size).map { i ->
-                sealedMessage.substring(if (i == 0) 0 else marks[i - 1].range.last + 1, if (i == marks.size) sealedMessage.length else marks[i].range.first)
-            }
-            val plain = message.replace('’', '\'')
-            if (!plain.startsWith(between[0])) return null
-            val out = ArrayList<String>()
-            var steps = 0
-            // Token i starts at `from`. Try the shortest spelling first after which the rest still lines up.
-            fun place(i: Int, from: Int): Boolean {
-                if (i == marks.size) return from == plain.length
-                val next = between[i + 1]
-                var end = from + 1
-                while (end <= plain.length && end - from <= MAX_SPELLING) {
-                    if (++steps > MAX_ALIGN_STEPS) return false
-                    if (plain.startsWith(next, end) && (i + 1 < marks.size || end + next.length == plain.length)) {
-                        out += message.substring(from, end)
-                        if (place(i + 1, end + next.length)) return true
-                        out.removeAt(out.size - 1)
-                    }
-                    end++
-                }
-                return false
-            }
-            return if (place(0, between[0].length)) out else null
-        }
     }
-}
-
-/**
- * Put this in the coroutine context of a memory call to keep it on the phone whatever the user's setting, e.g.
- * `withContext(OnDeviceOnly()) { writer.write(session, messages) }` for a note about health.
- */
-class OnDeviceOnly : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
-    companion object Key : kotlin.coroutines.CoroutineContext.Key<OnDeviceOnly>
 }

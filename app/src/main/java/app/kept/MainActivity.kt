@@ -6,11 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -20,20 +20,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.kept.chat.AskScreen
+import app.kept.chat.Attach
 import app.kept.demo.DemoMemoryLoader
 import app.kept.spike.Day1Spikes
 import app.kept.spike.SpikeRunner
 import app.kept.ui.ActionsScreen
-import app.kept.ui.AskScreen
-import app.kept.ui.LedgerScreen
 import app.kept.ui.KeptTheme
+import app.kept.ui.LedgerScreen
 import app.kept.ui.NoteDetailScreen
 import app.kept.ui.SpikeLab
 import app.kept.ui.VoiceScreen
 import app.kept.ui.WriteScreen
 import com.google.firebase.ai.OnDeviceModelOption
-import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /**
  * Single-activity app. Debug/automation hooks via adb:
@@ -50,7 +51,7 @@ class MainActivity : ComponentActivity() {
     private val labLines = mutableStateListOf<String>()
     private val askRequest = mutableStateOf<String?>(null)
     /** A photo or file added from Home (or the voice button there): handled in the Ask conversation. */
-    private val attachRequest = mutableStateOf<app.kept.ui.Attach?>(null)
+    private val attachRequest = mutableStateOf<app.kept.chat.Attach?>(null)
     private val listenRequest = mutableStateOf(false)
     /** From a shortcut, the widget or the tile: open Ask ready to type, or the camera (sorted on the phone). */
     private val typeRequest = mutableStateOf(false)
@@ -93,8 +94,8 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(pendingAttach, pendingListen, pendingType) {
                         if ((pendingAttach != null || pendingListen || pendingType) && screen != "onboarding") screen = "ask"
                     }
-                    val homePhotos = app.kept.ui.rememberPhotoTaker(onPhoto = { attachRequest.value = app.kept.ui.Attach.Photo(it.absolutePath) },
-                        onFile = { u, m -> attachRequest.value = app.kept.ui.Attach.Doc(u, m) })
+                    val homePhotos = app.kept.ui.rememberPhotoTaker(onPhoto = { attachRequest.value = app.kept.chat.Attach.Photo(it.absolutePath) },
+                        onFile = { u, m -> attachRequest.value = app.kept.chat.Attach.Doc(u, m) })
                     val cameraAsk by cameraRequest
                     androidx.compose.runtime.LaunchedEffect(cameraAsk) { if (cameraAsk > 0 && screen != "onboarding") homePhotos.camera() }
                     var noteId by rememberSaveable { mutableLongStateOf(0L) }
@@ -142,7 +143,7 @@ class MainActivity : ComponentActivity() {
                     when (screen) {
                         "write" -> WriteScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
-                        "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.ui.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
+                        "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.chat.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
                         "ledger" -> LedgerScreen(graph) { back() }
                         "health" -> androidx.compose.runtime.key(healthStart) {
                             app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart,
@@ -160,7 +161,6 @@ class MainActivity : ComponentActivity() {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; back() },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
                                 onShowGraph = { screen = "memory" },
-                                onSpeak = { screen = "voice" },
                                 onOpenHealth = { healthStart = null; screen = "health" }, onLedger = { screen = "ledger" },
                                 attach = pendingAttach, listen = pendingListen, type = pendingType,
                                 onConsumed = { attachRequest.value = null; listenRequest.value = false; typeRequest.value = false },
@@ -228,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                                 factCount = facts, outstanding = outstanding,
-                                onTell = { text -> attachRequest.value = app.kept.ui.Attach.Say(text) },
+                                onTell = { text -> attachRequest.value = app.kept.chat.Attach.Say(text) },
                                 onListen = { listenRequest.value = true }, photos = homePhotos,
                                 onOpenNote = { noteId = it; screen = "detail" },
                                 onToggleTodo = { id -> scope.launch {
@@ -252,9 +252,9 @@ class MainActivity : ComponentActivity() {
                                                 // One tap on a suggestion: the conversation shows exactly what will happen, for Confirm.
                                                 "brief_act" -> {
                                                     val act = "${c["act"]}"; val key = "${c["key"]}"
-                                                    if (!app.kept.ui.Attach.waitsForConfirm(act)) { briefer.mark(key, "later"); version++ }
+                                                    if (!app.kept.chat.Attach.waitsForConfirm(act)) { briefer.mark(key, "later"); version++ }
                                                     if (act == "camera") homePhotos.camera()
-                                                    else app.kept.ui.Attach.ofAct(act, "${c["title"]}", key)?.let { attachRequest.value = it }
+                                                    else app.kept.chat.Attach.ofAct(act, "${c["title"]}", key)?.let { attachRequest.value = it }
                                                 }
                                                 "open_note" -> (c["noteId"] as? Number)?.toLong()?.let { noteId = it; screen = "detail" }
                                             }
@@ -322,14 +322,14 @@ class MainActivity : ComponentActivity() {
                 // A photo Kept Home just took is already in private storage; anything else is copied in first.
                 val dst = if (src.parentFile?.canonicalPath == photos.canonicalPath) src
                     else java.io.File(photos, "photo-${System.currentTimeMillis()}.${src.extension.ifBlank { "jpg" }}").also { src.copyTo(it) }
-                attachRequest.value = app.kept.ui.Attach.Photo(dst.absolutePath)
+                attachRequest.value = app.kept.chat.Attach.Photo(dst.absolutePath)
             }
         }
         // From Kept Home: words for the conversation, a document, a suggestion's one tap, a page to open.
-        intent.getStringExtra("say")?.takeIf { it.isNotBlank() }?.let { attachRequest.value = app.kept.ui.Attach.Say(it) }
-        intent.getStringExtra("attach_uri")?.let { attachRequest.value = app.kept.ui.Attach.Doc(android.net.Uri.parse(it), intent.getStringExtra("attach_mime")) }
+        intent.getStringExtra("say")?.takeIf { it.isNotBlank() }?.let { attachRequest.value = app.kept.chat.Attach.Say(it) }
+        intent.getStringExtra("attach_uri")?.let { attachRequest.value = app.kept.chat.Attach.Doc(android.net.Uri.parse(it), intent.getStringExtra("attach_mime")) }
         intent.getStringExtra("kept_act")?.let { act ->
-            app.kept.ui.Attach.ofAct(act, intent.getStringExtra("kept_title").orEmpty(), intent.getStringExtra("kept_key"))?.let { attachRequest.value = it }
+            app.kept.chat.Attach.ofAct(act, intent.getStringExtra("kept_title").orEmpty(), intent.getStringExtra("kept_key"))?.let { attachRequest.value = it }
         }
         intent.getStringExtra("open")?.let { openRequest.value = it }
         listOf("attach", "say", "attach_uri", "attach_mime", "kept_act", "kept_title", "kept_key", "open").forEach { intent.removeExtra(it) }
@@ -346,70 +346,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Debug builds only: --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("catalog_tour", false)) {
-            intent.removeExtra("catalog_tour")
-            graph.scope.launch { app.kept.ui.CatalogTour.run(graph, applicationContext) }
-        }
-        // Debug builds only, for cleaning up after on-phone tests: --el purge_trashed <note id> deletes that note for good
-        // with what was learned only from it. Refuses any note that isn't already in the trash.
-        if (BuildConfig.DEBUG) intent.getLongExtra("purge_trashed", -1L).takeIf { it > 0 }?.let { id ->
-            intent.removeExtra("purge_trashed")
-            graph.scope.launch {
-                val n = graph.db.notes().get(id)
-                if (n?.trashedAt != null) { graph.notes.discard(id); android.util.Log.i("KeptDebug", "purged trashed note $id") }
-                else android.util.Log.w("KeptDebug", "not purged: note $id is not in the trash")
-            }
-        }
-        // Debug builds only, for on-phone tests: --el trash_note <note id> moves that note to the trash, as the app's button does.
-        if (BuildConfig.DEBUG) intent.getLongExtra("trash_note", -1L).takeIf { it > 0 }?.let { id ->
-            intent.removeExtra("trash_note")
-            graph.scope.launch { graph.notes.trash(id); android.util.Log.i("KeptDebug", "trashed note $id") }
-        }
-        // Debug builds only, on-phone checks of the memory file (results in logcat, tag KeptMemory):
-        // --es memory_add "<text>" saves and extracts one message; --ez memory_dump true [--es memory_ask "<question>"]
-        // logs what memory holds; --ez memory_forget true empties it.
-        if (BuildConfig.DEBUG) {
-            val add = intent.getStringExtra("memory_add"); val dump = intent.getBooleanExtra("memory_dump", false)
-            val question = intent.getStringExtra("memory_ask"); val forget = intent.getBooleanExtra("memory_forget", false)
-            listOf("memory_add", "memory_dump", "memory_ask", "memory_forget").forEach(intent::removeExtra)
-            // --es memory_gold nano|cloud: the extraction gold set (gold.json in the app's external files folder) through
-            // Gemini Nano, or through cloud Gemini with the names hidden on the phone first.
-            intent.getStringExtra("memory_gold")?.let { how ->
-                intent.removeExtra("memory_gold")
-                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // Nano only runs in the foreground
-                val dir = getExternalFilesDir(null) ?: return@let
-                val where = if (how == "cloud") app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE
-                graph.scope.launch {
-                    app.kept.memory.MemoryDebug.gold(java.io.File(dir, "gold.json"), java.io.File(dir, "kept_${how}_results.json"), "kept-$how") {
-                        app.kept.memory.KeptChatModel(graph.ai, graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true,
-                            cloudModel = { intent.getStringExtra("memory_model") ?: graph.policy.current.memoryModelName })
-                    }
-                }
-            }
-            // --ez memory_backfill true: saves every note that is not in memory yet, oldest first; their facts are then
-            // extracted in the foreground. Progress is logged as counts only.
-            if (intent.getBooleanExtra("memory_backfill", false)) {
-                intent.removeExtra("memory_backfill")
-                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                graph.scope.launch {
-                    val saved = runCatching { graph.memoryIngest.backfill(graph.db.retrieval().liveNotes()) }
-                        .onFailure { android.util.Log.e("KeptMemory", "backfill failed", it) }.getOrDefault(0)
-                    android.util.Log.i("KeptMemory", "backfill: $saved note(s) saved to memory")
-                    while (true) {
-                        val (waiting, done, failed) = graph.memoryIngest.progress()
-                        android.util.Log.i("KeptMemory", "backfill progress: $waiting waiting, $done done, $failed failed")
-                        if (waiting == 0) break
-                        kotlinx.coroutines.delay(20_000)
-                    }
-                }
-            }
-            if (add != null || dump || forget) graph.scope.launch {
-                if (forget) app.kept.memory.MemoryDebug.forget(graph.memoryIngest)
-                if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)
-                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, question)
-            }
-        }
+        // Debug builds only (adb): test hooks for the memory file and for cleaning up after tests. Nothing in release builds.
+        DebugHooks.handle(this, intent, graph)
         if (note == null && !seed) return
         graph.scope.launch {
             if (seed) DemoMemoryLoader.load(applicationContext, graph)

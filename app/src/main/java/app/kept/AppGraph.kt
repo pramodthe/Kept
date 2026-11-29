@@ -1,8 +1,8 @@
 package app.kept
 
-import androidx.room.withTransaction
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.room.withTransaction
 import app.kept.ai.AiClient
 import app.kept.capture.Transcriber
 import app.kept.capture.VoiceRecorder
@@ -16,12 +16,12 @@ import app.kept.retrieval.AskEngine
 import app.kept.retrieval.GemmaEmbedder
 import app.kept.retrieval.HybridRanker
 import app.kept.retrieval.VectorIndex
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 /** Manual dependency graph (Hilt was dropped to save build time). */
 class AppGraph private constructor(val context: Context) {
@@ -41,7 +41,7 @@ class AppGraph private constructor(val context: Context) {
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
     val ranker = HybridRanker(db, embedder, vectorIndex)
     val ask: AskEngine by lazy {
-        AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, memory = chatMemory)
+        AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, agent = memoryAgent)
     }
     val reminders = app.kept.agent.ReminderScheduler(context)
     val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->
@@ -61,6 +61,12 @@ class AppGraph private constructor(val context: Context) {
         // Without a Firebase project there is no cloud: everything is extracted on the phone.
         where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE },
         cloudModel = { policy.current.memoryModelName })
+    /** The model behind Ask's memory agent: cloud Gemini, names hidden, health left out. Its own instance (see KeptChatModel). */
+    private val agentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
+        where = { app.kept.memory.KeptChatModel.Where.CLOUD }, cloudModel = { policy.current.memoryModelName }, agent = true)
+    /** The model behind the agent when it answers on the phone: Gemini Nano, no tools. */
+    private val phoneAgentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
+        where = { app.kept.memory.KeptChatModel.Where.ON_DEVICE })
     /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
     val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder))
     /**
@@ -80,8 +86,10 @@ class AppGraph private constructor(val context: Context) {
 
     /** What memory learned from each note, for the note page. */
     val noteMemory = app.kept.memory.NoteMemory(memory, memoryIndex)
-    /** Memory for Ask: recall before an answer, a trace of how it was answered, thumbs up and down. */
-    val chatMemory = app.kept.memory.ChatMemory(memory, memoryIndex)
+    /** Ask's memory agent: cloud Gemini (names hidden) picks memory tools itself; off when the user keeps organising on the phone. */
+    val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = agentModel, phone = phoneAgentModel, index = memoryIndex) {
+        cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD
+    }
 
     /** Memory work that must not hold up the caller (saving embeds the text, about a second); failures are logged. */
     fun toMemory(what: String, block: suspend app.kept.memory.MemoryIngest.() -> Unit) {

@@ -47,4 +47,13 @@ class NameSpotterTest {
         val names = NameSpotter.merge("I met Dr Okafor at Riverside Clinic.", listOf("Okafor" to "person", "Riverside Clinic" to "org"))
         assertEquals("Riverside Clinic", names.first().text)
     }
+
+    @Test fun ordinaryWordsAndFactLabelsAreNeverNames() {
+        assertEquals(listOf("Tokyo", "Japan"), caps("- user RESIDES_AT Tokyo\n- Tokyo LOCATED_IN Japan\nAnd IN the end OF it"))
+        assertEquals(emptyList<String>(), NameSpotter.merge("we met in town", listOf("in" to "place", "of" to "name")).map { it.text })
+        assertEquals(false, NameSpotter.canBeName("IN"))
+        assertEquals(true, NameSpotter.canBeName("UK"))
+        assertEquals(false, NameSpotter.canBeName("IN Japan"))
+        assertEquals(true, NameSpotter.canBeName("Bank of England"))
+    }
 }

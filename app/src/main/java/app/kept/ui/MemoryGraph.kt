@@ -84,7 +84,13 @@ internal object MemoryQueries {
         "Entities and facts" to "MATCH (s:Entity)-[a:SUBJECT_OF]->(f:Fact)-[b:OBJECT]->(o:Entity)\nWHERE f.valid_until IS NULL\nRETURN s, a, f, b, o LIMIT 150",
         "Messages and facts" to "MATCH (m:Message)-[st:STATES]->(f:Fact)\nRETURN m, st, f LIMIT 80",
         "Preferences" to "MATCH (u:User)-[h:HAS_PREFERENCE]->(p:Preference)\nRETURN u, h, p",
-        "No longer true" to "MATCH (s:Entity)-[a:SUBJECT_OF]->(f:Fact)\nWHERE f.valid_until IS NOT NULL\nOPTIONAL MATCH (f)-[b:OBJECT]->(o:Entity)\nRETURN s, a, f, b, o LIMIT 100",
+        "No longer true" to "MATCH (s:Entity)-[a:SUBJECT_OF]->(f:Fact)\nWHERE f.valid_until IS NOT NULL\nOPTIONAL MATCH (f)-[b:OBJECT]->(o:Entity)\n" +
+            "OPTIONAL MATCH (f)-[r:SUPERSEDED_BY]->(n:Fact)\nOPTIONAL MATCH (ns:Entity)-[na:SUBJECT_OF]->(n)\nOPTIONAL MATCH (n)-[nb:OBJECT]->(no:Entity)\n" +
+            "RETURN s, a, f, b, o, r, n, na, ns, nb, no LIMIT 100",
+        "Reasoning traces" to "MATCH (t:ReasoningTrace)\nOPTIONAL MATCH (t)-[i:INITIATED_BY]->(q:Message)\nOPTIONAL MATCH (t)-[h:HAS_STEP]->(s:ReasoningStep)\n" +
+            "OPTIONAL MATCH (s)-[u:USES_TOOL]->(c:ToolCall)\nRETURN t, i, q, h, s, u, c LIMIT 200",
+        "Traces and facts" to "MATCH (t:ReasoningTrace)-[h:HAS_STEP]->(s:ReasoningStep)\nOPTIONAL MATCH (s)-[uf:USED_FACT]->(f:Fact)\n" +
+            "OPTIONAL MATCH (s)-[to:TOUCHED]->(e:Entity)\nRETURN t, h, s, uf, f, to, e LIMIT 200",
         "Everything" to "MATCH (n)-[r]->(m)\nWHERE NOT n:Chunk AND NOT m:Chunk\nRETURN n, r, m LIMIT 300",
     )
 

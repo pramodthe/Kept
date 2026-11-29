@@ -1,4 +1,4 @@
-package app.kept.ui
+package app.kept.chat
 
 import app.kept.ai.Source
 import app.kept.retrieval.AskOutcome
@@ -6,12 +6,12 @@ import app.kept.retrieval.Citation
 import app.kept.retrieval.RankedResult
 import app.kept.retrieval.RetrievalTrace
 import app.kept.retrieval.SourceRef
+import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 /** The conversation survives a restart: what was asked and answered comes back as it was shown. */
 class ConversationStoreTest {

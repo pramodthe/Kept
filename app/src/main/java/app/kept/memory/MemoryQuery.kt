@@ -32,7 +32,10 @@ object MemoryQuery {
     /** The query was not run because it would change memory and was not confirmed; [clause] is what would, e.g. "DELETE". */
     class ReadOnlyException(val clause: String) : IllegalArgumentException("$clause would change memory. Confirm it first.")
 
-    private val WRITES = Regex("(?i)\\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|FOREACH|LOAD\\s+CSV|CALL)\\b")
+    // Clauses that change the graph. SET, REMOVE and CALL count only in their clause form ("SET n.x =", "REMOVE n:Label",
+    // "CALL db.something"), so a variable or label such as "call" or "ToolCall" is not one.
+    private val WRITES = Regex("(?i)\\b(CREATE|MERGE|DELETE|DETACH|DROP|FOREACH|LOAD\\s+CSV)\\b" +
+        "|\\b(SET)\\s+[A-Za-z_]\\w*\\s*(?:[.:]|\\+?=)|\\b(REMOVE)\\s+[A-Za-z_]\\w*\\s*[.:]|\\b(CALL)\\s+[A-Za-z_]\\w*\\.")
     // Long lists of numbers, useless on screen.
     private val HIDDEN = setOf("embedding", "task_embedding", "alias_keys")
     private const val MAX_VALUE = 400
@@ -41,7 +44,8 @@ object MemoryQuery {
     /** The first clause in [cypher] that would change memory ("DELETE"), or null if it only reads. Text in quotes is ignored. */
     fun writeClause(cypher: String): String? {
         val bare = cypher.replace(Regex("'(?:[^'\\\\]|\\\\.)*'|\"(?:[^\"\\\\]|\\\\.)*\""), "''").replace(Regex("//[^\\n]*"), "")
-        return WRITES.find(bare)?.value?.uppercase()?.replace(Regex("\\s+"), " ")
+        val m = WRITES.find(bare) ?: return null
+        return m.groupValues.drop(1).first { it.isNotEmpty() }.uppercase().replace(Regex("\\s+"), " ")
     }
 
     /**

@@ -1,0 +1,91 @@
+package app.kept
+
+import android.app.Activity
+import android.content.Intent
+import kotlinx.coroutines.launch
+
+/**
+ * Test hooks for debug builds, driven by adb extras on MainActivity. Results go to logcat (tags KeptDebug and
+ * KeptMemory). Release builds have an empty version of this object.
+ *
+ * - `--ez catalog_tour true`: every card of the A2UI catalogue in Ask, for review (never saved).
+ * - `--el trash_note <id>` / `--el purge_trashed <id>`: move a note to the trash, then delete it for good.
+ * - `--es memory_add "<text>"`, `--ez memory_dump true [--es memory_ask "<question>"]`, `--ez memory_forget true`,
+ *   `--el memory_drop_chat_since <epoch ms>`.
+ * - `--es memory_gold nano|cloud [--es memory_model <name>]`: the extraction gold set.
+ * - `--ez memory_backfill true`: save every note that is not in memory yet.
+ */
+object DebugHooks {
+    /** Runs the hooks named in [intent], removing their extras so they run once. */
+    fun handle(activity: Activity, intent: Intent, graph: AppGraph) {
+        // --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
+        if (intent.getBooleanExtra("catalog_tour", false)) {
+            intent.removeExtra("catalog_tour")
+            graph.scope.launch { app.kept.ui.CatalogTour.run(graph, activity.applicationContext) }
+        }
+        // For cleaning up after on-phone tests: --el purge_trashed <note id> deletes that note for good
+        // with what was learned only from it. Refuses any note that isn't already in the trash.
+        intent.getLongExtra("purge_trashed", -1L).takeIf { it > 0 }?.let { id ->
+            intent.removeExtra("purge_trashed")
+            graph.scope.launch {
+                val n = graph.db.notes().get(id)
+                if (n?.trashedAt != null) { graph.notes.discard(id); android.util.Log.i("KeptDebug", "purged trashed note $id") }
+                else android.util.Log.w("KeptDebug", "not purged: note $id is not in the trash")
+            }
+        }
+        // --el trash_note <note id> moves that note to the trash, as the app's button does.
+        intent.getLongExtra("trash_note", -1L).takeIf { it > 0 }?.let { id ->
+            intent.removeExtra("trash_note")
+            graph.scope.launch { graph.notes.trash(id); android.util.Log.i("KeptDebug", "trashed note $id") }
+        }
+        // On-phone checks of the memory file (results in logcat, tag KeptMemory):
+        // --es memory_add "<text>" saves and extracts one message; --ez memory_dump true [--es memory_ask "<question>"]
+        // logs what memory holds; --ez memory_forget true empties it.
+        run {
+            val add = intent.getStringExtra("memory_add"); val dump = intent.getBooleanExtra("memory_dump", false)
+            val question = intent.getStringExtra("memory_ask"); val forget = intent.getBooleanExtra("memory_forget", false)
+            listOf("memory_add", "memory_dump", "memory_ask", "memory_forget").forEach(intent::removeExtra)
+            // --es memory_gold nano|cloud: the extraction gold set (gold.json in the app's external files folder) through
+            // Gemini Nano, or through cloud Gemini with the names hidden on the phone first.
+            intent.getStringExtra("memory_gold")?.let { how ->
+                intent.removeExtra("memory_gold")
+                activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // Nano only runs in the foreground
+                val dir = activity.getExternalFilesDir(null) ?: return@let
+                val where = if (how == "cloud") app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE
+                graph.scope.launch {
+                    app.kept.memory.MemoryDebug.gold(java.io.File(dir, "gold.json"), java.io.File(dir, "kept_${how}_results.json"), "kept-$how") {
+                        app.kept.memory.KeptChatModel(graph.ai, graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true,
+                            cloudModel = { intent.getStringExtra("memory_model") ?: graph.policy.current.memoryModelName })
+                    }
+                }
+            }
+            // --el memory_drop_chat_since <epoch ms>: removes the chat messages saved to memory from then on (after a test).
+            intent.getLongExtra("memory_drop_chat_since", -1L).takeIf { it >= 0 }?.let { since ->
+                intent.removeExtra("memory_drop_chat_since")
+                graph.scope.launch { app.kept.memory.MemoryDebug.dropChatSince(graph.memory, graph.memoryIndex, since) }
+            }
+            // --ez memory_backfill true: saves every note that is not in memory yet, oldest first; their facts are then
+            // extracted in the foreground. Progress is logged as counts only.
+            if (intent.getBooleanExtra("memory_backfill", false)) {
+                intent.removeExtra("memory_backfill")
+                activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                graph.scope.launch {
+                    val saved = runCatching { graph.memoryIngest.backfill(graph.db.retrieval().liveNotes()) }
+                        .onFailure { android.util.Log.e("KeptMemory", "backfill failed", it) }.getOrDefault(0)
+                    android.util.Log.i("KeptMemory", "backfill: $saved note(s) saved to memory")
+                    while (true) {
+                        val (waiting, done, failed) = graph.memoryIngest.progress()
+                        android.util.Log.i("KeptMemory", "backfill progress: $waiting waiting, $done done, $failed failed")
+                        if (waiting == 0) break
+                        kotlinx.coroutines.delay(20_000)
+                    }
+                }
+            }
+            if (add != null || dump || forget) graph.scope.launch {
+                if (forget) app.kept.memory.MemoryDebug.forget(graph.memoryIngest)
+                if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)
+                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, question)
+            }
+        }
+    }
+}

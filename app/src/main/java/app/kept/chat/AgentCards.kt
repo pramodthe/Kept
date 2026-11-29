@@ -1,13 +1,8 @@
-package app.kept.ui
+package app.kept.chat
 
-import androidx.compose.ui.semantics.Role
-import android.content.Context
 import android.content.Intent
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,36 +11,52 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AlarmOff
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.ContactPhone
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.FlashlightOff
 import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,29 +65,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.border
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.kept.agent.GeneralAgent
 import app.kept.agent.device.DevicePlan
 import app.kept.agent.device.DeviceResult
 import app.kept.agent.device.DeviceTool
-import app.kept.agent.device.Engine
 import app.kept.agent.device.Tier
 import app.kept.agent.device.Understanding
+import app.kept.ui.DocNames
+import app.kept.ui.IconDisc
+import app.kept.ui.KeptTokens
+import app.kept.ui.LocalTokens
+import app.kept.ui.Mascot
+import app.kept.ui.softCard
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -150,30 +165,6 @@ private fun highlightWords(text: String, words: List<String>, mark: Color) = and
     }
 }
 
-/** A device turn in the conversation: what was understood, and what happened. */
-class DeviceTurn(val request: String) {
-    /** "Step 2 of 3" when one message became several commands. */
-    var step by mutableStateOf<String?>(null)
-    var understanding by mutableStateOf<Understanding?>(null)
-    var result by mutableStateOf<DeviceResult?>(null)
-    var auditId by mutableStateOf<Long?>(null)
-    var undone by mutableStateOf(false)
-    var working by mutableStateOf(false)
-    var cancelled by mutableStateOf(false)
-}
-
-/** A general-agent turn: the on-device answer, and the cloud answer if the user asked for it. */
-class GeneralTurn(val message: String) {
-    var reply by mutableStateOf<GeneralAgent.Reply?>(null)
-    /** The web search's answer (or why it failed), once the user tapped Search. */
-    var web by mutableStateOf<GeneralAgent.Reply?>(null)
-    var webBusy by mutableStateOf(false)
-    /** The search panel is open: it shows exactly what will be searched before anything is sent. */
-    var webOpen by mutableStateOf(false)
-    /** Names from the user's notes they chose to include in the search (entity ids). */
-    var include by mutableStateOf(setOf<Long>())
-}
-
 private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)
 
 fun toolIcon(t: DeviceTool): ImageVector = when (t) {
@@ -185,6 +176,15 @@ fun toolIcon(t: DeviceTool): ImageVector = when (t) {
     DeviceTool.OPEN_WIFI -> Icons.Outlined.Wifi; DeviceTool.OPEN_SETTINGS -> Icons.Outlined.Settings; DeviceTool.MEDIA -> Icons.Outlined.MusicNote
     DeviceTool.VOLUME -> Icons.Outlined.VolumeUp; DeviceTool.OPEN_APP -> Icons.Outlined.Apps; DeviceTool.TAKE_PHOTO -> Icons.Outlined.PhotoCamera
     DeviceTool.OPEN_WEBSITE -> Icons.Outlined.Language; DeviceTool.SEARCH_APP -> Icons.Outlined.Search
+    DeviceTool.VIBRATE -> Icons.Outlined.Vibration; DeviceTool.RING -> Icons.Outlined.NotificationsActive
+    DeviceTool.RINGER_MODE -> Icons.Outlined.VolumeOff; DeviceTool.BATTERY -> Icons.Outlined.BatteryStd
+    DeviceTool.DISMISS_ALARM -> Icons.Outlined.AlarmOff; DeviceTool.SNOOZE_ALARM -> Icons.Outlined.Snooze
+    DeviceTool.RECORD_VIDEO -> Icons.Outlined.Videocam; DeviceTool.PLAY_MUSIC -> Icons.Outlined.LibraryMusic
+    DeviceTool.SHARE_TEXT -> Icons.Outlined.Share; DeviceTool.COPY_TEXT -> Icons.Outlined.ContentCopy
+    DeviceTool.LOOKUP_CONTACT -> Icons.Outlined.ContactPhone; DeviceTool.FLASHLIGHT_LEVEL -> Icons.Outlined.FlashlightOn
+    DeviceTool.DO_NOT_DISTURB -> Icons.Outlined.DoNotDisturbOn; DeviceTool.BRIGHTNESS -> Icons.Outlined.BrightnessMedium
+    DeviceTool.AUTO_ROTATE -> Icons.Outlined.ScreenRotation; DeviceTool.MOVE_EVENT -> Icons.Outlined.EditCalendar
+    DeviceTool.DELETE_EVENT -> Icons.Outlined.EventBusy; DeviceTool.SHARE_LOCATION -> Icons.Outlined.LocationOn
 }
 
 private fun toolTint(t: DeviceTool, k: KeptTokens): Color = when (t.tier) {
@@ -199,6 +199,11 @@ private fun actionLabel(p: DevicePlan) = when (p.tool) {
     DeviceTool.CALL -> "Open the dialler"
     DeviceTool.SEND_MESSAGE -> "Open Messages"
     DeviceTool.SEND_EMAIL -> "Open email"
+    DeviceTool.DISMISS_ALARM -> "Turn it off"
+    DeviceTool.MOVE_EVENT -> "Move it"
+    DeviceTool.DELETE_EVENT -> "Delete it"
+    DeviceTool.SHARE_TEXT -> "Share"
+    DeviceTool.SHARE_LOCATION -> "Open Messages"
     else -> "Do it"
 }
 
@@ -271,6 +276,8 @@ private fun PlanBody(p: DevicePlan, d: DeviceTurn, onRun: (DevicePlan, Boolean) 
                 Icon(Icons.Outlined.Check, null, tint = t.ok, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text(if (d.undone) "Undone" else r.message, style = MaterialTheme.typography.bodyLarge, color = if (d.undone) t.muted else t.ok)
             }
+            if (d.undoFailed) Text("Couldn't undo this: Android didn't allow it. Change it in your phone's settings.",
+                style = MaterialTheme.typography.bodyMedium, color = t.danger)
             r.events?.forEach { e ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(t.fill).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (e.allDay) "All day" else e.start.format(TIME).lowercase(), style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(72.dp))
@@ -286,7 +293,7 @@ private fun PlanBody(p: DevicePlan, d: DeviceTurn, onRun: (DevicePlan, Boolean) 
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val id = d.auditId
-                if (id != null && r.undo != null && !d.undone) Pill("Undo") { onUndo(id) }
+                if (id != null && r.undo != null && !d.undone) Pill(if (r.undo.kind == "ring") "Stop" else "Undo") { onUndo(id) }
                 if (r.clock) Pill(if (r.timer) "Stop it in Clock" else "Change it in Clock") { onOpenClock(r.timer) }
             }
         }
@@ -296,6 +303,19 @@ private fun PlanBody(p: DevicePlan, d: DeviceTurn, onRun: (DevicePlan, Boolean) 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Allow", primary = true) { onAllow(p, r.permissions) }
                 Pill(r.skipLabel) { onRun(p, true) }
+            }
+        }
+        r is DeviceResult.NeedsAccess -> {
+            // A switch Android keeps in system settings: open the right page, then try again.
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Text(r.why, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Open settings", primary = true) {
+                    val i = Intent(r.settingsAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (r.forPackage) i.data = android.net.Uri.parse("package:" + ctx.packageName)
+                    runCatching { ctx.startActivity(i) }
+                }
+                Pill("Try again") { onRun(p, false) }
             }
         }
         r is DeviceResult.Failed -> Text(r.reason, style = MaterialTheme.typography.bodyMedium, color = t.danger)
@@ -464,55 +484,4 @@ private fun Chip(icon: ImageVector, label: String, onClick: () -> Unit) {
         Icon(icon, null, tint = t.text, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium)
     }
-}
-
-/**
- * Live voice input for the assistant: the platform's on-device recogniser (nothing leaves the phone), partial words
- * shown as you speak, the final text sent as a message.
- */
-class VoiceInput(private val context: Context, private val onPartial: (String) -> Unit, private val onFinal: (String) -> Unit,
-                 private val onError: (String) -> Unit) {
-    var listening by mutableStateOf(false)
-        private set
-    private var rec: SpeechRecognizer? = null
-
-    fun start() {
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) { onError("On-device speech recognition isn't available on this phone."); return }
-        stop()
-        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        rec = r
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { listening = true }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(v: Float) {}
-            override fun onBufferReceived(b: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(type: Int, p: Bundle?) {}
-            override fun onError(error: Int) {
-                listening = false; release()
-                if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT)
-                    onError(when (error) {
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "I couldn't hear that: speech on this phone isn't ready. Try again in a moment."
-                        SpeechRecognizer.ERROR_AUDIO -> "I couldn't use the microphone just now."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Kept needs the microphone to listen."
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Still finishing the last one. Try again in a moment."
-                        else -> "I couldn't hear that. Try again."
-                    })
-            }
-            override fun onPartialResults(b: Bundle?) { b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial) }
-            override fun onResults(b: Bundle?) {
-                listening = false
-                b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onFinal)
-                release()
-            }
-        })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
-        listening = true
-    }
-
-    fun stop() { rec?.stopListening() }
-    fun release() { rec?.destroy(); rec = null; listening = false }
 }

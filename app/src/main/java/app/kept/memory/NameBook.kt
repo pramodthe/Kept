@@ -12,8 +12,11 @@ interface NameBook {
     suspend fun add(names: List<NameSpotter.Name>)
 }
 
-/** The book's names as entities to hide in a cloud request, longest name first. Empty if the book is empty. */
-suspend fun NameBook.scope(): List<app.kept.privacy.ScopeEntity> = all().sortedByDescending { it.text.length }
+/**
+ * The book's names as entities to hide in a cloud request, longest name first. Ordinary words learned by mistake
+ * ("in", "of") are left out. Empty if the book is empty.
+ */
+suspend fun NameBook.scope(): List<app.kept.privacy.ScopeEntity> = all().filter { NameSpotter.canBeName(it.text) }.sortedByDescending { it.text.length }
     .mapIndexed { i, n -> app.kept.privacy.ScopeEntity(id = -1L - i, type = n.type, canonical = n.text, aliases = listOf(n.text)) }
 
 /** A name book that lasts as long as the object: for tests and throwaway runs. */
@@ -27,6 +30,7 @@ class InMemoryNameBook : NameBook {
 class StoredNameBook(private val dao: MemoryIndexDao) : NameBook {
     override suspend fun all(): List<NameSpotter.Name> = dao.names().map { NameSpotter.Name(it.text, it.type) }
     override suspend fun add(names: List<NameSpotter.Name>) {
+        val names = names.filter { NameSpotter.canBeName(it.text) }
         if (names.isEmpty()) return
         val now = System.currentTimeMillis()
         dao.addNames(names.map { KnownName(it.text.lowercase(), it.text, it.type, now) })

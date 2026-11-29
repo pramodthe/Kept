@@ -1,6 +1,5 @@
 package app.kept.ui
 
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,21 +10,20 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
@@ -70,8 +68,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -80,8 +80,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -89,6 +87,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /*
  * The memory browser's canvas: the nodes and relationships a Cypher query returned, drawn as a graph database browser
@@ -211,7 +211,7 @@ internal class Explorer(val density: Float) {
         }
         keys.forEach { k ->
             if (k in pinned) { vel[k] = Offset.Zero; return@forEach }
-            val g = -pos.getValue(k) * 0.035f
+            val g = -pos.getValue(k) * (if (keys.size > 15) 0.018f else 0.035f)
             var v = (vel.getValue(k) + (f.getValue(k) + g) * 0.08f * alpha) * 0.6f
             val sp = v.getDistance(); val cap = 40f * density
             if (sp > cap) v = v / sp * cap
@@ -221,22 +221,38 @@ internal class Explorer(val density: Float) {
         frame++
     }
 
-    /** Pushes apart any dots still touching after the layout cools, so the end state has no overlap. */
-    fun separate(visible: Set<String>, iterations: Int = 16) {
+    /**
+     * The room a dot takes with its labels, at 1:1 zoom: its type above, its caption below (cut to 18 letters), as
+     * wide as the wider of the two.
+     */
+    fun box(n: XNode): Size {
+        val text = max(n.caption.take(18).length.toFloat(), n.label.length * 0.8f) * 6.5f * density + 8f * density
+        return Size(max(radius(n) * 2f, text), radius(n) * 2f + 30f * density)
+    }
+
+    /**
+     * Pushes apart any dots whose labels still overlap after the layout cools, along the shorter way out, so the end
+     * state can be read.
+     */
+    fun separate(visible: Set<String>, iterations: Int = 40) {
         val keys = nodes.keys.filter { it in visible }
         repeat(iterations) {
+            var moved = false
             for (i in keys.indices) for (j in i + 1 until keys.size) {
                 val a = keys[i]; val b = keys[j]
                 val pa = pos.getValue(a); val pb = pos.getValue(b)
-                val d = pb - pa
-                val dist = max(d.getDistance(), 0.01f)
-                val minD = radius(nodes.getValue(a)) + radius(nodes.getValue(b)) + 12f * density
-                if (dist >= minD) continue
-                val u = if (dist > 0.5f) d / dist else Offset(1f, 0f)
-                val shift = (minD - dist) / 2f
-                if (a !in pinned) pos[a] = pa - u * shift
-                if (b !in pinned) pos[b] = pb + u * shift
+                val ba = box(nodes.getValue(a)); val bb = box(nodes.getValue(b))
+                val ox = (ba.width + bb.width) / 2f + 6f * density - kotlin.math.abs(pb.x - pa.x)
+                val oy = (ba.height + bb.height) / 2f + 4f * density - kotlin.math.abs(pb.y - pa.y)
+                if (ox <= 0f || oy <= 0f) continue
+                // Out along whichever way is shorter; a tie (same spot) goes sideways.
+                val shift = if (oy < ox) Offset(0f, if (pb.y >= pa.y) oy / 2f else -oy / 2f)
+                    else Offset(if (pb.x >= pa.x) ox / 2f else -ox / 2f, 0f)
+                if (a !in pinned) pos[a] = pa - shift
+                if (b !in pinned) pos[b] = pb + shift
+                moved = true
             }
+            if (!moved) return@repeat
         }
         frame++
     }
@@ -259,15 +275,25 @@ internal class Explorer(val density: Float) {
         pan = Offset((pan.x).coerceIn(-cx - hx, -cx + hx), (pan.y).coerceIn(-cy - hy, -cy + hy))
     }
 
-    /** Zoom and centre so every visible node fits, above the properties panel when one is open. */
+    /**
+     * Zoom and centre so every visible node fits in the room the canvas leaves: clear of the zoom buttons on the right,
+     * with room for the captions, and above the details panel (or the hint) at the bottom.
+     */
     fun fit(size: IntSize, visible: Set<String>) {
         val ps = visible.mapNotNull { pos[it] }
         if (ps.isEmpty() || size.width == 0) { scale = 1f; pan = Offset.Zero; return }
         val minX = ps.minOf { it.x }; val maxX = ps.maxOf { it.x }; val minY = ps.minOf { it.y }; val maxY = ps.maxOf { it.y }
-        val padding = 90f * density
-        val inset = if (selected != null) 190f * density else 0f
-        scale = min(size.width / (maxX - minX + padding), (size.height - inset) / (maxY - minY + padding)).coerceIn(0.3f, 1.4f)
-        pan = -Offset((minX + maxX) / 2f, (minY + maxY) / 2f) * scale - Offset(0f, inset / 2f)
+        // Room on screen, in pixels, whatever the zoom: margins stay the same size.
+        // Sideways the margin is wider: a caption is centred under its dot and can be wider than the dot.
+        val marginX = 64f * density
+        val marginY = 36f * density
+        val buttons = 60f * density
+        val bottom = (if (selected != null) 190f else 40f) * density
+        val roomX = (size.width - 2 * marginX - buttons).coerceAtLeast(1f)
+        val roomY = (size.height - 2 * marginY - bottom).coerceAtLeast(1f)
+        scale = min(roomX / (maxX - minX).coerceAtLeast(1f), roomY / (maxY - minY).coerceAtLeast(1f)).coerceIn(0.3f, 2.5f)
+        // The centre of the room is left of the middle by half the buttons and above it by half the bottom.
+        pan = -Offset((minX + maxX) / 2f, (minY + maxY) / 2f) * scale - Offset(buttons / 2f, bottom / 2f)
         follow = null; frame++
     }
 
@@ -581,32 +607,34 @@ internal fun GraphExplorer(
             }
             // Captions last, on top of every circle: drawn per node, a later circle would bury the pills before it.
             // Bloom-style: the node's label (Entity, Fact, Message) sits above the dot as small grey text, its
-            // property caption in a pill below, so a name is never squeezed inside the dot. Labels appear when the
-            // graph is small or zoomed in, and always for the selected node and its neighbours; at fit view of a
-            // large graph the colours and the counts above say what is here.
-            val labelled = visible.size <= 28 || ex.scale >= 1.15f
-            ex.nodes.values.forEach { n ->
-                if (n.key !in visible) return@forEach
+            // property caption in a pill below, so a name is never squeezed inside the dot. Like a map, a node's
+            // labels are drawn only where they don't cover labels already drawn: the selected node and its neighbours
+            // first, then the most connected. Zooming in makes room, and more labels appear.
+            val placed = ArrayList<androidx.compose.ui.geometry.Rect>()
+            val order = ex.nodes.values.filter { it.key in visible && (sel == null || it.key in focus) }
+                .sortedWith(compareByDescending<XNode> { it.key == sel }.thenByDescending { ex.degree(it.key) })
+            order.forEach { n ->
                 val p = screen(ex.pos.getValue(n.key)); val rScreen = ex.radius(n) * ex.scale
-                val faded = sel != null && n.key !in focus
-                if (if (sel != null) n.key in focus else labelled) {
-                    val type = measurer.measure(n.label, TextStyle(color = Color(0xFF8A919C).copy(alpha = if (faded) 0.5f else 1f),
-                        fontSize = 7.5f.sp, fontFamily = Inter, fontWeight = FontWeight.Medium), maxLines = 1,
-                        constraints = Constraints(maxWidth = (120f * density).toInt()))
-                    drawText(type, topLeft = Offset(p.x - type.size.width / 2f, p.y - rScreen - 4f * density - type.size.height))
-                    val words = n.caption.split(' ').filter { it.isNotBlank() }
-                    val text = if (words.size > 5) words.take(5).joinToString(" ") + "…" else n.caption
-                    val cap = measurer.measure(text,
-                        TextStyle(color = if (faded) Color(0xFF9AA0A8) else Color(0xFF3C4149),
-                            fontSize = (if (n.key == sel) 11f else 9.5f).sp,
-                            fontFamily = Inter, fontWeight = FontWeight.Medium),
-                        overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (84f * density).toInt()))
-                    val gap = (if (n.key == sel) 46f else 3f) * density   // clear of the selected node's action ring
-                    val tl = Offset(p.x - cap.size.width / 2f, p.y + rScreen + gap)
-                    drawRoundRect(Color.White.copy(alpha = if (faded) 0.5f else 0.88f), topLeft = tl - Offset(4f * density, 1f * density),
-                        size = Size(cap.size.width + 8f * density, cap.size.height + 2f * density), cornerRadius = CornerRadius(5f * density))
-                    drawText(cap, topLeft = tl)
-                }
+                val type = measurer.measure(n.label, TextStyle(color = Color(0xFF8A919C),
+                    fontSize = 7.5f.sp, fontFamily = Inter, fontWeight = FontWeight.Medium), maxLines = 1,
+                    constraints = Constraints(maxWidth = (120f * density).toInt()))
+                val words = n.caption.split(' ').filter { it.isNotBlank() }
+                val text = if (words.size > 5) words.take(5).joinToString(" ") + "…" else n.caption
+                val cap = measurer.measure(text,
+                    TextStyle(color = Color(0xFF3C4149), fontSize = (if (n.key == sel) 11f else 9.5f).sp,
+                        fontFamily = Inter, fontWeight = FontWeight.Medium),
+                    overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (84f * density).toInt()))
+                val gap = (if (n.key == sel) 46f else 3f) * density   // clear of the selected node's action ring
+                val typeTl = Offset(p.x - type.size.width / 2f, p.y - rScreen - 4f * density - type.size.height)
+                val tl = Offset(p.x - cap.size.width / 2f, p.y + rScreen + gap)
+                val typeBox = androidx.compose.ui.geometry.Rect(typeTl, Size(type.size.width.toFloat(), type.size.height.toFloat()))
+                val capBox = androidx.compose.ui.geometry.Rect(tl - Offset(4f * density, 1f * density),
+                    Size(cap.size.width + 8f * density, cap.size.height + 2f * density))
+                if (n.key != sel && placed.any { it.overlaps(typeBox) || it.overlaps(capBox) }) return@forEach
+                placed += typeBox; placed += capBox
+                drawText(type, topLeft = typeTl)
+                drawRoundRect(Color.White.copy(alpha = 0.88f), topLeft = capBox.topLeft, size = capBox.size, cornerRadius = CornerRadius(5f * density))
+                drawText(cap, topLeft = tl)
             }
             sel?.let { s ->
                 val p = screen(ex.pos.getValue(s))
@@ -655,7 +683,7 @@ internal fun GraphExplorer(
             onExpand = { expandOrCollapse(sel.key) }, onOpen = { open(sel.key) }, onHide = { ex.remove(sel.key) }, onClose = { ex.selected = null })
         else if (line != null) RelationshipPanel(line, ex.nodes[line.from]?.caption.orEmpty(), ex.nodes[line.to]?.caption.orEmpty(),
             Modifier.align(Alignment.BottomCenter).padding(10.dp), onClose = { picked = null })
-        else if (!loading) Text("Tap a node or a relationship to see its details. Zoom in to read labels; double-tap a node to expand it.", style = MaterialTheme.typography.labelMedium, color = t.muted,
+        else if (!loading) Text("Tap for details · double-tap a node to expand it", style = MaterialTheme.typography.labelMedium, color = t.muted, maxLines = 1,
             textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(18.dp)).background(t.card)
                 .padding(horizontal = 14.dp, vertical = 8.dp))
     }

@@ -89,6 +89,8 @@ interface MemoryIndexDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addNames(names: List<KnownName>)
     @Query("SELECT * FROM KnownName") suspend fun names(): List<KnownName>
+    /** The memory conversations of notes organised on the phone only (they mention health), e.g. ["note-12"]. */
+    @Query("SELECT DISTINCT session_id FROM MemoryMessage WHERE on_device = 1") suspend fun onDeviceSessions(): List<String>
 
     @Query("DELETE FROM MemoryMessage") suspend fun clearMessages()
     @Query("DELETE FROM KnownName") suspend fun clearNames()

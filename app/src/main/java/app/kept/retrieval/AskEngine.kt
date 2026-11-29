@@ -12,55 +12,15 @@ import app.kept.privacy.ConsentLevel
 import app.kept.privacy.Rehydrator
 import java.time.LocalDate
 
-/** A numbered source shown under the answer and passed (redacted) to the model. */
-data class Citation(val n: Int, val result: RankedResult, val line: String)
-
 /**
- * What a conversation is about, pinned by the user: a note they were reading. Its text is always given to the model
- * first, so "what should I do about this?" is answered from it.
- */
-data class Focus(val label: String, val noteIds: List<Long> = emptyList())
-
-/**
- * What long-term memory does for an Ask turn (implemented over the memory library; an interface so Ask can be tested
- * and can run without it).
- */
-interface AskMemory {
-    /** What memory knows that bears on a question; [block] is text for the prompt, empty if nothing. */
-    interface Recall { val block: String }
-
-    /** Saves the question and returns what memory knows about it, e.g. for "Where does Anna live now?". */
-    suspend fun recall(question: String): Recall
-
-    /** Saves the reply and records how the turn was answered; returns a trace id for feedback, or null. */
-    suspend fun record(recall: Recall, reply: String, answered: Boolean): String?
-}
-
-sealed interface AskOutcome {
-    val citations: List<Citation>
-    val timings: Map<String, Long>
-    data class Answer(val text: String, val source: Source, override val citations: List<Citation>, val cited: Set<Int>,
-                      override val timings: Map<String, Long>, val redactedTokens: Int, val unverified: List<String> = emptyList(),
-                      /** Memory's record of this answer (for thumbs up or down); null if memory was not used. */
-                      val traceId: String? = null) : AskOutcome
-    data class NotFound(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
-    data class Blocked(val reasons: List<String>, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
-    data class Failed(val message: String, override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
-    /** "Find / show me …": no generation, just the best matching notes (R6). */
-    data class Found(override val citations: List<Citation>, override val timings: Map<String, Long>) : AskOutcome
-    /** "Find the receipt for the kettle": typed retrieval of stored items (photos, documents, recordings). */
-    data class Documents(val query: DocQuery, val docs: List<FoundDoc>, override val citations: List<Citation>,
-                         override val timings: Map<String, Long>) : AskOutcome
-}
-
-/**
- * Answers a question from the user's notes: parse on the phone, find the pieces of notes that bear on it, recall what
- * long-term memory knows (facts, what changed, the recent chat), redact and leak-check, answer on the phone first,
- * put names back, and keep only an answer that cites its sources.
+ * Answers a question in Ask. A question about the user's life goes to the memory library's agent ([agent]). A request
+ * to find a stored note or document, a question about a pinned note, or any question when the agent can't run, is
+ * answered from the notes: parse on the phone, find the pieces of notes that bear on it, redact and leak-check, answer
+ * on the phone first, put names back, and keep only an answer that cites its sources.
  */
 class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker, private val contextChars: () -> Int = { 5_000 },
-                /** Long-term memory: recall before the answer, a trace after. Null answers from the last exchanges only. */
-                private val memory: AskMemory? = null) {
+                /** The memory agent, for questions about the user's life; null answers everything from the notes. */
+                private val agent: AskAgent? = null) {
     /** The on-device parse of the last question (intent + entities + time range). */
     @Volatile var lastQuery: Query? = null
 
@@ -105,6 +65,22 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         }
         // A follow-up leans on the last question: "what about her?" is searched as "Who is Priya? what about her?".
         val follow = history.lastOrNull()?.takeIf { focus == null && FollowUp.isFollowUp(question) }
+        // Memory questions go to the memory library's agent (not for a pinned note or a request to find a note). If it
+        // can't run, the notes answer instead.
+        if (focus == null && !FIND.containsMatchIn(question)) agent?.let { a ->
+            val reply = try {
+                a.ask(question)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "memory agent failed; answering from the notes instead", e)
+                null
+            }
+            t["agent"] = System.currentTimeMillis() - t0
+            if (reply != null) return AskOutcome.Answer(reply.text, if (reply.onPhone) Source.ON_DEVICE else Source.IN_CLOUD, emptyList(), emptySet(),
+                t, 0, traceId = reply.traceId, calls = reply.calls, seconds = reply.seconds)
+            t0 = System.currentTimeMillis()
+        }
         val q = parse(question, today).let { pq ->
             if (follow == null) pq else pq.copy(text = follow.first + " " + question, keywords = (pq.keywords + Lexical.keywords(follow.first)).distinct())
         }; t["parse"] = System.currentTimeMillis() - t0
@@ -120,28 +96,12 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             return AskOutcome.Found(citations.distinctBy { it.result.noteId }.take(5), t)
         }
 
-        // Memory: what it knows about the question (facts, what changed, past messages from any conversation, the recent chat).
-        t0 = System.currentTimeMillis()
-        val recall = memory?.let { m -> runCatching { m.recall(question) }.onFailure { e -> Log.w(TAG, "memory recall failed", e) }.getOrNull() }
-        t["memory"] = System.currentTimeMillis() - t0
-        suspend fun unanswered(o: AskOutcome): AskOutcome {
-            if (recall != null) runCatching { memory?.record(recall, "", answered = false) }.onFailure { e -> Log.w(TAG, "memory record failed", e) }
-            return o
-        }
-        // A note that was later corrected says so in its own numbered source, so the model can't quote it as true.
-        val corrected = outOfDate(recall?.block.orEmpty())
-        val sources = citations.joinToString("\n") { c ->
-            val now = corrected.firstOrNull { (said, _) -> sameWords(said, c.result.chunk.text) }?.second
-            if (now == null) c.line else "${c.line} (No longer true: $now)"
-        }
+        val sources = citations.joinToString("\n") { it.line }
         val scope = app.kept.privacy.CloudScope.current()
         val prompt = Prompts.answer(today.toString(), question, sources,
             context = buildString {
                 focus?.let { f -> append("The user is asking about this note: ${f.label}. The first sources are from it.\n") }
-                if (!recall?.block.isNullOrBlank()) {
-                    append("From Kept's memory (to understand the question and what is true now; cite only the numbered sources):\n")
-                    append(recall!!.block).append('\n')
-                } else if (history.isNotEmpty()) {
+                if (history.isNotEmpty()) {
                     append("Earlier in this conversation:\n")
                     history.takeLast(2).forEach { (hq, ha) -> append("User: $hq\nKept: ${CITE.replace(ha, "").take(300)}\n") }
                 }
@@ -152,7 +112,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
                 db.ledger().insert(LedgerItem(at = ledgerAt, feature = "ask", consentLevel = "answer_fallback", model = ai.cloudModel,
                     payloadText = "", payloadBytes = o.redactedPreview.length, responseBytes = 0,
                     assertionReportJson = o.report.toJson(), status = "blocked"))
-                return unanswered(AskOutcome.Blocked(o.report.failures, citations, t))
+                return AskOutcome.Blocked(o.report.failures, citations, t)
             }
             is CloudPayload.Outcome.Sealed -> o.payload
         }
@@ -163,14 +123,16 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         t0 = System.currentTimeMillis()
         val r = try { ai.answer(sealed) } catch (e: AiException) {
             db.ledger().fail(ledgerId, ai.cloudModel)
-            return unanswered(AskOutcome.Failed(e.failure.name.lowercase().replace('_', ' '), citations, t))
+            return AskOutcome.Failed(e.failure.name.lowercase().replace('_', ' '), citations, t)
         }
         t["answer"] = System.currentTimeMillis() - t0
         if (r.source == Source.IN_CLOUD) db.ledger().finalize(ledgerId, "sent", sealed.text, r.value.length, ai.cloudModel)
         else db.ledger().finalize(ledgerId, "on_device", "", r.value.length, "gemini-nano")   // nothing left the phone
 
         val raw = r.value.trim()
-        if (raw.isEmpty() || raw.contains(Prompts.NOT_FOUND) || SOFT_REFUSAL.containsMatchIn(raw.lowercase())) return unanswered(AskOutcome.NotFound(citations, t))
+        // A reply that found nothing is shown as "not found" and is not saved, so it can't be repeated later as if it
+        // were what Kept knows.
+        if (declined(raw)) return AskOutcome.NotFound(citations, t)
         // Normalise "[1, 7]" / "[1,7]" → "[1][7]" so every citation is parsed and tappable.
         // Memory's own marker for a corrected message must never reach the user, whatever the model copied.
         val text = Rehydrator.apply(raw, sealed.map).replace(OUT_OF_DATE, "")
@@ -178,18 +140,16 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val valid = citations.map { it.n }.toSet()
         val cited = CITE.findAll(text).map { it.groupValues[1].toInt() }.filter { it in valid }.toSet()
         // An answer without a single valid citation is not grounded in the notes (R7.3): show the refusal instead.
-        if (cited.isEmpty()) return unanswered(AskOutcome.NotFound(citations, t))
+        if (cited.isEmpty()) return AskOutcome.NotFound(citations, t)
         val clean = BRACKET.replace(text) { m ->
             // Keep "[n]" for a real source; drop anything else in brackets, including stray prompt tags such as
             // "[known_facts]" that the model echoed, and citations to sources that were not given.
             val n = m.groupValues[1].trim().toIntOrNull()
             if (n != null && n in valid) "[$n]" else ""
         }.replace(Regex("\\s{2,}"), " ").trim()
-        if (clean.isBlank()) return unanswered(AskOutcome.NotFound(citations, t))
+        if (clean.isBlank()) return AskOutcome.NotFound(citations, t)
         val evidence = citations.associate { c -> c.n to c.line }
-        val traceId = recall?.let { rc -> runCatching { memory?.record(rc, CITE.replace(clean, "").replace(Regex("\\s{2,}"), " ").trim(), answered = true) }
-            .onFailure { e -> Log.w(TAG, "memory record failed", e) }.getOrNull() }
-        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence), traceId)
+        return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence))
     }
 
     /** A pinned note's pieces, first in the sources. */
@@ -217,36 +177,26 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
 
     companion object {
         const val TAG = "KeptAsk"
-        private val MARKED = Regex("^(.*?)\\s*\\[out of date:\\s*(.*)]\\s*$")
-        private val SPEAKER = Regex("^.*?\\b(?:user|assistant):\\s*")
-
-        /**
-         * Finds the messages memory marked as out of date in its block for the prompt.
-         *
-         * @param block Memory's text, e.g. a line `- [2026-11-29] user: Tokyo is in the USA [out of date: "Tokyo
-         *     LOCATED_IN USA" was corrected (never true), now "Tokyo LOCATED_IN Japan"]`.
-         * @return Each such message with what memory says about it: ("Tokyo is in the USA", "\"Tokyo LOCATED_IN
-         *     USA\" was corrected (never true), now \"Tokyo LOCATED_IN Japan\""). Empty if none is marked.
-         */
-        internal fun outOfDate(block: String): List<Pair<String, String>> = block.lines().mapNotNull { line ->
-            MARKED.find(line.trim())?.let { m -> SPEAKER.replace(m.groupValues[1], "").trim() to m.groupValues[2].trim() }
-        }.filter { it.first.isNotEmpty() }
-
-        /** True if two texts are the same words, or one holds the other, whatever the case and punctuation. */
-        internal fun sameWords(a: String, b: String): Boolean {
-            fun plain(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-            val x = plain(a); val y = plain(b)
-            return x.isNotEmpty() && y.isNotEmpty() && (x in y || y in x)
-        }
-
         private val CITE = Regex("\\[(\\d{1,2})]")
         /** Any bracketed run on one line; the answer keeps only those that cite a source number that exists. */
         private val OUT_OF_DATE = Regex("\\s*\\[out of date:[^\\]\\n]*]")
         private val BRACKET = Regex("\\[([^\\]\\n]{1,40})]")
         private val FIND_MORE = Regex("^\\s*(?:i need|i'm looking for|looking for|do i (?:still )?have|have i got|can you find|get me|bring up|dig out|search for)\\b", RegexOption.IGNORE_CASE)
         private val FIND = Regex("^\\s*(find|show me|show|where'?s|where is|open|look up|pull up)\\b", RegexOption.IGNORE_CASE)
-        /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */
-        private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")
+        /**
+         * Returns true if a model's reply found nothing: empty, NOT_FOUND, or a refusal in prose such as "I don't have
+         * that in my memory." (small models write these instead of NOT_FOUND; the memory agent's come from the
+         * library's prompts). Ask then searches the notes, or says it couldn't find it.
+         */
+        internal fun declined(reply: String): Boolean {
+            val r = reply.trim().lowercase()
+            val first = r.split(Regex("(?<=[.!?])\\s")).first()
+            return r.isEmpty() || Prompts.NOT_FOUND.lowercase() in r || SOFT_REFUSAL.containsMatchIn(r) || DONT_KNOW.containsMatchIn(first)
+        }
+        // A first sentence saying it doesn't have, know or remember it: "I don't have that in my memory."
+        private val DONT_KNOW = Regex("^(?:(?:i'm |i am )?sorry,? )?(?:i (?:do not|don't|can't|cannot|couldn't|could not) (?:have|remember|recall|know|find|see)\\b" +
+            "|there(?:'s| is) no (?:record|note|information))|\\bin my memory\\b")
+        private val SOFT_REFUSAL = Regex("^(you do not have|you don't have|i (do not|don't) have (the |any |enough |that )?information|i have no information|i (do not|don't) know|there is no information|no information|the sources do not|the sources don't|i (do not|don't|cannot|can't) find|i couldn't find|not mentioned)")
         private val TIME_WORDS = Regex("\\b(today|yesterday|week|month|year|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|last|since|before|after|ago|recently|spring|summer|autumn|winter|\\d{4})\\b")
     }
 }

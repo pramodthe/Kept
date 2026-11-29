@@ -32,12 +32,14 @@ object CloudScope {
         val byKey = LinkedHashMap<String, ScopeEntity>()
         fun proper(s: String) = s.any { it.isUpperCase() || it.isDigit() }
         for ((name, stored, aliases) in entities) {
+            if (!NameSpotter.canBeName(name)) continue
             val type = when (stored.uppercase()) { "PERSON" -> "person"; "LOCATION" -> "place"; "ORGANIZATION" -> "org"; else -> "thing" }
             if (name.length < 2 || name.equals("user", true) || (type == "thing" && !proper(name))) continue
-            val kept = aliases.map { it.trim() }.filter { it.length >= 2 && proper(it) && !Redactor.isGeneric(it) }
+            val kept = aliases.map { it.trim() }.filter { NameSpotter.canBeName(it) && proper(it) && !Redactor.isGeneric(it) }
             byKey.putIfAbsent(name.lowercase(), ScopeEntity(0, type, name, (listOf(name) + kept).distinct()))
         }
-        for (n in spotted) if (n.text.length >= 2) byKey.putIfAbsent(n.text.lowercase(), ScopeEntity(0, n.type, n.text, listOf(n.text)))
+        // A word learned as a name by mistake ("in", "of") would hide that word everywhere: never a name.
+        for (n in spotted) if (NameSpotter.canBeName(n.text)) byKey.putIfAbsent(n.text.lowercase(), ScopeEntity(0, n.type, n.text, listOf(n.text)))
         return byKey.values.sortedByDescending { it.canonical.length }.mapIndexed { i, e -> e.copy(id = -1L - i) }
     }
 }

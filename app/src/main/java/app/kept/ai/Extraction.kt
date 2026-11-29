@@ -83,7 +83,7 @@ data class PhotoKind(
 @Serializable
 @Generable(description = "One action to take on the user's Android phone")
 data class DeviceIntent(
-    @Guide(description = "One of: turn_on_flashlight, turn_off_flashlight, set_timer, set_alarm, show_alarms, create_calendar_event, read_calendar, find_free_time, create_contact, call, send_message, send_email, show_map, get_directions, open_wifi_settings, open_settings, control_media, set_volume, open_app, take_photo, open_website, search_in_app, none")
+    @Guide(description = "One of: turn_on_flashlight, turn_off_flashlight, set_timer, set_alarm, show_alarms, create_calendar_event, read_calendar, find_free_time, create_contact, call, send_message, send_email, show_map, get_directions, open_wifi_settings, open_settings, control_media, set_volume, open_app, take_photo, open_website, search_in_app, vibrate_phone, ring_phone, set_ringer_mode, battery_status, dismiss_alarm, snooze_alarm, record_video, play_music, share_text, copy_text, lookup_contact, set_flashlight_brightness, do_not_disturb, set_brightness, set_auto_rotate, move_calendar_event, delete_calendar_event, share_location, none")
     val tool: String,
     @Guide(description = "The title of a calendar event, the subject of an email, what a timer or alarm is for, or what to search for. Null if none.")
     val title: String? = null,
@@ -97,10 +97,12 @@ data class DeviceIntent(
     val message: String? = null,
     @Guide(description = "A place, address or destination, or a web address or site name, exactly as written. Null if none.")
     val place: String? = null,
-    @Guide(description = "open_settings: wifi, bluetooth, internet, volume, nfc, battery, display or location. control_media: play, pause, next or previous. set_volume: up, down, mute, unmute or max. get_directions: driving, walking, bicycling or transit. Null otherwise.")
+    @Guide(description = "open_settings: wifi, bluetooth, internet, volume, nfc, battery, display or location. control_media: play, pause, next or previous. set_volume: up, down, mute, unmute or max. get_directions: driving, walking, bicycling or transit. Null otherwise. set_ringer_mode: ring, vibrate or silent. do_not_disturb and set_auto_rotate: on or off. set_brightness: up, down, max, min or a percentage. set_flashlight_brightness: low, medium, high, brighter, dimmer or a percentage. lookup_contact: number or email.")
     val option: String? = null,
-    @Guide(description = "For open_app: the app's name. For search_in_app: the app or site to search. Null otherwise.")
+    @Guide(description = "For open_app: the app's name. For search_in_app: the app or site to search. For play_music: the music app, if said. Null otherwise.")
     val app: String? = null,
+    @Guide(description = "For set_volume: which sound, one of media, ringtone, alarm or notification. Null if not said.")
+    val sound: String? = null,
     @Guide(description = "If the request is unclear, one short question to ask the user; else null")
     val clarification: String? = null,
 )

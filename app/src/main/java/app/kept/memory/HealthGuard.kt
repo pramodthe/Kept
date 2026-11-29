@@ -1,0 +1,78 @@
+package app.kept.memory
+
+import io.github.pramodthe.relatememory.Memory
+
+/**
+ * Keeps what came from health notes out of text that is about to leave the phone.
+ *
+ * A health note is organised on the phone only, but its words can still come back later: in memory's search results,
+ * in the facts about an entity, or in the saved chat. Before such text goes to cloud Gemini, [strip] drops every
+ * line that repeats a line of a health note, every line with a health word, and every line naming something that
+ * only health notes mention.
+ *
+ * @param healthLines The lines of the health notes, e.g. "Rx: Sertraline 50 mg". Compared ignoring case and spacing.
+ * @param names Names that only health notes mention, e.g. "Sertraline". Matched as whole words, ignoring case.
+ */
+class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
+    private val lines = healthLines.map(::plain).filter { it.length >= MIN_LINE }.toSet()
+    private val name = names.map { it.trim() }.filter { it.length >= 2 }.takeIf { it.isNotEmpty() }
+        ?.let { n -> Regex("(?i)(?<![\\p{L}\\p{N}])(?:" + n.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\p{N}])") }
+
+    /**
+     * Removes the lines described above.
+     *
+     * @param text Text bound for the cloud, e.g. a tool result with one message per line.
+     * @return The text without those lines; unchanged if it has none of them.
+     */
+    fun strip(text: String): String = text.lines().filterNot(::isHealth).joinToString("\n")
+
+    private fun isHealth(line: String): Boolean {
+        if (HealthWords.matches(line) || name?.containsMatchIn(line) == true) return true
+        val said = plain(line.replace(SPEAKER, ""))
+        return said.length >= MIN_LINE && lines.any { it == said || it in said || (said.length >= MIN_PART && said in it) }
+    }
+
+    companion object {
+        /** Only the health-word check: for when the health notes can't be read. */
+        val WORDS_ONLY = HealthGuard(emptyList(), emptyList())
+
+        // Shorter lines ("Thanks", "Yes") are too common to tell apart.
+        private const val MIN_LINE = 8
+        // A line that is only part of a health note's line still gives it away when it is this long.
+        private const val MIN_PART = 20
+        // What comes before a message's words: "- [2026-11-29 | note-42 #0] user: ".
+        private val SPEAKER = Regex("^\\s*(?:- )?(?:\\[[^\\]]*]\\s*)?(?:user|assistant):\\s*")
+
+        private fun plain(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+        /**
+         * Reads the health notes' messages, and the names only they mention, from memory.
+         *
+         * @param sessions The memory conversations of health notes, e.g. listOf("note-12") (see MemoryIndex).
+         * @return The guard; [WORDS_ONLY] if there are no health notes.
+         */
+        fun load(memory: Memory, sessions: List<String>): HealthGuard {
+            if (sessions.isEmpty()) return WORDS_ONLY
+            val params = arrayOf("user" to KeptMemory.USER, "sessions" to sessions)
+            val texts = memory.client.db.run(HEALTH_MESSAGES, *params).mapNotNull { it["text"]?.toString() }
+            val names = memory.client.db.run(HEALTH_ONLY_NAMES, *params).flatMap { r ->
+                listOfNotNull(r["name"]?.toString()) + (r["aliases"] as? List<*>).orEmpty().mapNotNull { it?.toString() }
+            }
+            return HealthGuard(texts.flatMap { it.lines() }, names)
+        }
+
+        private const val HEALTH_MESSAGES = """
+            MATCH (:User {id: ${'$'}user})-[:HAS_CONVERSATION]->(c:Conversation)-[:HAS_MESSAGE]->(m:Message)
+            WHERE c.session_id IN ${'$'}sessions
+            RETURN m.content AS text
+        """
+
+        // Entities that every mention puts in a health note (the user is never one of them).
+        private const val HEALTH_ONLY_NAMES = """
+            MATCH (:User {id: ${'$'}user})-[:HAS_CONVERSATION]->(c:Conversation)-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e:Entity)
+            WITH e, collect(DISTINCT c.session_id) AS sessions
+            WHERE e.key <> 'user' AND all(s IN sessions WHERE s IN ${'$'}sessions)
+            RETURN e.name AS name, e.aliases AS aliases
+        """
+    }
+}
