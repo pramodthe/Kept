@@ -35,7 +35,7 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 </p>
 
 **See it:**
-- **Landing page:** [pramodthe.github.io/Kept](https://pramodthe.github.io/Kept/) (the source is in [`site/`](site/)), with Maya's memory as an interactive graph.
+- **Landing page:** [fb-ailogic26vrt-3254.web.app](https://fb-ailogic26vrt-3254.web.app/) on Firebase Hosting (the source is in [`site/`](site/)), with Maya's memory as an interactive graph.
 - **Demo video (2:28):** [`site/assets/demo.mp4`](site/assets/demo.mp4): the app on a real Android phone, silent with captions, synthetic data.
 - **APK:** [Releases](https://github.com/pramodthe/Kept/releases/latest) (arm64, Android 12+, needs a phone with Gemini Nano; see [Setup](#setup)).
 
