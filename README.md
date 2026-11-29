@@ -224,7 +224,7 @@ Receipts, clinic letters, prescriptions, tickets, bills and warranties are the t
 **Working out what it is** (on the phone, at capture)
 - **Rules first.** Weighted cue words decide the **type**: receipt, medical, prescription, ticket, invoice or bill, warranty, letter, ID, photo, or other.
 - **Then Gemini Nano**, which sees the recognised text *and* the image (the first page of a PDF), fills in the shop or clinic, the total, the printed date and a one-line title. It decides the type only when the rules are unsure.
-- **Appointments** a document mentions ("Blood test: Thursday 4 December 2026 at 9:15") are found by rules and resolved on the phone.
+- **Appointments** a document mentions ("Blood test: Friday 4 December 2026 at 9:15") are found by rules and resolved on the phone.
 - **The details are stored in their own table,** and a caption line is added to the note, so the item is findable by meaning and by keywords. People, places and organisations in it join the memory graph as with any note.
 
 **How the agent knows what to retrieve**
