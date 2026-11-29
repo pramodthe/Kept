@@ -691,7 +691,7 @@ app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (
 Each feature keeps its prompts, answer schema and model calls in one *Model.kt next to its code.
 app/src/debug/           adb test hooks (DebugHooks), memory checks, the catalogue tour, the benchmarks and model lab
 site/                    the landing page (static, no network requests), with Maya's interactive graph and the demo video;
-                         served by Firebase Hosting (firebase.json) and on the gh-pages branch
+                         served by Firebase Hosting (firebase.json)
 docs/                    how a note becomes memory, what memory may store, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks
@@ -709,8 +709,8 @@ testdata/maya/           the synthetic golden set
 | UI v3: Home, Notes, note page, assistant, Cypher graph browser (expand / collapse / hide, ring actions, live layout, node and relationship details), You | Working on the reference device |
 | Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `fb-ailogic26vrt-3254` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
-| Removed in this branch (still in `main`) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
-| Context graph (branch `context-graph`) | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
+| Removed in the relate-memory rewrite (in git history before PR #2) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
+| Context graph | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
 | Ask's memory agent | Google ADK for Kotlin with relate-memory's ADK memory service; every request sealed (names as tokens, health left out); typical answers 8–12 s on the reference phone; questions whose answer is in a health note are answered on the phone from the notes |
 | Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
 
