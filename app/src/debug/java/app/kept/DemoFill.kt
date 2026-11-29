@@ -12,6 +12,8 @@ import java.time.LocalDate
  *
  * Everything goes in the way a user's own things do, so each becomes a memory source and is learned (health ones on
  * the phone only):
+ * - a short "about me" note (her name, work and best friend, from what her diary and documents already say), so
+ *   "What's my name?" has an answer;
  * - her 40 diary notes (the bundled demo notes);
  * - the eight documents of the document benchmark (receipts, a warranty, a clinic letter, a prescription, a train
  *   ticket, an energy bill), drawn on the phone;
@@ -24,6 +26,11 @@ import java.time.LocalDate
 object DemoFill {
     private const val TAG = "KeptDemo"
     private const val PREFS = "kept-demo"
+    // Nothing here that her notes don't already say, and no health: this one may be read by the cloud agent.
+    private const val ABOUT = "About me: I'm Maya Hart. I live in Brighton and I'm a designer at Northlight. " +
+        "I also do freelance brand work for Halcyon on evenings and weekends. Priya is my best friend, " +
+        "and Aunt Carol is Mum's younger sister; she lives in Hove."
+    private val ABOUT_DATE: LocalDate = LocalDate.of(2026, 3, 1)
 
     /**
      * Adds Maya's notes and documents that are not in Kept yet.
@@ -31,7 +38,8 @@ object DemoFill {
      * @return How many notes and documents were added.
      */
     suspend fun run(context: Context, graph: AppGraph): Int {
-        val notes = DemoMemoryLoader.load(context, graph)
+        val about = if (graph.db.notes().idWithText(ABOUT) == null) { graph.notes.addText(ABOUT, ABOUT_DATE); 1 } else 0
+        val notes = DemoMemoryLoader.load(context, graph) + about
         Log.i(TAG, "demo: $notes diary note(s) added")
         val bench = DocBench(context) { Log.i(TAG, it) }.keepDocuments().size
         Log.i(TAG, "demo: $bench benchmark document(s) in Kept")
