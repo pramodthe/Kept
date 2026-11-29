@@ -113,7 +113,7 @@ object DebugHooks {
             if (add != null || dump || forget) graph.scope.launch {
                 if (forget) app.kept.memory.MemoryDebug.forget { graph.forgetMemory() }
                 if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)
-                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, graph.sources, question)
+                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, graph.sources, question, scope = { graph.cloudScope() })
             }
         }
     }

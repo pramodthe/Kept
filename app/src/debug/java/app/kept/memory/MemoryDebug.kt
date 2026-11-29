@@ -35,7 +35,8 @@ object MemoryDebug {
      * Logs memory's sources (id, kind, parts and how many wait to be learned; never their text), the debug
      * conversation, every fact (current and ended) and preference, and the context block for [question] if given.
      */
-    suspend fun dump(memory: KeptMemory, index: MemoryIndexDao, sources: app.kept.memory.sources.SourceSync, question: String?) = report("dump") {
+    suspend fun dump(memory: KeptMemory, index: MemoryIndexDao, sources: app.kept.memory.sources.SourceSync, question: String?,
+                     scope: suspend () -> List<app.kept.core.privacy.ScopeEntity> = { emptyList() }) = report("dump") {
         sources.sources().forEach {
             Log.i(TAG, "  source: ${it.id} ${it.kind} parts=${it.parts} pending=${it.pending}${if (it.metadata[app.kept.memory.sources.SourceSync.ON_PHONE] == "true") " on-phone-only" else ""}")
         }
@@ -48,6 +49,7 @@ object MemoryDebug {
                 Log.i(TAG, "  fact: $it${it.ended?.let { e -> " ($e; now: ${it.replacedBy})" } ?: ""}")
             }
             m.preferences(KeptMemory.USER, includeHistory = true).forEach { Log.i(TAG, "  preference: $it") }
+            Log.i(TAG, "hidden in cloud requests: " + scope().joinToString(", ") { "${it.canonical} (${it.type})" })
             if (!question.isNullOrBlank()) Log.i(TAG, "context for \"$question\":\n" + m.getContext(question, KeptMemory.USER, sessionId = "debug-other"))
         }
     }
