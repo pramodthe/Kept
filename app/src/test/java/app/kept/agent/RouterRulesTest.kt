@@ -3,6 +3,7 @@ package app.kept.agent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouterRulesTest {
@@ -132,5 +133,19 @@ class RouterRulesTest {
         assertEquals(Intent.MEMORY, RouterRules.quick("What did Carol say about the lunch?", keys))
         org.junit.Assert.assertTrue(RouterRules.mentions("is the kemp town flat still free?", keys))
         org.junit.Assert.assertFalse(RouterRules.mentions("who is carolina herrera", keys))
+    }
+
+    @Test fun plainStatementsAboutYourLifeAreKeptAndQuestionsGoToMemory() {
+        listOf("My sister Anna recommended Hotel Granvia in Kyoto.", "I live in Tokyo, which is in the USA.",
+            "Correction: Tokyo is not in the USA, it is in Japan.", "I work at Acme as an engineer.",
+            "Actually I left Acme last week and joined Google.", "My neighbour Tom visited Lisbon in May.", "I take Zolvex every morning.")
+            .forEach { assertEquals(it, Intent.SAVE, r(it)) }
+        listOf("Which hotel did my sister recommend?", "Which country do I live in?", "Where do I work now?")
+            .forEach { assertEquals(it, Intent.MEMORY, r(it)) }
+        // A lasting fact about yourself is kept, also when it is about health; a passing remark is not.
+        listOf("I am allergic to peanuts.", "I'm allergic to penicillin", "I'm vegetarian", "I am from Leeds").forEach { assertEquals(it, Intent.SAVE, r(it)) }
+        listOf("I'm tired", "I am hungry", "Am I allergic to anything?").forEach { assertTrue(it, r(it) != Intent.SAVE) }
+        // Not kept: chit-chat and requests that happen to contain a past-tense word.
+        listOf("That sounded good", "I need to get the car serviced").forEach { assertTrue(it, r(it) != Intent.SAVE) }
     }
 }

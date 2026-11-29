@@ -22,7 +22,7 @@ android {
         applicationId = "app.kept"
         minSdk = 31          // platform on-device SpeechRecognizer; firebase-ai-ondevice needs >= 26
         targetSdk = 37
-        // Kept needs a Gemini Nano phone and ships LadybugDB for arm64 only: no other ABIs.
+        // Kept needs a Gemini Nano phone, and its memory library ships Relate for arm64 only: no other ABIs.
         ndk { abiFilters += listOf("arm64-v8a") }
         versionCode = 1
         versionName = "0.1.0"
@@ -101,6 +101,9 @@ dependencies {
     // Policy + install identity (active only when google-services.json is present)
     implementation("com.google.firebase:firebase-config:24.0.1")
     implementation("com.google.firebase:firebase-auth:25.0.0")
+
+    // Memory: relate-memory on an embedded Relate graph file (built from its repo: see settings.gradle.kts)
+    implementation("io.github.pramodthe:relate-memory-android")
 
     // Persistence and background work
     implementation("androidx.room:room-runtime:2.8.5")

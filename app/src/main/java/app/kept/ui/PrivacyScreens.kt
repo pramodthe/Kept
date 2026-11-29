@@ -3,12 +3,10 @@ package app.kept.ui
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,50 +24,30 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.kept.AppGraph
 import app.kept.data.LedgerItem
-import app.kept.privacy.CloudFeatures
-import app.kept.privacy.CloudResult
-import app.kept.privacy.ConsentPreview
 import app.kept.privacy.leakedChars
-import kotlinx.coroutines.launch
 import java.text.DateFormat
-import java.time.LocalDate
 import java.util.Date
 
 // ====================================================================== Ledger (R10)
@@ -81,7 +59,7 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
     val extractions by graph.db.ledger().observeOnDeviceExtractions().collectAsState(initial = 0)
     val leaked by produceState(0, items) {
         // Identifying names only: a later-learned "Thing" like "sofa" or "£950" is not a leak of who or where.
-        val aliases = graph.db.retrieval().aliases().filter { it.type in app.kept.privacy.IDENTIFYING_TYPES }.map { it.alias }
+        val aliases = runCatching { graph.cloudScope() }.getOrDefault(emptyList()).filter { it.type in app.kept.privacy.IDENTIFYING_TYPES }.flatMap { it.aliases }
         value = items.filter { it.status == "sent" }.sumOf { leakedChars(it.payloadText, aliases) }
     }
     var open by remember { mutableStateOf<LedgerItem?>(null) }
@@ -180,78 +158,3 @@ private fun statusLabel(s: String) = when (s) {
 }
 
 // ====================================================================== Consent preview (shared)
-
-@Composable
-fun ConsentSheetContent(preview: ConsentPreview, onSend: () -> Unit, onCancel: () -> Unit, extra: @Composable () -> Unit = {}) {
-    Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (preview.blocked) "Blocked before sending" else "This is exactly what will be sent", style = MaterialTheme.typography.titleLarge)
-        Text(preview.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        extra()
-        Box(Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(18.dp)).background(LocalTokens.current.fill)) {
-            Text(preview.payloadText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(14.dp).verticalScroll(rememberScrollState()))
-        }
-        if (preview.blocked) {
-            val o = preview.outcome as app.kept.privacy.CloudPayload.Outcome.Blocked
-            Text("Kept refused to send this: ${o.report.failures.joinToString("; ")}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Not now", style = MaterialTheme.typography.labelLarge, modifier = Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onCancel)
-                .padding(horizontal = 16.dp, vertical = 12.dp))
-            Spacer(Modifier.weight(1f))
-            InkPill("Send, names hidden", enabled = !preview.blocked, onClick = onSend)
-        }
-    }
-}
-
-@Composable
-fun CloudFailure(r: CloudResult.Failed) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp))
-        Text(if (r.offline) "Cloud isn't set up yet, so nothing was sent. Everything on-device still works." else "Couldn't complete: ${r.reason}",
-            style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-// ====================================================================== Deep look (R17)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DeepLookSheet(graph: AppGraph, noteText: String, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var question by remember { mutableStateOf("What should I make of this?") }
-    var flagged by remember { mutableStateOf(emptyList<String>()) }
-    var redactExtra by remember { mutableStateOf(emptySet<String>()) }
-    var preview by remember { mutableStateOf<ConsentPreview?>(null) }
-    var result by remember { mutableStateOf<CloudResult?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(noteText) { flagged = graph.cloud.possibleNames(noteText) }
-    LaunchedEffect(question, redactExtra) { preview = graph.cloud.prepareDeepLook(noteText, question, redactExtra) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LocalTokens.current.card) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Deep look", style = MaterialTheme.typography.headlineSmall)
-                SoftField(question, { question = it }, "Ask about this note", Modifier.fillMaxWidth(), onCard = true)
-            }
-            when (val r = result) {
-                is CloudResult.Text -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SourceBadge("IN_CLOUD"); Text(r.text, style = MaterialTheme.typography.bodyLarge)
-                }
-                is CloudResult.Failed -> Column(Modifier.padding(20.dp)) { CloudFailure(r) }
-                else -> preview?.let { p ->
-                    ConsentSheetContent(p, onCancel = onDismiss, onSend = {
-                        busy = true; scope.launch { result = graph.cloud.sendDeepLook(p); busy = false }
-                    }) {
-                        if (flagged.isNotEmpty()) {
-                            Text("Possible names Kept doesn't know — tap to hide them too", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                flagged.forEach { w -> ChoicePill(w, w in redactExtra) { redactExtra = if (w in redactExtra) redactExtra - w else redactExtra + w } }
-                            }
-                        }
-                    }
-                }
-            }
-            if (busy) CircularProgressIndicator(Modifier.padding(20.dp))
-        }
-    }
-}

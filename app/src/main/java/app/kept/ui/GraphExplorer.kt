@@ -1,6 +1,5 @@
 package app.kept.ui
 
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,18 +11,21 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
@@ -56,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -65,8 +68,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -75,34 +80,35 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.kept.AppGraph
-import app.kept.data.EntityStat
-import app.kept.data.FactSource
-import app.kept.data.Relation
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /*
- * The memory explorer: the context graph as the Neo4j Browser shows it. Start from one node; tap a node to select it
- * (a ring offers expand, open and hide); double-tap or "expand" brings in its neighbours: for a person, place or
- * thing its typed relationships and the memories it appears in; for a memory, who it involves, the memories it is
- * linked to (replaces, led to, because, fulfils) and the note it came from; for a note, the memories in it.
- * A live force layout settles the graph; drag a node to move and pin it.
+ * The memory browser's canvas: the nodes and relationships a Cypher query returned, drawn as a graph database browser
+ * draws them. A node is a circle coloured by its label, captioned with one of its properties; a relationship is an
+ * arrow labelled with its type. Tap a node or a relationship to see its details (labels or type, id, properties).
+ * Double-tap a node, or "Expand", to bring in the nodes it is connected to. A live force layout settles the graph;
+ * drag a node to move and pin it.
  */
 
 internal data class XNode(
     val key: String, val kind: Kind, val id: Long, val label: String, val caption: String, val color: Color,
     val date: String, val props: List<String>, val detail: String? = null, val weight: Int = 0, val noteId: Long? = null,
+    /** The node's labels and stored properties, for the details panel. */
+    val labels: List<String> = listOf(label), val table: List<Pair<String, String>> = emptyList(),
 ) { enum class Kind { ENTITY, FACT, NOTE } }
 
-internal data class XEdge(val from: String, val to: String, val label: String, val directed: Boolean, val relation: Relation? = null) {
-    val key get() = "$from|$label|$to"
+/** A relationship drawn as an arrow: its type as the label, and its id and stored properties for the details panel. */
+internal data class XEdge(val from: String, val to: String, val label: String, val directed: Boolean, val ended: Boolean = false,
+                          val id: String = "", val table: List<Pair<String, String>> = emptyList()) {
+    val key get() = id.ifEmpty { "$from|$label|$to" }
 }
 
 /** Graph state, positions, physics and camera. Plain collections; [version] and [frame] trigger redraws. */
@@ -121,8 +127,9 @@ internal class Explorer(val density: Float) {
     var scale by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
     var alpha = 0f
-    var seededFor: StartPoint? = null
-    private val link = 105f * density
+    /** Node labels the user switched off ("Place"): those nodes and their lines are not drawn. */
+    var hidden: Set<String> = emptySet()
+    private val link = 100f * density
     var autoFit = false
     /** A node the camera is gliding to (after expand or a breadcrumb tap). */
     var follow: String? = null
@@ -142,9 +149,10 @@ internal class Explorer(val density: Float) {
     fun clear() { nodes.clear(); edges.clear(); pos.clear(); vel.clear(); pinned.clear(); expanded.clear(); more.clear(); selected = null; version++ }
 
     fun radius(n: XNode) = when (n.kind) {
-        XNode.Kind.ENTITY -> (20f + 2.2f * sqrt(n.weight.coerceAtMost(30).toFloat())) * density
-        XNode.Kind.FACT -> 25f * density
-        XNode.Kind.NOTE -> 19f * density
+        // Small dots, as Obsidian and Bloom draw a whole memory: size says how connected a node is, not how loud.
+        XNode.Kind.ENTITY -> (7f + 1.3f * sqrt(n.weight.coerceAtMost(40).toFloat())) * density
+        XNode.Kind.FACT -> 9f * density
+        XNode.Kind.NOTE -> 7f * density
     }
 
     fun add(n: XNode, near: String?) {
@@ -185,11 +193,11 @@ internal class Explorer(val density: Float) {
             val a = keys[i]; val b = keys[j]
             val d = pos.getValue(a) - pos.getValue(b)
             val dist = max(d.getDistance(), 1f)
-            if (dist > link * 3.5f) continue
-            val minD = radius(nodes.getValue(a)) + radius(nodes.getValue(b)) + 16f * density
+            if (dist > link * 4f) continue
+            val minD = radius(nodes.getValue(a)) + radius(nodes.getValue(b)) + 14f * density
             // Short-range charge (falls off with distance squared) plus hard collision.
-            var push = link * link * link * 0.09f / (dist * dist)
-            if (dist < minD) push += (minD - dist) * 2.5f
+            var push = link * link * link * 0.12f / (dist * dist)
+            if (dist < minD) push += (minD - dist) * 3f
             val u = d / dist
             f[a] = f.getValue(a) + u * push; f[b] = f.getValue(b) - u * push
         }
@@ -203,18 +211,57 @@ internal class Explorer(val density: Float) {
         }
         keys.forEach { k ->
             if (k in pinned) { vel[k] = Offset.Zero; return@forEach }
-            val g = -pos.getValue(k) * 0.02f
+            val g = -pos.getValue(k) * (if (keys.size > 15) 0.018f else 0.035f)
             var v = (vel.getValue(k) + (f.getValue(k) + g) * 0.08f * alpha) * 0.6f
             val sp = v.getDistance(); val cap = 40f * density
             if (sp > cap) v = v / sp * cap
             vel[k] = v; pos[k] = pos.getValue(k) + v
         }
-        alpha *= 0.975f
+        alpha *= 0.985f
         frame++
     }
 
-    fun nodeAt(world: Offset, visible: Set<String>): String? =
-        nodes.values.filter { it.key in visible }.lastOrNull { (pos.getValue(it.key) - world).getDistance() <= radius(it) + 6f * density }?.key
+    /**
+     * The room a dot takes with its labels, at 1:1 zoom: its type above, its caption below (cut to 18 letters), as
+     * wide as the wider of the two.
+     */
+    fun box(n: XNode): Size {
+        val text = max(n.caption.take(18).length.toFloat(), n.label.length * 0.8f) * 6.5f * density + 8f * density
+        return Size(max(radius(n) * 2f, text), radius(n) * 2f + 30f * density)
+    }
+
+    /**
+     * Pushes apart any dots whose labels still overlap after the layout cools, along the shorter way out, so the end
+     * state can be read.
+     */
+    fun separate(visible: Set<String>, iterations: Int = 40) {
+        val keys = nodes.keys.filter { it in visible }
+        repeat(iterations) {
+            var moved = false
+            for (i in keys.indices) for (j in i + 1 until keys.size) {
+                val a = keys[i]; val b = keys[j]
+                val pa = pos.getValue(a); val pb = pos.getValue(b)
+                val ba = box(nodes.getValue(a)); val bb = box(nodes.getValue(b))
+                val ox = (ba.width + bb.width) / 2f + 6f * density - kotlin.math.abs(pb.x - pa.x)
+                val oy = (ba.height + bb.height) / 2f + 4f * density - kotlin.math.abs(pb.y - pa.y)
+                if (ox <= 0f || oy <= 0f) continue
+                // Out along whichever way is shorter; a tie (same spot) goes sideways.
+                val shift = if (oy < ox) Offset(0f, if (pb.y >= pa.y) oy / 2f else -oy / 2f)
+                    else Offset(if (pb.x >= pa.x) ox / 2f else -ox / 2f, 0f)
+                if (a !in pinned) pos[a] = pa - shift
+                if (b !in pinned) pos[b] = pb + shift
+                moved = true
+            }
+            if (!moved) return@repeat
+        }
+        frame++
+    }
+
+    fun nodeAt(world: Offset, visible: Set<String>): String? {
+        // Dots are tiny at fit scale; keep the tap target at least ~14 dp on screen.
+        val reach = 14f * density / scale.coerceAtLeast(0.3f)
+        return nodes.values.filter { it.key in visible }.lastOrNull { (pos.getValue(it.key) - world).getDistance() <= max(radius(it), reach) }?.key
+    }
 
     /**
      * Keeps the graph in reach while dragging: its centre can move at most about half a screen past each edge, so a
@@ -228,82 +275,117 @@ internal class Explorer(val density: Float) {
         pan = Offset((pan.x).coerceIn(-cx - hx, -cx + hx), (pan.y).coerceIn(-cy - hy, -cy + hy))
     }
 
-    /** Zoom and centre so every visible node fits, above the properties panel when one is open. */
+    /**
+     * Zoom and centre so every visible node fits in the room the canvas leaves: clear of the zoom buttons on the right,
+     * with room for the captions, and above the details panel (or the hint) at the bottom.
+     */
     fun fit(size: IntSize, visible: Set<String>) {
         val ps = visible.mapNotNull { pos[it] }
         if (ps.isEmpty() || size.width == 0) { scale = 1f; pan = Offset.Zero; return }
         val minX = ps.minOf { it.x }; val maxX = ps.maxOf { it.x }; val minY = ps.minOf { it.y }; val maxY = ps.maxOf { it.y }
-        val padding = 90f * density
-        val inset = if (selected != null) 190f * density else 0f
-        scale = min(size.width / (maxX - minX + padding), (size.height - inset) / (maxY - minY + padding)).coerceIn(0.3f, 1.4f)
-        pan = -Offset((minX + maxX) / 2f, (minY + maxY) / 2f) * scale - Offset(0f, inset / 2f)
+        // Room on screen, in pixels, whatever the zoom: margins stay the same size.
+        // Sideways the margin is wider: a caption is centred under its dot and can be wider than the dot.
+        val marginX = 64f * density
+        val marginY = 36f * density
+        val buttons = 60f * density
+        val bottom = (if (selected != null) 190f else 40f) * density
+        val roomX = (size.width - 2 * marginX - buttons).coerceAtLeast(1f)
+        val roomY = (size.height - 2 * marginY - bottom).coerceAtLeast(1f)
+        scale = min(roomX / (maxX - minX).coerceAtLeast(1f), roomY / (maxY - minY).coerceAtLeast(1f)).coerceIn(0.3f, 2.5f)
+        // The centre of the room is left of the middle by half the buttons and above it by half the bottom.
+        pan = -Offset((minX + maxX) / 2f, (minY + maxY) / 2f) * scale - Offset(buttons / 2f, bottom / 2f)
         follow = null; frame++
+    }
+
+    /**
+     * Bloom's hierarchical arrangement: each connected group is laid out as bands by distance from its most
+     * connected node, each band a compact block of dots in breadth-first order (so parents sit near their children),
+     * and disconnected groups and loose dots sit apart below. Stops the force layout, because the bands are the
+     * layout now.
+     */
+    fun levels(visible: Set<String>) {
+        val keys = nodes.keys.filter { it in visible }.toSet()
+        if (keys.isEmpty()) return
+        val level = HashMap<String, Int>()
+        val groups = ArrayList<List<String>>()
+        for (start in keys.sortedByDescending { degree(it) }) {
+            if (start in level) continue
+            val group = ArrayList<String>()
+            val queue = ArrayDeque<String>(); queue.add(start); level[start] = 0
+            while (queue.isNotEmpty()) {
+                val k = queue.removeFirst(); group += k
+                neighbours(k).filter { it in keys }.sortedByDescending { degree(it) }.forEach { nb ->
+                    if (nb !in level) { level[nb] = level.getValue(k) + 1; queue.add(nb) }
+                }
+            }
+            groups += group
+        }
+        val cell = 39f * density       // a dot's cell in the overview; captions only appear once zoomed
+        val loose = ArrayList<String>()
+        var y = 0f
+        for (g in groups.filter { it.size > 1 }.sortedByDescending { it.size }) {
+            var bandY = y
+            // One column width for the whole group, so a child sits below its parent's column and edges stay short.
+            val perRow = ceil(sqrt(g.size * 1.15f)).toInt().coerceAtLeast(2)
+            g.groupBy { level[it] ?: 0 }.toSortedMap().values.forEach { band ->
+                band.chunked(perRow).forEachIndexed { r, line ->
+                    val x0 = -(line.size - 1) * cell / 2f + if (r % 2 == 1) cell / 2f else 0f
+                    line.forEachIndexed { i, k -> pos[k] = Offset(x0 + i * cell, bandY + r * cell) }
+                }
+                bandY += ceil(band.size.toFloat() / perRow).toInt() * cell + cell * 0.35f
+            }
+            y = bandY + cell * 0.6f
+        }
+        groups.filter { it.size == 1 }.forEach { loose += it }
+        if (loose.isNotEmpty()) {
+            val perRow = 8
+            loose.chunked(perRow).forEachIndexed { r, line ->
+                val x0 = -(line.size - 1) * cell / 2f
+                line.forEachIndexed { i, k -> pos[k] = Offset(x0 + i * cell, y + r * cell) }
+            }
+        }
+        alpha = 0f; follow = null
+        frame++
     }
 }
 
-/** Builds nodes from Room (the record) and expands them. */
-internal class ExplorerData(private val g: AppGraph) {
-    private val factLimit = 6
+/** Holds what the queries returned so far, and puts it on the canvas. */
+internal class ExplorerData(view: MemoryMap.View) {
+    private val nodes = LinkedHashMap<String, MemoryMap.Node>()
+    private val edges = LinkedHashMap<String, MemoryMap.Edge>()
+    init { take(view) }
 
-    suspend fun entity(id: Long, stats: Map<Long, EntityStat>): XNode? {
-        val e = g.db.memory().entity(id) ?: return null
-        val self = e.attributesJson.contains("\"self\":true")
-        val n = stats[id]?.facts ?: 0
-        return XNode("e:$id", XNode.Kind.ENTITY, id, labelOf(e.type), if (self) "You" else e.canonicalName, if (self) androidx.compose.ui.graphics.Color(0xFF16181D) else typeColor(e.type), e.firstSeen.take(10),
-            listOfNotNull("$n memories", relationshipOf(e.attributesJson), "since ${short(e.firstSeen)}", "last ${short(e.lastSeen)}"), weight = n)
+    private fun take(view: MemoryMap.View) {
+        view.nodes.forEach { nodes.putIfAbsent(it.id, it) }
+        view.edges.forEach { edges.putIfAbsent(it.id, it) }
     }
 
-    fun fact(f: FactSource) = XNode("f:${f.id}", XNode.Kind.FACT, f.id, f.type, f.summary, factColor(f.type, false),
-        (f.factDate ?: f.noteDate).take(10), listOf(short(f.factDate ?: f.noteDate)), detail = f.summary, noteId = f.noteId)
+    private fun degree(id: String) = edges.values.count { it.from == id || it.to == id }
 
-    suspend fun note(id: Long): XNode? {
-        val n = g.db.notes().get(id) ?: return null
-        return XNode("n:$id", XNode.Kind.NOTE, id, "Note", short(n.noteDate), Color(0xFF8A919C), n.noteDate.take(10),
-            listOf(kindLabel(n.kind), short(n.noteDate)), detail = n.text.take(180))
+    fun node(id: String): XNode? {
+        val n = nodes[id] ?: return null
+        return XNode(id, XNode.Kind.ENTITY, 0L, n.label, n.caption, MemoryMap.colorOf(n.label), "", emptyList(), weight = degree(id),
+            labels = n.labels.ifEmpty { listOf("Node") }, table = n.props)
     }
 
-    suspend fun expand(ex: Explorer, key: String, relations: List<Relation>, stats: Map<Long, EntityStat>) {
-        val n = ex.nodes[key] ?: return
-        when (n.kind) {
-            XNode.Kind.ENTITY -> {
-                relations.filter { it.subjectId == n.id || it.objectId == n.id }.forEach { r ->
-                    val other = if (r.subjectId == n.id) r.objectId else r.subjectId
-                    entity(other, stats)?.let { ex.add(it, key) }
-                    ex.connect(XEdge("e:${r.subjectId}", "e:${r.objectId}", relationLabel(r), r.predicate !in app.kept.graph.Ontology.SYMMETRIC, r))
-                }
-                val facts = g.db.memory().factsForEntity(n.id)
-                facts.take(factLimit).forEach { f -> ex.add(fact(f), key); ex.connect(XEdge("f:${f.id}", key, "involves", true)) }
-                if (facts.size > factLimit) ex.more[key] = "Showing the ${factLimit} newest of ${facts.size} memories"
-            }
-            XNode.Kind.FACT -> {
-                g.db.retrieval().entitiesForFacts(listOf(n.id)).distinctBy { it.entityId }.forEach { fe ->
-                    entity(fe.entityId, stats)?.let { ex.add(it, key) }
-                    ex.connect(XEdge(key, "e:${fe.entityId}", "involves", true))
-                }
-                val links = g.db.graph().linksTouching(listOf(n.id))
-                val others = links.map { if (it.fromFactId == n.id) it.toFactId else it.fromFactId }.distinct()
-                if (others.isNotEmpty()) g.db.retrieval().facts(others).forEach { ex.add(fact(it), key) }
-                links.forEach { l -> ex.connect(XEdge("f:${l.fromFactId}", "f:${l.toFactId}", linkLabel(l.relation), true)) }
-                n.noteId?.let { nid -> note(nid)?.let { ex.add(it, key); ex.connect(XEdge(key, it.key, "from note", true)) } }
-            }
-            XNode.Kind.NOTE -> {
-                val ids = g.db.graph().observeFactsForNote(n.id).first().filter { it.state != app.kept.data.Fact.State.REJECTED }.map { it.id }
-                if (ids.isNotEmpty()) g.db.retrieval().facts(ids).forEach { f -> ex.add(fact(f), key); ex.connect(XEdge(fact(f).key, key, "from note", true)) }
-            }
-        }
-        ex.expanded += key; ex.follow = key; ex.version++; ex.reheat()
-    }
+    private fun line(e: MemoryMap.Edge) = XEdge(e.from, e.to, e.type, directed = true,
+        ended = nodes[e.from]?.ended == true || nodes[e.to]?.ended == true, id = e.id, table = e.props)
 
-    /** "Everyone": every entity with a typed relationship, and those relationships. */
-    suspend fun everyone(ex: Explorer, relations: List<Relation>, stats: Map<Long, EntityStat>) {
-        relations.flatMap { listOf(it.subjectId, it.objectId) }.distinct().forEach { id -> entity(id, stats)?.let { ex.add(it, null) } }
-        relations.forEach { r -> ex.connect(XEdge("e:${r.subjectId}", "e:${r.objectId}", relationLabel(r), r.predicate !in app.kept.graph.Ontology.SYMMETRIC, r)) }
+    /** Puts the whole result on the canvas, as a graph browser does. */
+    fun all(ex: Explorer) {
+        nodes.keys.forEach { id -> node(id)?.let { ex.add(it, null) } }
+        edges.values.forEach { ex.connect(line(it)) }
         ex.version++; ex.reheat(1f)
     }
 
-    companion object {
-        fun short(d: String) = runCatching { java.time.LocalDate.parse(d.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.UK)) }.getOrDefault(d)
-        fun linkLabel(kind: String) = when (kind) { "supersedes" -> "replaces"; "led_to" -> "led to"; "because" -> "because"; "fulfils" -> "fulfils"; else -> kind.replace('_', ' ') }
+    /** Adds what an expand query found around [key]: its neighbours, and the relationships among what is on screen. */
+    fun grow(ex: Explorer, key: String, more: MemoryMap.View) {
+        take(more)
+        val added = more.edges.filter { it.from == key || it.to == key }
+        added.forEach { e -> node(if (e.from == key) e.to else e.from)?.let { ex.add(it, key) } }
+        edges.values.forEach { e -> if (e.from in ex.nodes && e.to in ex.nodes) ex.connect(line(e)) }
+        if (added.isEmpty()) ex.more[key] = "Nothing else is connected to it."
+        ex.expanded += key; ex.follow = key; ex.version++; ex.reheat()
     }
 }
 
@@ -313,15 +395,18 @@ internal class ExplorerData(private val g: AppGraph) {
  */
 @Composable
 internal fun GraphExplorer(
-    graph: AppGraph, relations: List<Relation>, stats: List<EntityStat>, start: StartPoint, asOf: String,
-    onOpenEntity: (Long) -> Unit, onOpenNote: (Long) -> Unit, onRelation: (Relation) -> Unit, onSummary: (Explorer) -> Unit,
+    view: MemoryMap.View, hidden: Set<String>,
+    /** Runs the expand query for a node (by element id) and returns what it is connected to. */
+    neighbours: suspend (String) -> MemoryMap.View,
+    /** Opens the note a Message node belongs to, by the message's `id` property. */
+    onOpenMessage: (String) -> Unit, onSummary: (Explorer) -> Unit,
 ) {
     val t = LocalTokens.current
     val density = LocalDensity.current.density
-    val ex = remember { Explorer(density) }
-    val data = remember { ExplorerData(graph) }
+    val ex = remember(view) { Explorer(density) }
+    val data = remember(view) { ExplorerData(view) }
+    var picked by remember(view) { mutableStateOf<XEdge?>(null) }
     val scope = rememberCoroutineScope()
-    val statMap = remember(stats) { stats.associateBy { it.id } }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var loading by remember { mutableStateOf(true) }
     val measurer = rememberTextMeasurer()
@@ -331,56 +416,57 @@ internal fun GraphExplorer(
     val icHide = rememberVectorPainter(Icons.Outlined.VisibilityOff)
 
     // Seed whenever the start point changes.
-    LaunchedEffect(start) {
-        if (ex.nodes.isNotEmpty() && start == ex.seededFor) return@LaunchedEffect
+    // The result is the graph: everything the query returned goes on the canvas.
+    LaunchedEffect(view) {
         loading = true
-        ex.clear(); ex.seededFor = start
-        when (start) {
-            is StartPoint.Everyone -> data.everyone(ex, relations, statMap)
-            is StartPoint.Entities -> {
-                val ids = start.ids.ifEmpty {
-                    val self = graph.db.graph().selfEntity()?.id
-                    listOfNotNull(self?.takeIf { s -> relations.any { it.subjectId == s || it.objectId == s } }
-                        ?: stats.filter { it.type == "person" }.maxByOrNull { it.facts }?.id)
-                }
-                ids.forEach { id -> data.entity(id, statMap)?.let { ex.add(it, null) } }
-                ids.forEach { data.expand(ex, "e:$it", relations, statMap) }
-            }
-        }
+        data.all(ex)
         ex.scale = 1f; ex.pan = Offset.Zero; ex.autoFit = true; ex.selected = null
         loading = false
         onSummary(ex)
+    }
+    LaunchedEffect(hidden) {
+        ex.hidden = hidden
+        if (ex.selected?.let { ex.nodes[it]?.label in hidden } == true) ex.selected = null
+        ex.version++; ex.reheat(0.4f)
     }
     // Physics: runs while the layout is warm, then sleeps until the next kick.
     LaunchedEffect(ex.kick) {
         while (ex.alpha > 0.01f || ex.follow != null) {
             withFrameNanos { }
-            if (ex.alpha > 0.01f) ex.step(visibleKeys(ex, relations, asOf))
+            if (ex.alpha > 0.01f) ex.step(visibleKeys(ex))
             ex.followStep(size)
-            if (ex.autoFit && ex.alpha < 0.12f) { ex.fit(size, visibleKeys(ex, relations, asOf)); ex.autoFit = false }
+            if (ex.autoFit && ex.alpha < 0.12f) ex.fit(size, visibleKeys(ex))   // show it settling, and again once it is still
+        }
+        if (ex.alpha <= 0.01f) {
+            ex.separate(visibleKeys(ex))   // no two dots left touching
+            // Separation nudges the outermost dots, so frame the settled layout once more.
+            if (ex.autoFit) { ex.fit(size, visibleKeys(ex)); ex.autoFit = false }
         }
     }
     LaunchedEffect(ex.version) { onSummary(ex) }
 
     fun expandOrCollapse(key: String) {
-        if (key in ex.expanded) ex.collapse(key) else scope.launch { data.expand(ex, key, relations, statMap) }
+        if (key in ex.expanded) { ex.collapse(key); return }
+        scope.launch {
+            runCatching { neighbours(key) }.onSuccess { data.grow(ex, key, it); onSummary(ex) }
+                .onFailure { e -> android.util.Log.w("KeptMemory", "expand failed", e); ex.more[key] = "Couldn't expand: ${e.message?.take(120)}"; ex.version++ }
+        }
     }
-    fun open(key: String) {
-        val n = ex.nodes[key] ?: return
-        when (n.kind) { XNode.Kind.ENTITY -> onOpenEntity(n.id); XNode.Kind.FACT -> n.noteId?.let(onOpenNote); XNode.Kind.NOTE -> onOpenNote(n.id) }
-    }
+    /** A Message node opens its note. */
+    fun messageId(n: XNode): String? = if ("Message" in n.labels) n.table.firstOrNull { it.first == "id" }?.second else null
+    fun open(key: String) { ex.nodes[key]?.let(::messageId)?.let(onOpenMessage) }
 
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }) {
         @Suppress("UNUSED_VARIABLE") val redraw = ex.frame + ex.version
         Canvas(
-            Modifier.fillMaxSize().pointerInput(relations, asOf) {
+            Modifier.fillMaxSize().pointerInput(view) {
                 var lastTap = ""; var lastTapAt = 0L
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val c = Offset(size.width / 2f, size.height / 2f)
                     fun world(p: Offset) = (p - c - ex.pan) / ex.scale
                     fun screen(w: Offset) = c + ex.pan + w * ex.scale
-                    val visible = visibleKeys(ex, relations, asOf)
+                    val visible = visibleKeys(ex)
                     // Ring buttons around the selected node come first.
                     val ringHit = ex.selected?.takeIf { it in visible }?.let { sel ->
                         ringButtons(ex, sel, density).withIndex().firstOrNull { (_, b) -> (screen(ex.pos.getValue(sel)) + b - down.position).getDistance() < 20f * density }?.index
@@ -409,7 +495,7 @@ internal fun GraphExplorer(
                         if (!moved) {
                             val now = System.currentTimeMillis()
                             if (lastTap == hit && now - lastTapAt < 320) { expandOrCollapse(hit); lastTap = "" }
-                            else { ex.selected = hit; lastTap = hit; lastTapAt = now }
+                            else { ex.selected = hit; picked = null; ex.follow = hit; ex.kick++; lastTap = hit; lastTapAt = now }   // glide it clear of the panel
                         }
                     } else {
                         var travel = 0f
@@ -432,10 +518,10 @@ internal fun GraphExplorer(
                         if (!moved) {
                             // A tap on a typed relationship opens it; anywhere else clears the selection.
                             val tap = down.position
-                            val rel = ex.edges.values.filter { it.relation != null && it.from in visible && it.to in visible }
+                            val rel = ex.edges.values.filter { it.from in visible && it.to in visible }
                                 .minByOrNull { segDist(tap, screen(ex.pos.getValue(it.from)), screen(ex.pos.getValue(it.to))) }
                                 ?.takeIf { segDist(tap, screen(ex.pos.getValue(it.from)), screen(ex.pos.getValue(it.to))) < 22f * density }
-                            if (rel?.relation != null) onRelation(rel.relation) else ex.selected = null
+                            picked = rel; ex.selected = null
                         }
                     }
                 }
@@ -450,12 +536,19 @@ internal fun GraphExplorer(
             var gx = ox
             while (gx < size.width) { var gy = oy; while (gy < size.height) { drawCircle(Color(0xFFE3E6EA), 1.3f, Offset(gx, gy)); gy += step }; gx += step }
 
-            val visible = visibleKeys(ex, relations, asOf)
+            val visible = visibleKeys(ex)
             val sel = ex.selected?.takeIf { it in visible }
             val focus = sel?.let { ex.neighbours(it) + it }.orEmpty()
-            val edgeGrey = Color(0xFFA5ABB6)
+            // Sixty labels round a hub are a wall of repeated type names; name the lines only when the node has
+            // few enough neighbours to read them.
+            val nameEdges = sel != null && focus.size <= 12
+            val edgeGrey = Color(0xFFAFB5BF)
+            // Obsidian's graph is dot-first: hairlines at overview zoom, and no arrowheads until there is room
+            // to read a relationship. Both are noise when a whole memory is on screen.
+            val lineAlpha = 0.16f + 0.55f * (ex.scale.coerceIn(0f, 1.2f) / 1.2f)
+            val arrows = ex.scale >= 0.9f
             ex.edges.values.forEach { e ->
-                if (!edgeVisible(e, visible, asOf)) return@forEach
+                if (e.from !in visible || e.to !in visible) return@forEach
                 val na = ex.nodes.getValue(e.from); val nb = ex.nodes.getValue(e.to)
                 val pa = screen(ex.pos.getValue(e.from)); val pb = screen(ex.pos.getValue(e.to))
                 val d = pb - pa; val len = d.getDistance(); if (len < 1f) return@forEach
@@ -463,16 +556,26 @@ internal fun GraphExplorer(
                 val start = pa + u * ex.radius(na) * ex.scale; val end = pb - u * ex.radius(nb) * ex.scale
                 val hot = sel != null && (e.from == sel || e.to == sel)
                 val faded = sel != null && !hot
-                val col = when { hot -> e.relation?.let { relationColor(it.predicate).copy(red = relationColor(it.predicate).red * 0.8f) } ?: Color(0xFF4B5361); faded -> edgeGrey.copy(alpha = 0.35f); else -> edgeGrey }
-                drawLine(col, start, end, strokeWidth = (if (hot) 2.4f else 1.6f) * density)
-                if (e.directed) {
-                    val nrm = Offset(-u.y, u.x); val al = 9f * density; val aw = 4.5f * density
+                val isPicked = picked?.key == e.key
+                val col = when {
+                    isPicked -> Color(0xFF3D6BFF)
+                    hot -> Color(0xFF4B5361)
+                    faded -> edgeGrey.copy(alpha = 0.2f)
+                    e.ended -> edgeGrey.copy(alpha = 0.6f)
+                    else -> edgeGrey.copy(alpha = lineAlpha)
+                }
+                drawLine(col, start, end, strokeWidth = (if (hot || isPicked) 2f else 1f) * density,
+                    pathEffect = if (e.ended) PathEffect.dashPathEffect(floatArrayOf(6f * density, 5f * density)) else null)
+                if (e.directed && (arrows || hot || isPicked)) {
+                    val nrm = Offset(-u.y, u.x); val al = 4.5f * density; val aw = 1.8f * density
                     drawPath(Path().apply {
                         moveTo(end.x, end.y); lineTo(end.x - u.x * al + nrm.x * aw, end.y - u.y * al + nrm.y * aw)
                         lineTo(end.x - u.x * al - nrm.x * aw, end.y - u.y * al - nrm.y * aw); close()
                     }, col)
                 }
-                if ((end - start).getDistance() > 56f * density && ex.scale > 0.55f) {
+                // A label on every line at fit view is a wall of repeated type names; label the one in focus, or
+                // every relationship only once there is room to read them.
+                if (isPicked || (hot && nameEdges) || (sel == null && ex.scale >= 1f && (end - start).getDistance() > 80f * density)) {
                     val lab = measurer.measure(e.label, TextStyle(color = if (faded) col else if (hot) col else Color(0xFF6B7078), fontSize = 9.5.sp, fontFamily = Inter, fontWeight = FontWeight.Medium))
                     var deg = Math.toDegrees(atan2(d.y, d.x).toDouble()).toFloat()
                     if (deg > 90f) deg -= 180f; if (deg < -90f) deg += 180f
@@ -490,24 +593,48 @@ internal fun GraphExplorer(
                 val faded = sel != null && n.key !in focus
                 val a = if (faded) 0.3f else 1f
                 if (n.key == sel) {
-                    // Neo4j's ring: a grey donut with the actions on it.
-                    drawCircle(Color(0xFFE6E8EC), r + 24f * density, p, style = Stroke(36f * density))
+                    // Neo4j's ring: a soft grey halo with the actions on it.
+                    drawCircle(Color(0xFFDFE3E8), r + 18f * density, p, style = Stroke(14f * density))
                 }
                 if (n.kind == XNode.Kind.NOTE) {
                     drawRoundRect(n.color.copy(alpha = a), p - Offset(r, r), Size(r * 2, r * 2), CornerRadius(r * 0.35f))
                 } else {
                     drawCircle(n.color.copy(alpha = a), r, p)
-                    drawCircle(Color(n.color.red * 0.75f, n.color.green * 0.75f, n.color.blue * 0.75f, a), r, p, style = Stroke(1.5f * density))
+                    drawCircle(Color(n.color.red * 0.75f, n.color.green * 0.75f, n.color.blue * 0.75f, a), r, p, style = Stroke(1f * density))
                 }
                 if (n.key in ex.expanded) drawCircle(Color.White.copy(alpha = 0.9f * a), 3f * density, p + Offset(0f, r - 6f * density))
                 if (n.key in ex.pinned) drawCircle(Color(0xFF16181D).copy(alpha = a), 3.5f * density, p + Offset(r * 0.7f, -r * 0.7f))
-                val text = if (n.kind == XNode.Kind.FACT) n.caption.split(' ').take(4).joinToString(" ") else n.caption
-                val one = ' ' !in text.trim()
-                val cap = measurer.measure(text, TextStyle(color = Color.White.copy(alpha = if (faded) 0.6f else 1f), fontSize = (if (n.kind == XNode.Kind.ENTITY) 10f else 8.5f).sp * ex.scale.coerceIn(0.7f, 1.6f),
-                    fontFamily = Inter, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-                    overflow = TextOverflow.Ellipsis, maxLines = if (one) 1 else if (n.kind == XNode.Kind.FACT) 3 else 2, softWrap = !one,
-                    constraints = Constraints(maxWidth = (r * 1.75f).toInt().coerceAtLeast(1)))
-                drawText(cap, topLeft = p - Offset(cap.size.width / 2f, cap.size.height / 2f))
+            }
+            // Captions last, on top of every circle: drawn per node, a later circle would bury the pills before it.
+            // Bloom-style: the node's label (Entity, Fact, Message) sits above the dot as small grey text, its
+            // property caption in a pill below, so a name is never squeezed inside the dot. Like a map, a node's
+            // labels are drawn only where they don't cover labels already drawn: the selected node and its neighbours
+            // first, then the most connected. Zooming in makes room, and more labels appear.
+            val placed = ArrayList<androidx.compose.ui.geometry.Rect>()
+            val order = ex.nodes.values.filter { it.key in visible && (sel == null || it.key in focus) }
+                .sortedWith(compareByDescending<XNode> { it.key == sel }.thenByDescending { ex.degree(it.key) })
+            order.forEach { n ->
+                val p = screen(ex.pos.getValue(n.key)); val rScreen = ex.radius(n) * ex.scale
+                val type = measurer.measure(n.label, TextStyle(color = Color(0xFF8A919C),
+                    fontSize = 7.5f.sp, fontFamily = Inter, fontWeight = FontWeight.Medium), maxLines = 1,
+                    constraints = Constraints(maxWidth = (120f * density).toInt()))
+                val words = n.caption.split(' ').filter { it.isNotBlank() }
+                val text = if (words.size > 5) words.take(5).joinToString(" ") + "…" else n.caption
+                val cap = measurer.measure(text,
+                    TextStyle(color = Color(0xFF3C4149), fontSize = (if (n.key == sel) 11f else 9.5f).sp,
+                        fontFamily = Inter, fontWeight = FontWeight.Medium),
+                    overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (84f * density).toInt()))
+                val gap = (if (n.key == sel) 46f else 3f) * density   // clear of the selected node's action ring
+                val typeTl = Offset(p.x - type.size.width / 2f, p.y - rScreen - 4f * density - type.size.height)
+                val tl = Offset(p.x - cap.size.width / 2f, p.y + rScreen + gap)
+                val typeBox = androidx.compose.ui.geometry.Rect(typeTl, Size(type.size.width.toFloat(), type.size.height.toFloat()))
+                val capBox = androidx.compose.ui.geometry.Rect(tl - Offset(4f * density, 1f * density),
+                    Size(cap.size.width + 8f * density, cap.size.height + 2f * density))
+                if (n.key != sel && placed.any { it.overlaps(typeBox) || it.overlaps(capBox) }) return@forEach
+                placed += typeBox; placed += capBox
+                drawText(type, topLeft = typeTl)
+                drawRoundRect(Color.White.copy(alpha = 0.88f), topLeft = capBox.topLeft, size = capBox.size, cornerRadius = CornerRadius(5f * density))
+                drawText(cap, topLeft = tl)
             }
             sel?.let { s ->
                 val p = screen(ex.pos.getValue(s))
@@ -541,31 +668,29 @@ internal fun GraphExplorer(
         Column(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CanvasButton(Icons.Outlined.Add, "Zoom in") { ex.scale = (ex.scale * 1.25f).coerceAtMost(3f); ex.pan = ex.pan * 1.25f }
             CanvasButton(Icons.Outlined.Remove, "Zoom out") { ex.scale = (ex.scale / 1.25f).coerceAtLeast(0.3f); ex.pan = ex.pan / 1.25f }
-            CanvasButton(Icons.Outlined.CenterFocusStrong, "Fit to screen") { ex.fit(size, visibleKeys(ex, relations, asOf)) }
+            CanvasButton(Icons.Outlined.CenterFocusStrong, "Fit to screen") { ex.fit(size, visibleKeys(ex)) }
+            CanvasButton(Icons.Outlined.AccountTree, "Arrange in levels") {
+                ex.levels(visibleKeys(ex))
+                ex.separate(visibleKeys(ex), iterations = 40)
+                ex.fit(size, visibleKeys(ex))
+            }
         }
 
-        // Properties of the selected node, with the same actions as the ring.
+        // Details of the selected node (with the same actions as the ring), or of the tapped relationship.
         val sel = ex.selected?.let { ex.nodes[it] }
-        if (sel != null) NodePanel(sel, sel.key in ex.expanded, ex.more[sel.key], Modifier.align(Alignment.BottomCenter).padding(10.dp),
+        val line = picked
+        if (sel != null) NodePanel(sel, sel.key in ex.expanded, ex.more[sel.key], canOpen = messageId(sel) != null, Modifier.align(Alignment.BottomCenter).padding(10.dp),
             onExpand = { expandOrCollapse(sel.key) }, onOpen = { open(sel.key) }, onHide = { ex.remove(sel.key) }, onClose = { ex.selected = null })
-        else if (!loading) Text("Tap a circle to see it. Double-tap to show what it connects to. Drag to move.", style = MaterialTheme.typography.labelMedium, color = t.muted,
-            textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(50)).background(t.card)
+        else if (line != null) RelationshipPanel(line, ex.nodes[line.from]?.caption.orEmpty(), ex.nodes[line.to]?.caption.orEmpty(),
+            Modifier.align(Alignment.BottomCenter).padding(10.dp), onClose = { picked = null })
+        else if (!loading) Text("Tap for details · double-tap a node to expand it", style = MaterialTheme.typography.labelMedium, color = t.muted, maxLines = 1,
+            textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(18.dp)).background(t.card)
                 .padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 
-/** Where the explorer starts. */
-internal sealed interface StartPoint {
-    data class Entities(val ids: List<Long>) : StartPoint
-    data object Everyone : StartPoint
-}
-
-/** Visible nodes as of a date: entities by first mention, memories by their date, typed relationships by validity. */
-private fun visibleKeys(ex: Explorer, @Suppress("UNUSED_PARAMETER") relations: List<Relation>, asOf: String): Set<String> =
-    ex.nodes.values.filter { it.date.isBlank() || it.date <= asOf }.map { it.key }.toSet()
-
-private fun edgeVisible(e: XEdge, visible: Set<String>, asOf: String) = e.from in visible && e.to in visible &&
-    (e.relation == null || ((e.relation.validFrom).take(10) <= asOf && (e.relation.validTo == null || e.relation.validTo.take(10) > asOf)))
+private fun visibleKeys(ex: Explorer): Set<String> =
+    if (ex.hidden.isEmpty()) ex.nodes.keys.toSet() else ex.nodes.values.filter { it.label !in ex.hidden }.map { it.key }.toSet()
 
 /** Offsets (from the node centre, in px) of the three ring buttons: expand (top), open (lower right), hide (lower left). */
 private fun ringButtons(ex: Explorer, key: String, density: Float): List<Offset> {
@@ -581,30 +706,64 @@ private fun CanvasButton(icon: ImageVector, label: String, onClick: () -> Unit) 
     }
 }
 
+/** Key and value rows, as a graph browser's details pane shows properties. */
 @Composable
-private fun NodePanel(n: XNode, expanded: Boolean, more: String?, modifier: Modifier,
+private fun PropertyTable(rows: List<Pair<String, String>>) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())) {
+        rows.forEachIndexed { i, (key, value) ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+                Text(key, style = MaterialTheme.typography.labelMedium, color = t.muted, fontFamily = FontFamily.Monospace, modifier = Modifier.width(104.dp))
+                Text(value, style = MaterialTheme.typography.bodySmall, color = t.text, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** Node details: its labels, its caption, then `<id>` and every stored property. */
+@Composable
+private fun NodePanel(n: XNode, expanded: Boolean, more: String?, canOpen: Boolean, modifier: Modifier,
                       onExpand: () -> Unit, onOpen: () -> Unit, onHide: () -> Unit, onClose: () -> Unit) {
     val t = LocalTokens.current
     Column(modifier.fillMaxWidth().shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x22000000), spotColor = Color(0x3316181D))
         .clip(RoundedCornerShape(24.dp)).background(t.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(n.label, style = MaterialTheme.typography.labelMedium, color = Color.White,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(n.color).padding(horizontal = 10.dp, vertical = 4.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (n.kind == XNode.Kind.FACT) n.props.firstOrNull().orEmpty() else n.caption, style = MaterialTheme.typography.titleSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            n.labels.forEach { label ->
+                Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White,
+                    modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(50)).background(MemoryMap.colorOf(label)).padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+            Text("Node details", style = MaterialTheme.typography.titleSmall, color = t.muted, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 2.dp))
             Box(Modifier.size(32.dp).clip(CircleShape).background(t.fill).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Close, "Close", tint = t.text, modifier = Modifier.size(16.dp))
             }
         }
-        n.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        if (n.kind == XNode.Kind.ENTITY) Text(n.props.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = t.muted, maxLines = 2)
+        PropertyTable(listOf("<id>" to n.key) + n.table)
         more?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = t.muted) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelAction(if (expanded) Icons.Outlined.UnfoldLess else Icons.Outlined.Hub, if (expanded) "Collapse" else "Expand", Modifier.weight(1.2f), primary = true, onClick = onExpand)
-            PanelAction(Icons.Outlined.OpenInNew, "Open", Modifier.weight(1f), onClick = onOpen)
+            if (canOpen) PanelAction(Icons.Outlined.OpenInNew, "Open note", Modifier.weight(1.2f), onClick = onOpen)
             PanelAction(Icons.Outlined.VisibilityOff, "Hide", Modifier.weight(1f), onClick = onHide)
         }
+    }
+}
+
+/** Relationship details: its type, the two nodes it joins, then `<id>` and every stored property. */
+@Composable
+private fun RelationshipPanel(e: XEdge, from: String, to: String, modifier: Modifier, onClose: () -> Unit) {
+    val t = LocalTokens.current
+    Column(modifier.fillMaxWidth().shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x22000000), spotColor = Color(0x3316181D))
+        .clip(RoundedCornerShape(24.dp)).background(t.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(e.label, style = MaterialTheme.typography.labelMedium, color = t.text, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(t.fill2).padding(horizontal = 8.dp, vertical = 4.dp))
+            Text("Relationship details", style = MaterialTheme.typography.titleSmall, color = t.muted, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Box(Modifier.size(32.dp).clip(CircleShape).background(t.fill).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Close, "Close", tint = t.text, modifier = Modifier.size(16.dp))
+            }
+        }
+        Text("($from)-[:${e.label}]->($to)", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+        PropertyTable(listOf("<id>" to e.id) + e.table)
     }
 }
 

@@ -1,0 +1,87 @@
+package app.kept.memory
+
+/**
+ * What long-term memory learned from one note: the facts its messages state, each with the words of the note that
+ * say so.
+ */
+class NoteMemory(private val memory: KeptMemory, private val index: MemoryIndexDao) {
+    /**
+     * One fact a note states.
+     *
+     * @property id The fact's id in memory.
+     * @property source Its subject, e.g. "Anna" ("user" is the writer).
+     * @property type Its type as stored, e.g. "RESIDES_AT".
+     * @property target Its object, e.g. "Lewes", or a value such as "2026-12-04".
+     * @property evidence The words of the note that state it; null if memory kept none.
+     * @property ended True if a later note changed or corrected it.
+     */
+    data class Learned(val id: String, val source: String, val type: String, val target: String, val evidence: String?, val ended: Boolean) {
+        /** "Anna RESIDES_AT Lewes", as memory writes a fact. */
+        val triple: String get() = "$source $type $target"
+    }
+
+    /**
+     * A note's facts and where its extraction stands.
+     *
+     * @property state [WAITING] while facts are still to be extracted, [DONE], [FAILED], or [NONE] if the note is not
+     *     in memory (it is empty, or was saved before memory existed).
+     * @property model The model that extracted it, e.g. "gemini-3.8-flash"; null until done.
+     * @property onPhoneOnly True if it was kept on the phone because it mentions health.
+     */
+    data class ForNote(val facts: List<Learned>, val state: String, val model: String?, val onPhoneOnly: Boolean)
+
+    /**
+     * Returns what memory learned from a note.
+     *
+     * @param noteId The Kept note, e.g. 42.
+     * @return Its facts, current ones first, each once; empty if none were found or extraction has not run yet.
+     */
+    suspend fun forNote(noteId: Long): ForNote {
+        val rows = index.forNote(noteId)
+        if (rows.isEmpty()) return ForNote(emptyList(), NONE, null, false)
+        val state = when {
+            rows.any { it.state == MemoryMessage.PENDING } -> WAITING
+            rows.all { it.state == MemoryMessage.FAILED } -> FAILED
+            else -> DONE
+        }
+        val found = memory.use { m -> m.client.db.run(FACTS, "ids" to rows.map { it.messageId }) }
+        val facts = found.map { r ->
+            Learned(r["id"]?.toString().orEmpty(), r["source"]?.toString().orEmpty(), r["type"]?.toString().orEmpty(), r["target"]?.toString().orEmpty(),
+                r["evidence"]?.toString()?.takeIf { it.isNotBlank() }, r["until"] != null)
+        }.distinctBy { it.id }.sortedBy { it.ended }
+        return ForNote(facts, state, rows.firstNotNullOfOrNull { it.model }, rows.any { it.onDevice })
+    }
+
+    /** How many facts memory holds as true now (for the home screen). 0 if none, or if memory can't be read. */
+    suspend fun currentFacts(): Int = runCatching {
+        memory.use { m -> m.client.db.run("MATCH (:Entity {user_id: ${'$'}user})-[:SUBJECT_OF]->(f:Fact) WHERE f.valid_until IS NULL RETURN count(f) AS n", "user" to KeptMemory.USER) }
+            .firstOrNull()?.get("n")?.let { (it as Number).toInt() } ?: 0
+    }.getOrDefault(0)
+
+    /** The people memory knows by name, most recently added first (for the home screen). Empty if none. */
+    suspend fun people(): List<String> = runCatching {
+        memory.use { m -> m.client.db.run("MATCH (e:Entity {user_id: ${'$'}user}) WHERE e.type = 'PERSON' AND e.key <> 'user' RETURN e.name AS name ORDER BY e.created_at DESC", "user" to KeptMemory.USER) }
+            .mapNotNull { it["name"]?.toString() }
+    }.getOrDefault(emptyList())
+
+    /**
+     * What the user has told Kept about themselves and still holds: likes, dislikes, diet, allergies.
+     *
+     * @return One short line each, e.g. "allergic to peanuts". Empty if there are none, or if memory can't be read.
+     */
+    suspend fun aboutMe(): List<String> = runCatching {
+        memory.use { m -> m.preferences(KeptMemory.USER).map { it.preference.trim() }.filter { it.isNotEmpty() } }
+    }.getOrDefault(emptyList())
+
+    companion object {
+        const val WAITING = "waiting"; const val DONE = "done"; const val FAILED = "failed"; const val NONE = "none"
+
+        private const val FACTS = """
+            MATCH (m:Message)-[st:STATES]->(f:Fact) WHERE m.id IN ${'$'}ids
+            MATCH (s:Entity)-[:SUBJECT_OF]->(f)
+            OPTIONAL MATCH (f)-[:OBJECT]->(o:Entity)
+            RETURN f.id AS id, s.name AS source, f.type AS type, coalesce(o.name, f.value_text) AS target,
+                   st.evidence AS evidence, f.valid_until AS until
+        """
+    }
+}

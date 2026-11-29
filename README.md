@@ -2,38 +2,36 @@
 
 # Kept — Remembers for you. Tells no one.
 
-**Kept is a private second brain for Android: it decides with you, and shows why.** Speak, type, share or photograph anything, with no titles, folders or tags. Gemini Nano, running on the phone through **Firebase AI Logic hybrid inference**, organises it into a **context graph** stored only on the device. That graph holds:
+**Kept is a private second brain for Android: it decides with you, and shows why.** Speak, type, share or photograph anything, with no titles, folders or tags. Gemini, through **Firebase AI Logic hybrid inference**, organises it into a **memory graph** stored only on the device ([relate-memory](https://github.com/pramodthe/relate-memory), one embedded graph file you can query in Cypher). That graph holds:
 
-- who is who: typed relationships, like "Rosa is Daniel's sister";
+- who and what is in your notes: people, places, organisations and things, and the facts between them, like "Rosa is Daniel's sister";
 - what is true now, and what it replaced;
-- why you decided things, and which promises you kept.
+- your preferences.
 
 Every fact is backed by an exact quote from your own note.
 
 **Why hybrid, and why Kept needs both halves:**
 
 - **The phone does what must stay private, or must touch the phone.** Gemini Nano reads your raw notes and learns the names in them. Phone actions are understood and run on the phone too, so "turn on the flashlight" works at once, with no network.
-- **The cloud does what needs a bigger model.** Cloud Gemini designs the answer screen, reflects across weeks of your life and searches the web.
+- **The cloud does what needs a bigger model.** Cloud Gemini reads a note for its facts only after every name in it was replaced by a token, estimates a meal from its photo and searches the web.
 - **The first half makes the second one safe.** Kept can hide your names from the cloud only because the model on the phone learned them first. Every cloud request that carries your text goes through one function, `CloudPayload.seal()`, which swaps names for tokens and blocks the request if anything leaks.
-- **We don't trust the small model.** Gemini Nano proposes; code checks every fact against your exact words. Relationship precision goes from 6.5% (Nano alone) to 93.3%.
+- **We don't trust the model.** A model proposes; code keeps a fact only if its quote is found in your exact words.
 
 **Keep things, then ask.** Home opens on what Kept is for; adding and asking happen in **Ask** (the mascot button), where you type, speak or snap, and Kept works out what you meant. Tell it something ("Mum's birthday is 3 March") and it keeps it. Ask ("When is Mum's birthday?") and it answers. Tell the phone to do something and it does it. A photo is sorted by Gemini Nano on the phone first: a meal goes on to Gemini for calories, while a receipt or a letter never leaves the phone. Ask is also on the launcher, in Quick Settings, and behind the phone's assist gesture.
 
-Kept then brings things back to you. **Kept suggests** what's due, what a letter says is coming and the meal you haven't logged, each with one tap: *Remind me*, *Add to calendar*, *Log lunch*. Ask anything and get a cited answer, plus a screen that **cloud Gemini composes for that question** from the *shape* of your data, never from its content. When you want something done (a reminder, a calendar event, a note, an expense), the screen becomes a form you edit and confirm.
+Kept then brings things back to you. **Kept suggests** what's due, what a letter says is coming and the meal you haven't logged, each with one tap: *Remind me*, *Add to calendar*, *Log lunch*. Ask anything and get a cited answer. When you want something done (a reminder, a to-do), Kept shows exactly what it will do and waits for you to confirm.
 
 Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, **health**, or general questions.
 
 It also keeps a **private health log**: snap a meal and Gemini estimates its calories and nutrition; steps and active calories come from Health Connect; your profile, goals and history stay on the phone.
 
-Raw text never leaves the phone. The cloud only ever sees redacted text, or no content at all. The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
+Names never leave the phone: the cloud only ever sees text with every name replaced by a token, or no content at all. Notes about health are never sent, and you can keep all organising on the phone (**You → Organise notes with cloud Gemini**). The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
 
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
 <p>
   <img src="docs/screenshots/home.png" width="200" alt="Home: Kept remembers for you, and what's coming up">
-  <img src="docs/screenshots/reflect.png" width="200" alt="Reflect: four lenses over your weeks">
   <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with Add to calendar">
-  <img src="docs/screenshots/answer-decision.png" width="200" alt="Assistant answering why the Leeds job was turned down, with a decision card">
 </p>
 
 ---
@@ -44,8 +42,7 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 - [A tour of the app](#a-tour-of-the-app)
 - [Talking to Kept: five agents, one assistant](#talking-to-kept-five-agents-one-assistant)
 - [Health: meals, movement and goals](#health-meals-movement-and-goals)
-- [Reflect: your weeks from above](#reflect-your-weeks-from-above)
-- [Generative UI: the component catalog](#generative-ui-the-component-catalog)
+- [Cards: the component catalog](#cards-the-component-catalog)
 - [How Firebase AI Logic hybrid inference is used](#how-firebase-ai-logic-hybrid-inference-is-used)
 - [Architecture](#architecture)
 - [Design system](#design-system)
@@ -67,9 +64,9 @@ Second-brain templates make you the librarian: you file, tag and link every page
 | Second brain | What Kept does | How |
 |---|---|---|
 | **Capture** | Anything, in seconds, with no organising | Text, voice (on-device speech-to-text), share sheet (text, images, PDFs), photos and documents (on-device OCR + Nano with the image) |
-| **Organise** | Turns notes into a context graph automatically | Nano proposes facts, people and typed relationships; code checks every one against the exact quote and the **Kept Life Ontology**; LadybugDB (Cypher) stores it |
-| **Distil** | Knows what's true now, what changed, why, and what was kept | Supersession (`valid_to` + `supersedes` links), decision traces (`because`, `led_to`, `fulfils`), daily brief |
-| **Express** | Answers and acts | Cited answers; generated screens (A2UI) with cards, charts, tables and **forms**; reminders and calendar events you confirm; everything audited and undoable |
+| **Organise** | Turns notes into a memory graph automatically | Long-term memory ([relate-memory](https://github.com/pramodthe/relate-memory), one embedded graph file): entities, facts between them and your preferences. A model proposes them; the library keeps a fact only if its quote is found in the note. Queryable in Cypher |
+| **Distil** | Knows what's true now and what changed | A changed or corrected fact ends the old one and keeps it as history; Kept suggests what a document says is coming |
+| **Express** | Answers and acts | Cited answers; health, lab-report and medicine cards (A2UI); reminders and calendar events you confirm; everything audited and undoable |
 
 ## A tour of the app
 
@@ -82,15 +79,13 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
   - In Ask, type or say anything. Kept keeps statements, answers questions and does phone actions, in one conversation.
   - Add a photo there, and Gemini Nano sorts it on the phone. A meal goes to the health agent; anything else is kept as a note and read on the phone.
 - **Kept suggests**: up to three things, each with one tap.
-  - A promise from your notes that is due → *Remind me*.
   - An appointment found in a letter or ticket in the next 7 days → *Add to calendar*.
   - The meal you haven't logged at this time of day, if you log meals → *Log lunch*.
-  - Someone you've gone quiet on → *Message*.
-  - Each tap opens a card in the conversation with exactly what will happen, for *Confirm*. *Done* and *Later* hide an item. The suggestions come from deterministic rules over the context graph, documents and the health log, not from a model.
+  - Each tap opens a card in the conversation with exactly what will happen, for *Confirm*. *Done* and *Later* hide an item. The suggestions come from deterministic rules over your documents and the health log, not from a model.
 - **Bento tiles**, each opening its page:
   - **Today**: what's due today and the next appointment.
   - **Health**: three rings for eaten, steps and moving.
-  - **To-dos** (tick them off in place), **Notes**, **Documents**, **People** and **To check**.
+  - **To-dos** (tick them off in place), **Notes**, **Documents**, **Memory** (the graph browser) and **Privacy** (what left this phone).
 - **Recent notes**.
 
 ### The assistant
@@ -101,20 +96,12 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
 - **You** type, tap the mic and speak (on-device speech recognition, nothing leaves the phone), or add a photo. Your messages appear in black bubbles on the right.
 - **Each message goes to the right agent** (see [below](#talking-to-kept-five-agents-one-assistant)): phone actions, notes and to-dos, questions about your life, your health, or general questions.
 - **Kept** answers on the left in white cards:
-  1. a **screen designed for the question** (see the [catalog](#generative-ui-the-component-catalog)): the on-device screen appears at once, and the cloud-written one replaces it about 2 s later;
-  2. a **cited reply**, where every `[n]` opens the exact note;
-  3. **Looked at**: the notes it used. A meta line says where the answer was made ("Answered on this phone").
-- Requests to act ("Remind me to call Daniel tomorrow at 6") become **forms**. Nothing happens until you confirm; reminders are audited and can be undone, and calendar events open in your calendar app for you to save.
+  1. a **cited reply**, where every `[n]` opens the exact note; a health, lab-report or medicine question also gets a card (see the [catalog](#cards-the-component-catalog));
+  2. **Looked at**: the notes it used. A meta line says where the answer was made ("Answered on this phone").
+- Requests to act ("Remind me to call Daniel tomorrow at 6") get a card that says exactly what will happen. Nothing happens until you confirm; reminders are audited and can be undone, and calendar events open in your calendar app for you to save.
 - One conversation that keeps going, saved on this phone (`conversation.json` in Kept's private files; Android backup is off). Close Kept and it is all there when you reopen Ask; scroll up for the past. **⋯ → Clear conversation** removes it, and *Delete everything* does too. Old answers come back with their citations, documents and screens; a reminder or phone command you never confirmed comes back as a one-line record, not live buttons. The model still reads only the last two exchanges, plus your notes.
 
 <br clear="right">
-
-<p>
-  <img src="docs/screenshots/answer-person.png" width="200" alt="Who is Priya? A person card">
-  <img src="docs/screenshots/answer-path.png" width="200" alt="How is Tom connected to Rosa? A path">
-  <img src="docs/screenshots/answer-money.png" width="200" alt="What did I spend money on recently? A spending summary">
-  <img src="docs/screenshots/answer-promises.png" width="200" alt="What do I need to do this week? A promise list">
-</p>
 
 ### Talking to Kept: five agents, one assistant
 
@@ -125,49 +112,53 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
   <img src="docs/screenshots/agent-general.png" width="200" alt="Translate good morning into Spanish: answered on the phone by Gemini Nano">
 </p>
 
-Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. A message that **tells** Kept something instead of asking ("Mum's birthday is 3 March", "Remember that the spare key is under the blue pot", "Note: gate code 4590") is **kept at once as a note**. As Gemini Nano organises it, the card shows the people and things it is now linked to in your memory, and any promise in it with *Remind me*. *Undo* deletes the note and everything learned only from it; *I was asking* does the same, then answers it as a question. Everything else goes to one agent:
+Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. A message that **tells** Kept something instead of asking ("Mum's birthday is 3 March", "Remember that the spare key is under the blue pot", "Note: gate code 4590") is **kept at once as a note**. As it is organised, the card shows what Kept learned from it. *Undo* deletes the note and everything learned only from it; *I was asking* does the same, then answers it as a question. Everything else goes to one agent:
 
-**Summarise, rewrite, translate.** With a note or insight pinned, "summarise it", "rewrite this as a polite email to Tom", "make it more formal", "fix the grammar" or "translate it into Spanish" work on the note's exact text, not on facts remembered about it. Adjustments ("more formal", "now in Japanese") apply to what Kept just wrote; new pieces (a summary, an email) are made from the note. Text after a colon works too ("translate into French: see you at six"). Gemini Nano writes it on the phone and the card says "Nothing was sent", with Copy. If the text is too long for Nano, the card offers cloud Gemini: names are hidden before it goes and put back on the phone, and it's listed in What left this phone.
+**Summarise, rewrite, translate.** With a note pinned, "summarise it", "rewrite this as a polite email to Tom", "make it more formal", "fix the grammar" or "translate it into Spanish" work on the note's exact text, not on facts remembered about it. Adjustments ("more formal", "now in Japanese") apply to what Kept just wrote; new pieces (a summary, an email) are made from the note. Text after a colon works too ("translate into French: see you at six"). Gemini Nano writes it on the phone and the card says "Nothing was sent", with Copy. If the text is too long for Nano, the card offers cloud Gemini: names are hidden before it goes and put back on the phone, and it's listed in What left this phone.
 
-The assistant keeps the thread: a follow-up ("What did she pay back?") is searched and answered with the question before it. On a note page, **Ask about this note** pins that note to the conversation (an "Asking about this note" marker appears in the thread; nothing earlier is cleared), so "What did I promise him?" is answered from it first; Reflect's insights can be pinned the same way.
+The assistant keeps the thread: a follow-up ("What did she pay back?") is searched and answered with the question before it. On a note page, **Ask about this note** pins that note to the conversation (an "Asking about this note" marker appears in the thread; nothing earlier is cleared), so "What did I promise him?" is answered from it first.
 
 | Agent | Handles | Example | Runs on |
 |---|---|---|---|
 | **Device** | Doing things on the phone | "Turn on the flashlight", "Set an alarm for 6:30", "Text Daniel I'm running late" | Rules, FunctionGemma or Gemini Nano on the phone; cloud Gemini only if you tap for it |
 | **Kept actions** | Notes and to-dos | "Remind me to call Daniel tomorrow at 6", "Note that the boiler was serviced" | Gemini Nano on the phone |
-| **Memory** | Questions about your own life | "Why did I turn down the Leeds job?" | The context graph + Gemini Nano (as above) |
+| **Memory** | Questions about your own life | "Why did I turn down the Leeds job?" | Your notes and memory + Gemini Nano (as above) |
 | **Health** | Your food, calories, weight, steps and exercise | "I had two slices of pizza for lunch", "How many calories today?", "What should I have for dinner?" | Rules + your health log on the phone; Gemini Nano for open questions; meal estimates by Gemini in the cloud ([below](#health-meals-movement-and-goals)) |
 | **General** | Everything else, with two tools | "What time is it in San Francisco?" (the phone's clock), "What's the weather in Lisbon today?" (web search), "Translate good morning into Spanish" | The **clock** answers times and dates anywhere on the phone, with no model. **Web search** (weather, news, scores, opening hours…) is cloud Gemini grounded on Google Search: the card shows exactly what will be searched, names from your notes hidden unless you include them, and you tap Search; the answer links each sentence to its sources and shows Google's Search suggestions. Everything else: Gemini Nano on the phone. It never sees your notes. |
 
-**What the device agent can do: 22 phone tools.**
-- **Instant:** flashlight on/off, timer, show alarms, read the calendar for a day, find free time.
+**What the device agent can do: 40 phone tools.**
+- **Instant:** flashlight on/off and brighter or dimmer, timer, show alarms, snooze, read the calendar for a day, find free time, battery level, vibrate.
+- **The phone itself:** "Find my phone" rings it loudly for 30 seconds, even on silent (tap Stop); ring, vibrate or silent mode; Do Not Disturb, until a time if you say one; the ringtone, alarm and notification volumes; screen brightness and auto-rotate.
 - **Maps and settings:** show a place, directions (driving, walking, cycling, transit), Wi-Fi and other settings panels.
-- **Media and apps:** play/pause/skip, volume, open an app by name, take a photo (it becomes a note).
+- **Media and apps:** play/pause/skip, volume, "Play Coldplay" (in your music app, or Spotify if you say so), open an app by name, take a photo (it becomes a note), record a video.
+- **Contacts and sharing:** "What's Tom's number?" (from your contacts, on the phone), copy text or Kept's last answer, share it through the share sheet, send someone your current location in a text you send.
 - **Websites and searches:**
   - "Go to youtube.com", "Open bbc.co.uk in Chrome", "Go to YouTube".
-  - "Search YouTube for lo-fi music", "Play lo-fi on Spotify", "Find a kettle on Amazon", "Google flights to Rome". Kept opens the results in 17 apps and sites, including YouTube, Spotify, Amazon, eBay, Google, the Play Store and Wikipedia.
+  - "Search YouTube for lo-fi music", "Search Spotify for lo-fi", "Find a kettle on Amazon", "Google flights to Rome". Kept opens the results in 17 apps and sites, including YouTube, Spotify, Amazon, eBay, Google, the Play Store and Wikipedia.
   - Shopping stops at the results page: you choose and pay. Kept never buys.
 - **Several steps in one message:** "Turn on the flashlight and set a timer for 5 minutes" becomes two cards, "Step 1 of 2" and "Step 2 of 2", run in order.
   - "Open Chrome and go to YouTube" is understood as one action: YouTube, in Chrome.
   - Once a step has opened another app, later steps wait for a tap, because Android doesn't let an app in the background open things.
   - A message or event with "and" in its own words ("Text Daniel I'm late and I'll call later") is never split.
-- **Changes your phone:** an alarm, a calendar event.
+- **Changes your phone:** an alarm (set or turn off), a calendar event (add, move or delete; Undo puts a deleted event back).
 - **Involves other people:** a new contact, a call, a text message, an email.
 
 **How it stays safe:**
 - **Three tiers.**
-  - Harmless or read-only actions run at once, with **Undo** where Android allows it (the flashlight, the volume).
+  - Harmless or read-only actions run at once, with **Undo** where Android allows it (the flashlight, the volumes, ring mode, Do Not Disturb, brightness, auto-rotate).
   - Alarms and calendar events show the exact details first and need **one tap**.
   - Calls, texts, emails and new contacts open the app **prefilled, and you send**. Kept never sends, calls or invites on its own.
 - **Model proposes, code verifies.**
   - Models copy phrases ("tomorrow at 1pm"); the phone resolves dates and durations.
   - If something is missing, Kept asks one short question instead of guessing ("What time should the alarm ring?"). Your short reply finishes the request.
   - An alarm for a later day becomes a Kept reminder, because Android alarms only ring at the next occurrence of a time. The card says so.
-- **Permissions only when needed,** with the reason: calendar to add or read events, contacts to find a number. Calendar and contacts are read on the phone and never sent anywhere. If you say no, Kept opens the system app instead.
+- **Permissions only when needed,** with the reason: calendar to add or read events, contacts to find a number, location to share where you are. They are read on the phone and never sent anywhere. If you say no, Kept opens the system app instead.
+- **Two switches you turn on once in Settings:** Android lets an app change Do Not Disturb and silent mode only with "Do Not Disturb access", and brightness and auto-rotate only with "Modify system settings". The first time, the card explains which one and has an **Open settings** button; Kept never turns them on itself.
+- **Phone commands stay out of memory.** Their results ("Battery at 100%") are true only for a moment, so they are not saved to memory's chat.
 - **Every action is in the Activity log** with what was understood, by which engine, and Undo where possible.
 
 **How a command is understood (cheapest and most private first):**
-1. **Rules**: about 70 phrasings for flashlight, timers, alarms, calendar, calls, texts, email, maps, settings, media, volume, apps, websites and searches. Instant, no model.
+1. **Rules**: about 100 phrasings for flashlight, timers, alarms, calendar, calls, texts, email, maps, settings, media, music, volumes, sound modes, Do Not Disturb, the screen, battery, contacts, sharing, location, apps, websites and searches. Instant, no model.
 2. **FunctionGemma 270M** on LiteRT-LM: Google's function-calling Gemma, in its "Mobile Actions" fine-tune. Optional: see [Setup](#setup).
    - Real on-device function calling for its seven tools.
    - Because its training data contains no "no action" examples, it always calls a tool. So it is never the router; Kept only asks it about requests the router already classified as phone actions in its domain.
@@ -313,69 +304,26 @@ Kept keeps a private health log next to your memory, and the assistant can talk 
 
 Estimates are for everyday tracking, not medical advice. Photo estimates can be 20–40% off, which is why every meal shows a range.
 
-### Reflect: your weeks from above
+### Memory: a graph browser
 
-<img src="docs/screenshots/reflect.png" width="240" align="right" alt="Reflect: four lenses over your weeks, with what the phone already knows">
+The graph screen is a small **graph browser over Kept's long-term memory**, in the manner of the Neo4j Browser: you write a Cypher query, and it draws the nodes and relationships that come back, exactly as they are stored.
 
-Gemini Nano on the phone answers from a handful of notes, so it can say when the dentist is, but not what's been draining you for a month. **Reflect** is the one place Kept asks the cloud, and it never sends your notes.
-- **Pick a lens and a period** (4 weeks, 3 months or a year): *What's draining me*, *What's going well*, *My people* or *What's unfinished*. Each lens shows what the phone already knows ("8 promises still open", "Priya, Tom and 7 others"). You can also type your own question.
-- **See exactly what goes.** Kept builds a redacted outline of the context graph on the phone:
-  - the people in that period and how they relate ("`[PERSON_8]` is `[PERSON_2]`'s younger sister");
-  - one line per thing Kept learned, week by week, marked with what the graph knows: a promise *kept* or *still open*, a plan *later replaced*, one thing that *led to* another.
-  
-  The preview shows the counts, switches to leave out health or money, and the payload itself with every token marked. Nothing is sent until you tap **Send to Gemini**.
-- **Get a reflection, not a chat:** two to five insights, each with a headline, a sentence or two, the people in it (names put back on the phone) and links to the dated notes behind it. The last reflection stays on the phone.
-- **From Ask:** a question about weeks or months ("Who have I been spending time with lately?") gets a *Reflect on this* card under the answer.
-- **Talk an insight through:** *Ask about this* on an insight opens the assistant with that insight and its notes pinned ("Why did I change my mind?"), answered on the phone.
-
-<br clear="right">
-
-### Memory: the context graph
-
-<img src="docs/screenshots/graph-inspector.png" width="240" align="right" alt="Exploring You, then Priya, then one of her memories">
-
-The graph screen is an **explorer that works like the Neo4j Browser**: you start from one node and walk the graph by expanding nodes.
-
-- **Start from** You, one of the people you mention most, or **Everyone** (every person, place or organisation with a typed relationship). An answer's "Show on graph" starts from the people in that answer.
-- **Three kinds of node**, so you can walk the whole context graph, not just a contact list:
-  - **people, places, organisations, projects, health items and things**, coloured by label;
-  - **memories** (facts), coloured by type: Decision, Event, Commitment, Purchase…;
-  - **notes** (grey squares), the original words.
-- **Tap a node** to select it. A grey ring appears around it with three actions, as in Neo4j: **expand** (top), **open** (right) and **hide** (left). A panel below shows its label and properties. **Double-tap** expands a node directly.
-- **Expanding** brings in the neighbours:
-  - a person, place or thing: its typed relationships ("friends", "sister of", "works at") and the six newest memories it appears in (the panel says how many more there are);
-  - a memory: who and what it involves, the memories it is linked to (**replaces**, **led to**, **because**, **fulfils**) and the note it came from;
-  - a note: every memory Kept took from it.
-
-  Expand again to **collapse**: neighbours that hang only off that node are removed.
-- **A live force layout** settles new nodes around their parent, and the camera glides to the node you expanded. **Drag** a node to move it; it stays pinned (small black dot). Pinch or use **+ / − / fit** to zoom, and drag the background to pan.
-- **Breadcrumb**: the nodes you expanded, in order (You › Priya › Bought a thank-you book). Tap one to fly back to it.
-- **Overview**: the node labels and relationship types on screen, with counts.
-- **Time** (clock button): a month scrubber shows the graph as it was then. Nodes appear from their first mention, and relationships only while they were valid.
-- Tap a relationship line to see the sentence, your exact quote, since when it has held, and who found it (a rule, Gemini Nano checked on the phone, or you). **Remove — this is wrong** rejects it for good; re-extraction never adds it back.
-- The list view (top-right button) groups people, places, organisations, projects, health items and things.
-
-<br clear="right">
-
-### Person page
-
-<img src="docs/screenshots/person.png" width="240" align="right" alt="Priya's page">
-
-- A large avatar in the label colour, the name, the label and the relationship to you.
-- Tiles for the number of memories, first mention and last mention.
-- **Relationships** as sentences with your quote under each.
-- **What changed**: replaced facts struck through, oldest first, then what is "true now" in blue. Relationships that ended show "until …".
-- **Comes up with**: the people and things most often mentioned alongside.
-- **Timeline**: every fact about them, each opening its note.
-
-<br clear="right">
+- **A Cypher box with Run.** It opens with the entities and the facts between them. Ready-made queries sit below it: Entities and facts, Messages and facts, Preferences, No longer true, Everything.
+- **The result is the graph.** A node is a circle coloured by its label (`Entity`, `Fact`, `Message`, `Preference`, `Conversation`…); a relationship is an arrow labelled with its stored type (`SUBJECT_OF`, `OBJECT`, `STATES`, `MENTIONS`…). A name is a property of a node; it is only used as the circle's caption.
+- **Node details.** Tap a node to see its label, its `<id>` and every stored property. A grey ring offers **expand** and **hide**; a Message node can also open the note it came from.
+- **Relationship details.** Tap an arrow to see its type, the pattern `(a)-[:TYPE]->(b)`, its `<id>` and properties.
+- **Results overview**: how many nodes of each label and relationships of each type came back. Tap a label to hide or show it.
+- **Expand** (or double-tap) runs a neighbours query for that node and adds what it is connected to. Expand again to collapse.
+- **A live force layout** settles the graph; drag a node to move and pin it, pinch or use **+ / − / fit** to zoom.
+- **A query that returns values** (`RETURN count(n)`) shows its rows instead of a graph.
+- **A query that changes memory** (`CREATE`, `SET`, `DELETE`…) asks first: it happens at once and can't be undone.
 
 ### You
 
 <img src="docs/screenshots/you.png" width="240" align="right" alt="The You screen">
 
 - A privacy summary with the mascot.
-- **What left this phone**: the privacy ledger (below), **To-dos and activity** (reminders Kept set and every action, with undo), and **Review uncertain memories**.
+- **What left this phone**: the privacy ledger (below), **To-dos and activity** (reminders Kept set and every action, with undo), and the **Memory graph**.
 - **On this phone**: the status of each model (Gemini Nano, EmbeddingGemma, speech to text, ML Kit text recognition, cloud Gemini) and of the pipeline.
 - **Delete everything**: type DELETE to confirm. Notes, memories and the ledger are wiped; models are kept.
 
@@ -394,22 +342,18 @@ Generic "things" Kept learned later (a sofa, a kettle) are not counted, because 
 
 <br clear="right">
 
-## Generative UI: the component catalog
+## Cards: the component catalog
 
-Every answer comes with a screen composed for the question. The phone gathers a **dataset** of typed records (a person, a path, promises, money, a timeline, drafts for forms, a decision). Cloud Gemini sees only the dataset's **shape** (paths, kinds, counts, never values) and writes the screen as statements that *reference* data, for example `plan = EventForm(d.draft.event)`.
-
-An on-device **gate** checks every statement against the catalog contract: the component exists, the path exists, and the kind is accepted. It allows one repair round, then falls back to a deterministic screen. The screen is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`.
+Health, lab-report and medicine answers come with a card. The phone lays these out itself from its own records; no model writes the screen. A screen is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`.
 
 | Group | Components | What they show |
 |---|---|---|
 | Layout | `Column`, `Heading` | Stacks and section headings |
-| People | `PersonCard`, `PersonHeader`, `RelationChips`, `PeopleTable`, `PathView` | A person with stats, activity by month, relationships and recent memories; a compact header; relationship chips with avatars; a list of people; how two people are connected, step by step |
-| Reasons | `DecisionCard`, `DailyBrief` | A decision, the reason in your own words (highlighted), what it led to, and whether you later changed your mind; the brief cards on Home |
-| Memories | `StatTiles`, `FactList`, `Timeline`, `QuoteCard`, `PromiseList` | Headline numbers; dated memories with calendar tiles; a timeline where replaced facts are struck through; your words as evidence; open promises with a remind button and a kept count |
-| Money | `MoneySummary`, `PurchaseList`, `BarChart` | A total, stat tiles, spending by week with the peak marked, and purchases with amounts |
-| Forms | `ReminderForm`, `EventForm`, `NoteForm`, `ExpenseForm` | Pre-filled, editable forms with date and time pickers. The submit button locks after one tap, so nothing is created twice. A reminder is saved and audited; an event opens your calendar app; a note or expense is added to your notes |
+| Home | `DailyBrief` | The suggestion cards on Home |
+| Health | `HealthToday`, `MealList`, `Macros`, `HealthWeek`, `WeightTrend` | One day of eating and movement, the meals logged, protein / carbs / fat, seven days, weight over time |
+| Documents | `LabReport`, `LabTest`, `MedicineList` | One blood-test report, one result over time, the medicines on your prescriptions |
 
-Form events go back to the phone (`submit`, `remind`, `open_note`, `open_entity`, `brief`), where code validates them before anything happens. Kept never sends messages or invites on its own.
+A tap inside a card (open a note, explain a result, set a repeat reminder) goes back to the phone as an event, where code decides what happens. A card saved in an old conversation that uses a component no longer in the catalogue is not drawn; its answer text stays.
 
 ## How Firebase AI Logic hybrid inference is used
 
@@ -417,7 +361,9 @@ Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-on
 
 | Task | Input | Route | Output |
 |---|---|---|---|
-| Extract facts, people, relationships | raw note | `ONLY_ON_DEVICE` | `Extraction` (`@Generable`) |
+| Memory: list the names in a new note | raw note | `ONLY_ON_DEVICE` | `SpottedNames` (`@Generable`) |
+| Memory: extract entities, relations, preferences | note with every name replaced by a token | `ONLY_IN_CLOUD` (`gemini-3.8-flash`, lowest thinking level) | JSON, names put back on the phone |
+| Memory: the same, for a note that mentions health, or with cloud organising off | raw note | `ONLY_ON_DEVICE` | `MemExtraction` (`@Generable`) |
 | Structure a receipt photo | OCR text + **bitmap** | `ONLY_ON_DEVICE` | `ReceiptFields` |
 | Parse a question | raw question | `ONLY_ON_DEVICE` | `ParsedQuery` |
 | Propose an action | raw request | `ONLY_ON_DEVICE` | `AgentCall` → validated on-device |
@@ -429,10 +375,7 @@ Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-on
 | **Estimate a meal photo** | the **photo only** (downscaled, no location data) + a fixed prompt | `ONLY_IN_CLOUD`, Nano `ONLY_ON_DEVICE` as fallback | `FoodAnalysis` (items, kcal range, macros) → checked on the phone |
 | **Estimate a typed meal** | **redacted** description | `ONLY_IN_CLOUD`, Nano as fallback | `FoodAnalysis` |
 | **Health question** | your health log, summarised in code | `ONLY_ON_DEVICE` | text |
-| Answer a question | **redacted** context packet (typed relationships, CHANGES, WHY, numbered quotes) | `PREFER_ON_DEVICE` | text with `[n]` citations |
-| **Compose the screen (GenUI writer)** | **redacted** request + the **shape** of the gathered data (paths, kinds, counts, never values) | `ONLY_IN_CLOUD` | statements like `plan = EventForm(d.draft.event)` |
-| **Reflect** across weeks | **redacted** subgraph: people and relationships, then one line per fact by week, marked kept / still open / replaced / led to; every name a token, no words of yours | `ONLY_IN_CLOUD` | `Reflection` (headline + text + fact ids per insight) |
-| Deep look at one note | **redacted** item | `ONLY_IN_CLOUD` | text |
+| Answer a question | **redacted** numbered pieces of your notes, plus what memory knows (facts, what changed, the recent chat) | `PREFER_ON_DEVICE` | text with `[n]` citations |
 
 Every answer and fact shows a badge with `response.inferenceSource` (**On-device** / **Cloud · redacted**).
 
@@ -441,9 +384,9 @@ Alongside Firebase AI Logic, phone commands can also use **FunctionGemma 270M** 
 The privacy rule is enforced by the type system: cloud-capable calls accept only a `CloudPayload`, whose constructor is private. The only way to get one is `CloudPayload.seal()`, which:
 - pseudonymises names (`[PERSON_1]`), including any distinctive part of one written on its own ("Carol" of "Aunt Carol");
 - turns PII into reversible tokens (`[PHONE_1]`);
-- runs leak assertions: A1 no known alias or name part, A2 no note text for Reflect, A3 no PII, A4 a size cap.
+- runs leak assertions: A1 no known alias or name part, A3 no PII, A4 a size cap.
 
-Reflect's outline also turns shop names from documents, and capitalised names Kept never learned ("the Bond Street café"), into tokens before you see the preview.
+The names to hide are every entity in memory plus every name found in your notes (Gemini Nano lists them on the phone; a rule adds capitalised words it missed).
 
 If an assertion fails, the call is **blocked** and recorded in the ledger. Names are restored on the phone after the answer comes back.
 
@@ -453,45 +396,40 @@ If an assertion fails, the call is **blocked** and recorded in the ledger. Names
 flowchart LR
   subgraph Phone["Android phone (everything below stays on device)"]
     C[Capture<br/>text · voice · share · photo] --> Q[(Durable job queue<br/>Room)]
-    Q --> X[Gemini Nano<br/>ONLY_ON_DEVICE extraction]
-    X --> V[Validator + RelationRules<br/>exact quotes · ontology · script checks]
-    V --> G[(Room record · FTS4 · vectors)]
-    G --> CG[(Context graph<br/>LadybugDB · Cypher<br/>Kept Life Ontology)]
-    CG --> T[Supersession + decision traces<br/>what changed · why · kept]
-    T --> B[Daily brief]
+    Q --> CH[Pieces of the note<br/>FTS4 · vectors in Room]
+    Q --> NS[Gemini Nano<br/>lists the names in the note]
+    NS --> P[Redactor + leak assertions<br/>CloudPayload.seal]
+    NS -->|health note, or cloud organising off| XN[Gemini Nano<br/>extracts on the phone]
+    XN --> EV[relate-memory<br/>keeps a fact only if its quote is in the note]
+    EV --> MG[(Memory graph<br/>one Relate file · Cypher)]
     A[Ask · text or voice] --> RT{Router<br/>rules + Nano}
-    RT -->|memory| R[Hybrid ranker<br/>vector + FTS + graph]
+    RT -->|memory| MA[relate-memory agent<br/>cloud Gemini with memory tools, names hidden<br/>or Nano on the phone for health]
+    MG <--> MA
+    MA --> MAN[Answer + tool calls + reasoning trace]
+    RT -->|find a note| R[Hybrid ranker<br/>vector + FTS over note pieces]
     RT -->|device| DV[Device agent<br/>rules · FunctionGemma · Nano<br/>validator · tiers · undo]
     DV --> OS[Android<br/>torch · clock · calendar · intents]
     RT -->|general| GN[General agent<br/>clock + Nano on the phone<br/>web search on tap]
     RT -->|health| HL[Health agent<br/>log · Health Connect · targets in code<br/>Nano over the health log]
-    R --> CP[Context packet<br/>WHO · CHANGES · WHY · KEPT]
-    CP --> N[Answer · PREFER_ON_DEVICE]
-    A --> GA[GenUI gather<br/>dataset d]
-    GA --> GT[Gate · repair · fallback]
-    GT --> UI[A2UI → native Compose catalog<br/>cards · charts · tables · forms]
+    R --> N[Answer · PREFER_ON_DEVICE]
+    HL --> UI[A2UI → native Compose catalog<br/>health · lab · medicine cards]
     UI --> AG[Agent / calendar / notes<br/>confirm · audit · undo]
-    CP --> P[Redactor + leak assertions<br/>CloudPayload.seal]
-    GA --> P
+    N -. "cloud fallback" .-> P
     P --> L[(Ledger)]
   end
   DV -. "on tap, redacted" .-> P
   GN -. "on tap, redacted" .-> P
   HL -- "meal photo only" --> F
-  P -- "redacted text, or data shape only" --> F[Firebase AI Logic<br/>cloud Gemini]
-  F -- "screen statements" --> GT
+  P -- "text with names as tokens" --> F[Firebase AI Logic<br/>cloud Gemini]
+  F -- "facts, names put back on the phone" --> EV
   F -. "App Check" .- P
 ```
 
-- **Pipeline:** notes are saved first, then processed by a durable Room job queue (it survives process death and uses dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains extraction jobs then. Nano enforces a burst rate limit; the queue pauses and resumes automatically.
-- **Context graph:** an embedded **LadybugDB** (Cypher) graph compiled for Android arm64. Its schema is generated from the **Kept Life Ontology**: typed classes (Person, Organization, Place…) and one relationship table per predicate, so the database itself refuses an edge the ontology forbids. Room stays the record (notes, facts, evidence spans, jobs). See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
-- **Model proposes, code verifies:**
-  - Nano proposes facts and relationships; code keeps only those grounded in an exact quote, allowed by the ontology, and supported by the wording.
-  - A fact summary written in a different writing system from the note (for example Chinese characters in an English note) is replaced by your own quote. Facts stored before this check are repaired at start-up.
-  - Supersession and decision traces are deterministic rules over the graph.
-  - Answers that list a kept promise as still to do are corrected on the device.
-- **Generative UI:** described [above](#generative-ui-the-component-catalog) and in [design §14.1](spec/design.md).
-- **Agent:** the model only picks a tool and copies phrases. On-device code checks the allowlist, resolves dates in device time, shows a preview or an editable form, executes in a transaction, and writes an audit entry with an undo payload.
+- **Pipeline:** notes are saved first, then processed by a durable Room job queue (it survives process death and uses dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains the queue then. Nano enforces a burst rate limit; the queue pauses and resumes automatically.
+- **Long-term memory:** [relate-memory](https://github.com/pramodthe/relate-memory) on an embedded **Relate** graph file (`memory.rl`, Cypher), built for Android arm64. Every note and chat turn is saved as a message, searchable by meaning. Facts are graph nodes with an evidence quote checked against the message; a changed or corrected fact ends the old one and keeps it as history. Ask's questions about your life are answered by the library's own agent: cloud Gemini (names hidden, health notes left out) calls memory tools such as `get_entity_relations` and `search_memory`, or Gemini Nano answers on the phone without tools for anything about health. Every answer shows the tool calls that found it, and the library records a reasoning trace, so a thumbs-down can show the facts it relied on. See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
+- **Model proposes, code verifies:** a model proposes facts; the memory library keeps only those whose evidence quote is found in the message. The reply's names are put back in the note's own spelling first ("Tom", not "Tom Reed"), so the quote still matches.
+- **Cards:** described [above](#cards-the-component-catalog).
+- **Agent:** the model only picks a tool and copies phrases. On-device code checks the allowlist, resolves dates in device time, shows a preview to confirm, executes in a transaction, and writes an audit entry with an undo payload.
 
 Spec: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/design.md) · [`spec/agent-architecture.md`](spec/agent-architecture.md).
 
@@ -518,23 +456,26 @@ The UI is native Jetpack Compose with one set of tokens (`ui/Theme.kt`), shared 
 
 Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABLE`). Golden set: [`testdata/maya`](testdata/maya) — 40 notes, 25 questions, 10 action requests, 5 receipts, 23 gold relationships. Details: [`bench/results`](bench/results).
 
+**This branch replaced Kept's own extraction, context graph and screen writer with relate-memory.** The rows marked † were measured on that earlier pipeline (branch `main`) and are kept as its record; they do not describe this branch. Memory extraction here was measured on a 28-message gold set: **0.90** facts F1 with cloud Gemini and names hidden, **0.37** with Gemini Nano alone.
+
 | Benchmark | Result | Target |
 |---|---|---|
-| B1 extraction: valid structured output / exact-quote evidence | 100% / 96% | ≥ 90% / ≥ 75% |
-| B2 retrieval Recall@5 — hybrid vs keyword-only vs vector-only | **95%** vs 90% vs 80% | ≥ 75%, hybrid > keyword |
-| B3 answers: key-point coverage / citation validity / refusals | 72% / 90% / 5 of 5 | ≥ 80% / ≥ 90% / 5 of 5 — coverage **not met** |
+| † B1 extraction: valid structured output / exact-quote evidence | 100% / 96% | ≥ 90% / ≥ 75% |
+| † B2 retrieval Recall@5 — hybrid vs keyword-only vs vector-only | **95%** vs 90% vs 80% | ≥ 75%, hybrid > keyword |
+| † B3 answers: key-point coverage / citation validity / refusals | 72% / 90% / 5 of 5 | ≥ 80% / ≥ 90% / 5 of 5 — coverage **not met** |
 | B4 agent: exact tool + arguments | 10/10 | ≥ 90% |
 | B6 receipts: merchant, date, total | 15/15 | ≥ 85% |
-| **B10.1 relationships: precision / recall** (Nano alone: 6.5% / 17.4%) | **93.3%** / 60.9% | ≥ 85% / ≥ 70% — recall **not met** |
-| **Supersession**: gold chains found / false links (102 facts) | **3/3** / 0 | — |
-| **Decision traces**: kept promises found / wrong (4 on device) | **4/4** / 0 | — |
-| **B13 generated screens**: valid / relevant / data values in the writer's input | **100%** / **95%** / **0** | — |
+| † **B10.1 relationships: precision / recall** (Nano alone: 6.5% / 17.4%) | **93.3%** / 60.9% | ≥ 85% / ≥ 70% — recall **not met** |
+| † **Supersession**: gold chains found / false links (102 facts) | **3/3** / 0 | — |
+| † **Decision traces**: kept promises found / wrong (4 on device) | **4/4** / 0 | — |
+| † **B13 generated screens**: valid / relevant / data values in the writer's input | **100%** / **95%** / **0** | — |
 | **B16 documents**: types / appointments / top-1 retrieval / held-out top-1 (run 1) | **8/8** / **2/2** / **12/12** / 5/6 | — |
 | **B14 phone actions**: exact tool + args, full pipeline / held-out / Gemini Nano alone; non-device messages routed to the device agent | **54/54** / 18/18 (17/17 still held out) / 51/54 (0 wrong tools); **0/28** | ≥ 90%, 0 wrong executions |
-| Latency p50: extraction / Ask / screen writer / graph path query | 7.7 s / 5.4 s / 2.0 s / ~30 ms | ≤ 10 s / ≤ 6 s |
+| † Latency p50: extraction / Ask / screen writer / graph path query | 7.7 s / 5.4 s / 2.0 s / ~30 ms | ≤ 10 s / ≤ 6 s |
 | Privacy: unredacted characters sent, recomputed over every real payload (25 Nov) | **10** ("Carol", twice, before the fix below); 0 in the outline after it | 0 |
 
 **Read these honestly:**
+- The notes below about extraction, relationships, answers, supersession, traces and Reflect are about the earlier pipeline (the † rows).
 - The data is synthetic and small.
 - Several fixes were made while looking at the same sets. They are general mechanisms, not per-case rules, but treat the numbers as optimistic.
 - Answer quality (B3) is the weakest area. Gemini Nano sometimes misreads a completed promise as open; Kept now catches that one on the device.
@@ -550,16 +491,14 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 
 - **On the phone:** notes, recordings, photos, the graph, vectors, the ledger. Backups are disabled. *Delete everything* wipes it all.
 - **Can leave the phone (redacted, with consent where it carries content):**
-  - Reflect's quote-free outline of the graph, with names as tokens;
-  - one Deep-look item;
   - answer fallback over redacted sources;
-  - the GenUI writer's request, with names as tokens, plus the data **shape** (no values);
   - a **meal photo** when you log a meal from a photo (your choice, no consent step: a plate identifies no one). Only the photo goes, never your profile, weight, goals or food history;
-  - a typed meal description, redacted.
-- **Never leaves the phone:** your health profile, goals, food log, weight, steps and Health Connect data. Health questions are answered by code or by Gemini Nano on the phone.
+  - a typed meal description, redacted;
+  - the text of an ordinary note, for memory's fact extraction, **with every name replaced by a token**: Gemini Nano lists the names in the note on the phone, a rule adds capitalised words it missed, and a note the phone can't check is not sent. Turn this off in **You** to organise everything on the phone (less accurately: 0.37 against 0.90 facts F1 on a 28-message gold set).
+- **Never leaves the phone:** your health profile, goals, food log, weight, steps and Health Connect data. Health questions are answered by code or by Gemini Nano on the phone. A note that mentions health (a wide word list, plus medical and prescription documents) is organised by Gemini Nano only.
 - **Checkable:** the [privacy ledger](#the-privacy-ledger) shows every payload, exactly as sent.
 - **What we don't claim:** anonymity of topic. The cloud can learn that *someone* asked about spending. Redaction relies on names Kept knows.
-- **Free-tier quota:** the cloud writer can hit the Gemini API's per-minute limit. Kept then keeps its on-device screen.
+- **Free-tier quota:** cloud extraction can hit the Gemini API's per-minute limit. The queue then rests and carries on later.
 - **No medical claims.** Kept records what you wrote; it does not interpret health information.
 
 ## Setup
@@ -575,13 +514,20 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
 ./gradlew :app:installDebug
 ```
 
+Kept's memory library has no Maven package yet, so it is built from its own repository, expected next to this one:
+
+```bash
+git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywhere: set relateMemory.dir=<path>/kotlin in local.properties
+(cd ../learn_neo4j/kotlin && scripts/build-relate-android.sh)          # once, about 10 minutes: NDK r30, rustup and cargo-ndk
+```
+
 **Release build:** `./gradlew :app:assembleRelease` gives `app/build/outputs/apk/release/app-release.apk`. It is signed with your own key when a `keystore.properties` file sits at the project root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; never committed), otherwise with the debug key, which is fine for installing and judging but not for a store. Release builds ignore the `adb` test hooks (adding notes, loading the demo, benchmarks) unless they come from Kept's own screens.
 
 1. **On-device only (no Firebase project):** works out of the box.
    - Open Kept. Onboarding checks Gemini Nano (downloading it if needed) and downloads EmbeddingGemma (184 MB, from Google's MediaPipe model storage, SHA-256 verified).
    - Optionally, tap **Try it with Maya's notes** on the welcome screen (or You → The AI on this phone → **Load Maya's demo memory**).
-   - Without the cloud, screens use the on-device default layout.
-2. **With cloud features (GenUI writer, Reflect, Deep look, cloud fallback, Remote Config):**
+   - Without the cloud, notes are organised by Gemini Nano alone.
+2. **With cloud features (cloud organising with names hidden, meal photos, web search, cloud fallback, Remote Config):**
    - Create a Firebase project and add an Android app with package `app.kept`.
    - Enable **Firebase AI Logic** (Gemini Developer API), **App Check** and **Remote Config**.
    - Put `google-services.json` in `app/` (it is git-ignored) and rebuild.
@@ -592,48 +538,51 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # your SDK path
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 210 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 213 JVM tests:
    - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
-   - validator (including the script check), ontology, relation rules, supersession, traces, brief;
-   - GenUI gate, redaction, verifier, dates.
+   - the brief, redaction, the names to hide, the answer verifier, dates;
+   - memory: name spotting, restoring names in the note's own spelling, health-note rules, the graph browser's model and read-only check.
 5. **Launch shortcuts** (useful for demos and benchmarks):
 
    | Command | Does |
    |---|---|
    | `adb shell am start -n app.kept/.MainActivity --es ask "'Who is Priya?'"` | Opens the assistant and asks |
    | `adb shell am start -n app.kept/.MainActivity --es screen ledger` | Opens a screen (`ask`, `notes`, `memory`, `settings`, `ledger`, `actions`…) |
-   | `adb shell am start -n app.kept/.MainActivity --es spike b10` | Relationship benchmark (also `b13` for generated screens, `b14` for phone actions and routing, `b16` for documents, `graph-real` for graph checks) |
+   | `adb shell am start -n app.kept/.MainActivity --es spike b14` | Phone actions and routing benchmark (also `b16` for documents) |
 
    Or use Home → ⋯ → *Model lab*.
 
-The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and LadybugDB is built for arm64).
+The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and Relate is built for arm64).
 
 ## Project layout
 
 ```
 app/src/main/java/app/kept/
-  AppGraph.kt            wiring: database, queue, models, graph, start-up maintenance
+  AppGraph.kt            wiring: database, queue, models, memory
   MainActivity.kt        navigation, bottom bar, launch shortcuts
   ai/                    Firebase AI Logic client, prompts, @Generable schemas, FunctionGemma (LiteRT-LM)
   pipeline/              durable job queue, foreground drainer, OCR and embedding workers
-  extract/               Validator (quotes, script check), RelationRules, Supersession, Traces, SummaryRepair, DocReader (document types)
-  graph/                 Kept Life Ontology, LadybugDB schema and sync, path queries
-  retrieval/             hybrid ranker, context packet, AskEngine, answer verifier, DocFinder (typed document retrieval)
-  genui/                 Gatherer (dataset), GenUiEngine (writer + gate + compile), daily Brief
+  extract/               Chunker (pieces of a note), DocReader (document types), lab-report and prescription parsers
+  chat/                  the assistant: ChatViewModel (each message to the right agent), AskScreen (layout only),
+                         the turn cards, the saved conversation
+  memory/                relate-memory: the one memory file, KeptChatModel (Gemini Nano, or cloud Gemini with names
+                         hidden), MemoryAgent (Ask's tool-calling agent), note ingestion, Cypher queries
+  retrieval/             hybrid ranker over note pieces, AskEngine, answer verifier, DocFinder (typed document retrieval)
+  genui/                 A2UI compile, health / lab / medicine screens, the brief's rules
   agent/                 Router, GeneralAgent; Kept-action agent (allowlist, dates, audit, undo)
   agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor, DeviceAgent
   health/                Health (meals, weight, answers), HealthMath (targets, energy), FoodCheck (estimate checks),
                          HealthRules (health messages), HealthContext (the log for Nano), ActivitySource (Health Connect, step counter)
-  privacy/               Redactor, PII scanner, CloudPayload.seal, ledger metric
-  ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot), AskScreen (assistant),
+  privacy/               Redactor, PII scanner, CloudPayload.seal, CloudScope (the names to hide), ledger metric
+  ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot),
                          NoteDetailScreen, GraphExplorer (Neo4j-style explorer: nodes, expand, force layout, ring),
-                         MemoryScreens (graph screen, person page), SettingsScreens (You), PrivacyScreens
-  ui/a2ui/KeptA2ui.kt    the 21-component A2UI catalog and the surface host
-  ui/AgentCards.kt       device-action and general-answer cards, live voice input
+                         MemoryScreens (the Cypher graph browser), SettingsScreens (You), PrivacyScreens
+  ui/a2ui/KeptA2ui.kt    the A2UI catalog and the surface host
   ui/HealthScreens.kt    the Health screen, the meal card, the health answer card
-docs/                    ontology, extraction pipeline, screenshots
+app/src/debug/           adb test hooks (DebugHooks), memory checks, the catalogue tour: debug builds only
+docs/                    how a note becomes memory, what memory may store, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks
 testdata/maya/           the synthetic golden set
@@ -643,13 +592,14 @@ testdata/maya/           the synthetic golden set
 
 | Area | State |
 |---|---|
-| Capture, durable pipeline, extraction, context graph (LadybugDB), supersession, decision traces, daily brief | Working on the reference device |
-| Assistant with generated screens and forms, agent, reminders, privacy ledger | Working on the reference device |
-| Router + device agent (22 phone tools, several steps per message, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
+| Capture, durable pipeline, memory extraction (cloud with names hidden, or on the phone), memory graph, suggestions from documents | Working on the reference device |
+| Assistant with cited answers, cards, agent, reminders, privacy ledger | Working on the reference device |
+| Router + device agent (40 phone tools, several steps per message, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
 | Health: profile and goals, meals from a photo (Gemini in the cloud, Nano fallback) or words, Health Connect + step counter, weight, health agent | Working on the reference device; photo estimates not yet benchmarked |
-| UI v3: Home, Notes, note page, assistant, Neo4j-style graph explorer (expand / collapse / hide, ring actions, live layout, breadcrumb, time scrubber), person page, You | Working on the reference device |
-| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `kept-hybrid-ai` |
+| UI v3: Home, Notes, note page, assistant, Cypher graph browser (expand / collapse / hide, ring actions, live layout, node and relationship details), You | Working on the reference device |
+| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `fb-ailogic26vrt-3254` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
+| Removed in this branch (still in `main`) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
 | Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
 
 ## Disclosure
@@ -657,7 +607,7 @@ testdata/maya/           the synthetic golden set
 - Code, specs and benchmark harnesses were written with the help of an AI coding assistant (Claude Code), directed and reviewed by the author. No app templates were used.
 - Libraries:
   - Firebase AI Logic;
-  - LadybugDB (MIT, embedded graph database; built from source for Android, see `scripts/build-ladybug-android.sh`);
+  - [relate-memory](https://github.com/pramodthe/relate-memory) (the author's own agent-memory library) on Relate 1.4.0, an embedded graph database, built from source for Android (see relate-memory's `kotlin/scripts/build-relate-android.sh`);
   - Jetpack A2UI (`androidx.a2ui`), Jetpack Compose / Material 3, Room, WorkManager;
   - MediaPipe Tasks Text (EmbeddingGemma), ML Kit Text Recognition, kotlinx.serialization;
   - LiteRT-LM (`com.google.ai.edge.litertlm`) for FunctionGemma. The model itself is not bundled: it is subject to the Gemma Terms of Use and added by the user.

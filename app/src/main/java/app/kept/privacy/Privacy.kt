@@ -1,6 +1,5 @@
 package app.kept.privacy
 
-import app.kept.extract.EntityResolver
 
 /** An entity in scope for a request, with every alias the user has used for it. */
 data class ScopeEntity(val id: Long, val type: String, val canonical: String, val aliases: List<String>, val relationship: String? = null)
@@ -141,23 +140,13 @@ object Redactor {
         }
         return Redacted(out, TokenMap(reverse))
     }
-
-    /** Builds scope entities from the alias table, adding relationship labels from attributes. */
-    fun scopeFrom(rows: List<app.kept.data.AliasRow>): List<ScopeEntity> =
-        // The user's own node ("You" / "me") identifies no one and must stay readable as "the user".
-        rows.filterNot { it.attributesJson.contains("\"self\":true") }.groupBy { it.entityId }.map { (id, rs) ->
-            val r = rs.first()
-            val rel = Regex("\"relationship\"\\s*:\\s*\"([^\"]+)\"").find(r.attributesJson)?.groupValues?.get(1)
-            ScopeEntity(id, r.type, r.canonicalName,
-                rs.map { it.alias } + listOfNotNull(EntityResolver.relationship(r.canonicalName)?.second?.takeIf { r.normalizedAlias.startsWith("rel:") }),
-                // A label is a role ("best friend", "Jonah's manager"); a sentence the extractor stored there is not.
-                rel?.takeIf { r.type == "person" && !it.equals(r.canonicalName, true) && it.trim().split(Regex("\\s+")).size <= 3 })
-        }
 }
 
 object Rehydrator {
-    private val TOKEN = Regex("\\[(PERSON|PLACE|ORG|PROJECT|HEALTH|THING|NAME|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+]")
-    fun apply(text: String, map: TokenMap): String = TOKEN.replace(text) { m -> map.tokens[m.value] ?: m.value }
+    // A small model sometimes puts the possessive inside the brackets: "[PERSON_1's]".
+    private val TOKEN = Regex("\\[((?:PERSON|PLACE|ORG|PROJECT|HEALTH|THING|NAME|EMAIL|URL|CARD|PHONE|POSTCODE|ADDRESS|NUMBER)_\\d+)(['’]s)?]")
+    fun apply(text: String, map: TokenMap): String =
+        TOKEN.replace(text) { m -> map.tokens["[${m.groupValues[1]}]"]?.let { it + m.groupValues[2] } ?: m.value }
 }
 
 /** Result of the leak assertions (design.md §8.2). */

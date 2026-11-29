@@ -9,7 +9,6 @@ import app.kept.data.AuditLog
 import app.kept.data.KeptDatabase
 import app.kept.data.Note
 import app.kept.data.Reminder
-import app.kept.extract.EntityResolver
 import app.kept.retrieval.HybridRanker
 import app.kept.retrieval.Lexical
 import app.kept.retrieval.Query
@@ -91,7 +90,7 @@ class Agent(
             Tool.ADD_ACTION -> {
                 val proposed = s(c.text) ?: return AgentOutcome.Clarify("What should the reminder say?")
                 // Nano sometimes switches writing system mid-phrase ("blood测试"): keep the user's own words instead.
-                val text = if (request != null && app.kept.extract.Validator.foreignScript(proposed, request))
+                val text = if (request != null && TextChecks.foreignScript(proposed, request))
                     request.trim().replace(Regex("^(?i)(?:please\\s+)?(?:remind me to|add a to-?do to|add a to-?do:?|to-?do:?|note to self:?)\\s+"), "").trimEnd('.', '!')
                         .replaceFirstChar { it.uppercase() }
                 else cleanText(proposed)
@@ -100,8 +99,7 @@ class Agent(
                     if (!d.at.isAfter(now)) return AgentOutcome.Clarify("That time has already passed — when should it be?")
                     d.at
                 }
-                val person = s(c.person)?.let { resolvePerson(it) }
-                AgentOutcome.Preview(plan, tool, PlanArgs(text = text, dueAt = due?.toString(), personEntityId = person?.first, personName = person?.second ?: s(c.person)),
+                AgentOutcome.Preview(plan, tool, PlanArgs(text = text, dueAt = due?.toString(), personName = s(c.person)),
                     "Add to-do: $text", due?.let { "Reminder ${it.format(fmt)}" } ?: "No reminder time", source)
             }
             Tool.COMPLETE_ACTION, Tool.SET_DUE_DATE -> {
@@ -227,12 +225,6 @@ class Agent(
 
     // ---------------------------------------------------------------- resolution helpers
 
-    private suspend fun resolvePerson(name: String): Pair<Long, String>? {
-        val n = EntityResolver.normalize(name)
-        return db.retrieval().aliases().firstOrNull { it.type == "person" && (it.normalizedAlias == n || it.normalizedAlias == "rel:$n") }
-            ?.let { it.entityId to it.canonicalName }
-    }
-
     /** Best open to-do by keyword overlap; ambiguous ties are refused rather than guessed. */
     internal suspend fun findAction(target: String): ActionItem? {
         val kws = Lexical.keywords(target)
@@ -253,18 +245,6 @@ class Agent(
     }
 
     private fun epoch(iso: String) = LocalDateTime.parse(iso).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-    /**
-     * CommitmentParser (R12.7): a Commitment fact with a due phrase becomes a one-tap suggestion. Deterministic —
-     * the due phrase is resolved relative to the *note's* date, no model call.
-     */
-    fun suggestionFor(f: app.kept.data.Fact, noteDate: String, now: LocalDateTime = LocalDateTime.now()): AgentOutcome.Preview? {
-        if (f.type != "Commitment") return null
-        val base = runCatching { LocalDate.parse(noteDate).atTime(8, 0) }.getOrNull() ?: return null
-        val due = f.due?.let { DateResolver.resolve(it, base)?.at }?.takeIf { it.isAfter(now) }
-        return AgentOutcome.Preview(UUID.randomUUID().toString(), Tool.ADD_ACTION, PlanArgs(text = f.summary, dueAt = due?.toString(), sourceFactId = f.id),
-            "Add to-do: ${f.summary}", due?.let { "Reminder ${it.format(fmt)}" }, "LOCAL")
-    }
 
     companion object {
         /** Cheap check before spending a Nano call: does this read like an instruction rather than a question? */

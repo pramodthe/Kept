@@ -1,0 +1,38 @@
+package app.kept.memory
+
+import app.kept.privacy.NameSpotter
+import java.util.concurrent.ConcurrentHashMap
+
+/** The names found in the user's words so far; all of them are hidden in every cloud request. */
+interface NameBook {
+    /** Returns every remembered name. Empty if none yet. */
+    suspend fun all(): List<NameSpotter.Name>
+
+    /** Remembers [names], e.g. listOf(Name("Anna", "person")); a name already known keeps its first type. */
+    suspend fun add(names: List<NameSpotter.Name>)
+}
+
+/**
+ * The book's names as entities to hide in a cloud request, longest name first. Ordinary words learned by mistake
+ * ("in", "of") are left out. Empty if the book is empty.
+ */
+suspend fun NameBook.scope(): List<app.kept.privacy.ScopeEntity> = all().filter { NameSpotter.canBeName(it.text) }.sortedByDescending { it.text.length }
+    .mapIndexed { i, n -> app.kept.privacy.ScopeEntity(id = -1L - i, type = n.type, canonical = n.text, aliases = listOf(n.text)) }
+
+/** A name book that lasts as long as the object: for tests and throwaway runs. */
+class InMemoryNameBook : NameBook {
+    private val names = ConcurrentHashMap<String, NameSpotter.Name>()
+    override suspend fun all(): List<NameSpotter.Name> = names.values.toList()
+    override suspend fun add(names: List<NameSpotter.Name>) { names.forEach { this.names.putIfAbsent(it.text.lowercase(), it) } }
+}
+
+/** The app's name book, kept on the phone in `memory-index.db`, so names stay hidden after a restart. */
+class StoredNameBook(private val dao: MemoryIndexDao) : NameBook {
+    override suspend fun all(): List<NameSpotter.Name> = dao.names().map { NameSpotter.Name(it.text, it.type) }
+    override suspend fun add(names: List<NameSpotter.Name>) {
+        val names = names.filter { NameSpotter.canBeName(it.text) }
+        if (names.isEmpty()) return
+        val now = System.currentTimeMillis()
+        dao.addNames(names.map { KnownName(it.text.lowercase(), it.text, it.type, now) })
+    }
+}

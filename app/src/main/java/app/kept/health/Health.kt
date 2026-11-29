@@ -15,7 +15,6 @@ import app.kept.data.LedgerItem
 import app.kept.data.WeightEntry
 import app.kept.privacy.CloudPayload
 import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Redactor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,6 +29,12 @@ import java.time.LocalTime
  */
 class Health(private val context: Context, private val db: KeptDatabase, private val ai: AiClient, private val cloudConfigured: Boolean) {
     val activity = ActivitySource(context, db)
+
+    /**
+     * What the user told Kept about themselves that a health answer must respect, e.g. "allergic to peanuts".
+     * Set by the app (from memory); read on the phone only.
+     */
+    @Volatile var aboutUser: suspend () -> List<String> = { emptyList() }
 
     /** An analysed meal waiting for the user to confirm (nothing is logged until they tap Log). */
     data class Draft(
@@ -79,7 +84,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
         val mealNow = meal ?: FoodCheck.mealAt(LocalTime.now().hour)
         var fallback: String? = null
         if (cloudConfigured) {
-            when (val sealed = CloudPayload.seal(Prompts.foodText(description), Redactor.scopeFrom(db.retrieval().aliases()), ConsentLevel.ONE_ITEM)) {
+            when (val sealed = CloudPayload.seal(Prompts.foodText(description), app.kept.privacy.CloudScope.current(), ConsentLevel.ONE_ITEM)) {
                 is CloudPayload.Outcome.Sealed -> {
                     val p = sealed.payload
                     val ledgerId = db.ledger().insert(LedgerItem(at = System.currentTimeMillis(), feature = "food_text", consentLevel = "one_item",
@@ -167,7 +172,9 @@ class Health(private val context: Context, private val db: KeptDatabase, private
         val history = recent.takeLast(2).joinToString("\n") { (q, a) -> "User: $q\nKept: ${a.take(400)}" }
         val today = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.UK))
         return try {
-            ai.general(Prompts.healthChat(question, context(), today, history)).value.ifBlank { "Gemini Nano didn't answer. Try again in a moment." }
+            val told = runCatching { aboutUser() }.getOrDefault(emptyList())
+            val log = context() + if (told.isEmpty()) "" else "\n\nWHAT THE USER TOLD KEPT ABOUT THEMSELVES\n" + told.joinToString("\n") { "- $it" }
+            ai.general(Prompts.healthChat(question, log, today, history)).value.ifBlank { "Gemini Nano didn't answer. Try again in a moment." }
         } catch (e: AiException) { "Gemini Nano is ${e.failure.name.lowercase().replace('_', ' ')} right now. Try again in a moment." }
     }
 

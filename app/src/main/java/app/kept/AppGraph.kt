@@ -1,15 +1,14 @@
 package app.kept
 
-import androidx.room.withTransaction
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.room.withTransaction
 import app.kept.ai.AiClient
 import app.kept.capture.Transcriber
 import app.kept.capture.VoiceRecorder
 import app.kept.data.KeptDatabase
 import app.kept.data.Note
-import app.kept.extract.ExtractionWriter
-import app.kept.extract.Extractor
+import app.kept.memory.scope
 import app.kept.pipeline.EmbedWorker
 import app.kept.pipeline.ForegroundDrainer
 import app.kept.pipeline.JobQueue
@@ -17,12 +16,12 @@ import app.kept.retrieval.AskEngine
 import app.kept.retrieval.GemmaEmbedder
 import app.kept.retrieval.HybridRanker
 import app.kept.retrieval.VectorIndex
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 /** Manual dependency graph (Hilt was dropped to save build time). */
 class AppGraph private constructor(val context: Context) {
@@ -35,53 +34,67 @@ class AppGraph private constructor(val context: Context) {
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
-    /** The context graph: embedded LadybugDB (Cypher) — design.md §4.4. */
-    val graphDb = app.kept.graph.GraphDb(context)
-    val contextGraph: app.kept.graph.ContextGraph =
-        app.kept.graph.LadybugContextGraph(graphDb, db, "${app.kept.ai.Prompts.EXTRACT_VERSION}|${app.kept.graph.Ontology.VERSION}")
-
-    /** Keeps the graph in step with Room after any change to a note's facts (at-least-once; failures are logged). */
-    /** Decision traces (task 41): recompute links, resync changed notes, close to-dos created from promises now kept. */
-    private suspend fun runTraces(skip: Long? = null) {
-        val (changed, kept) = app.kept.extract.Traces.run(db)
-        (changed - setOfNotNull(skip)).forEach { contextGraph.syncNote(it) }
-        kept.forEach { factId ->
-            val a = db.actions().forFact(factId)?.takeIf { it.status == "open" } ?: return@forEach
-            agent.execute(app.kept.agent.AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), app.kept.agent.Tool.COMPLETE_ACTION,
-                app.kept.agent.PlanArgs(actionId = a.id), "Done: ${a.text}", "Kept — a later note says it was done", "fulfils"))
-        }
-    }
-
-    fun syncGraph(noteId: Long) {
-        scope.launch {
-            runCatching {
-                contextGraph.syncNote(noteId)
-                // A new note can replace earlier facts (R25.3): recompute supersession and resync what changed.
-                (app.kept.extract.Supersession.run(db) - noteId).forEach { contextGraph.syncNote(it) }
-                runTraces(skip = noteId)
-            }.onFailure { app.kept.graph.GraphDb.warn("graph sync failed for note $noteId", it) }
-        }
-    }
-
     val drainer: ForegroundDrainer by lazy {
-        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, Extractor(ai), ExtractionWriter(db), { embedder.modelId }, scope,
-            onNoteWritten = { syncGraph(it) })
+        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, { embedder.modelId }, scope, memoryStep = { memoryIngest.step() })
     }
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
-    val ranker = HybridRanker(db, embedder, vectorIndex, contextGraph = contextGraph)
-    val ask = AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, graph = contextGraph)
-    val cloud = app.kept.privacy.CloudFeatures(db, ai)
+    val ranker = HybridRanker(db, embedder, vectorIndex)
+    val ask: AskEngine by lazy {
+        AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, agent = memoryAgent)
+    }
     val reminders = app.kept.agent.ReminderScheduler(context)
     val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->
         db.notes().get(id)?.let { queue.enqueueExtract(it); queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture"); queue.notifyEmbed() }
     }
     /** One front door, separate agents (spec/agent-architecture.md): the router picks device, Kept action, memory or general. */
-    val router = app.kept.agent.Router(db, ai)
+    val router = app.kept.agent.Router(ai)
     val general = app.kept.agent.GeneralAgent(db, ai)
     val textTask = app.kept.agent.TextTaskAgent(db, ai)
     val labs = app.kept.health.LabReports(db)
     val medicines = app.kept.health.Medicines(db)
+    /** Memory's LLM: Gemini Nano on the phone unless the user chose cloud Gemini (names hidden first). */
+    val memoryIndex = app.kept.memory.MemoryIndexDatabase.create(context).index()
+    val memoryNames = app.kept.memory.StoredNameBook(memoryIndex)
+    val memoryModel = app.kept.memory.KeptChatModel(ai, db.ledger(),
+        scope = { cloudScope() }, names = memoryNames,
+        // Without a Firebase project there is no cloud: everything is extracted on the phone.
+        where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE },
+        cloudModel = { policy.current.memoryModelName })
+    /** The model behind Ask's memory agent: cloud Gemini, names hidden, health left out. Its own instance (see KeptChatModel). */
+    private val agentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
+        where = { app.kept.memory.KeptChatModel.Where.CLOUD }, cloudModel = { policy.current.memoryModelName }, agent = true)
+    /** The model behind the agent when it answers on the phone: Gemini Nano, no tools. */
+    private val phoneAgentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
+        where = { app.kept.memory.KeptChatModel.Where.ON_DEVICE })
+    /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
+    val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder))
+    /**
+     * The names to hide before any cloud call: the people, places and organisations in memory, and every name found
+     * in the user's notes. Throws if memory can't be read, so nothing is sent with names unhidden.
+     */
+    suspend fun cloudScope(): List<app.kept.privacy.ScopeEntity> {
+        val entities = memory.use { m ->
+            m.client.db.run("MATCH (e:Entity {user_id: \$user}) RETURN e.name AS name, e.type AS type, e.aliases AS aliases", "user" to app.kept.memory.KeptMemory.USER)
+        }.map { row -> Triple(row["name"]?.toString().orEmpty(), row["type"]?.toString().orEmpty(), (row["aliases"] as? List<*>).orEmpty().map { it.toString() }) }
+        return app.kept.privacy.CloudScope.build(memoryNames.all(), entities)
+    }
+
+    /** Saves notes and chat turns to memory; their facts are extracted by the foreground drainer. */
+    val memoryIngest = app.kept.memory.MemoryIngest(memory, memoryModel, memoryIndex, memoryNames, docType = { db.docs().get(it)?.type },
+        onQueued = { queue.notify(ForegroundDrainer.MEMORY_WAKE) })
+
+    /** What memory learned from each note, for the note page. */
+    val noteMemory = app.kept.memory.NoteMemory(memory, memoryIndex)
+    /** Ask's memory agent: cloud Gemini (names hidden) picks memory tools itself; off when the user keeps organising on the phone. */
+    val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = agentModel, phone = phoneAgentModel, index = memoryIndex) {
+        cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD
+    }
+
+    /** Memory work that must not hold up the caller (saving embeds the text, about a second); failures are logged. */
+    fun toMemory(what: String, block: suspend app.kept.memory.MemoryIngest.() -> Unit) {
+        scope.launch { runCatching { memoryIngest.block() }.onFailure { android.util.Log.w(app.kept.memory.MemoryIngest.TAG, "$what failed", it) } }
+    }
     /** Health (task 54): profile, food, weight and movement on the phone; meal photos analysed by Gemini in the cloud. */
     val health = app.kept.health.Health(context, db, ai, cloudConfigured)
     val device = app.kept.agent.device.DeviceAgent(context, db, ai, agent, cloudConfigured).also { d -> agent.deviceUndo = { d.undo(it) } }
@@ -89,21 +102,23 @@ class AppGraph private constructor(val context: Context) {
     private fun start() {
         // The opt-in morning brief survives "Delete everything" (which cancels all scheduled work) and app updates.
         if (app.kept.genui.MorningBrief.enabled(context)) runCatching { app.kept.genui.MorningBrief.schedule(context) }
+        app.kept.privacy.CloudScope.source = { cloudScope() }
+        // Allergies, diets and dislikes the user told Kept reach the health agent (which answers on the phone).
+        health.aboutUser = { noteMemory.aboutMe() }
+        queue.onNoteReady = { note -> toMemory("saving note ${note.id}") { noteReady(note) } }
         scope.launch {
             queue.recover()
             launch(Dispatchers.Main) { policy.start() }
             launch { policy.policy.collect { ranker.weights = it.ranker } }
             reembedIfModelChanged()
-            launch {
-                runCatching {
-                    contextGraph.backfillIfNeeded()
-                    app.kept.extract.RelationMaintenance.runIfNeeded(context, db).forEach { contextGraph.syncNote(it) }
-                    app.kept.extract.SummaryRepair.run(db).forEach { contextGraph.syncNote(it) }
-                    app.kept.extract.Supersession.run(db).forEach { contextGraph.syncNote(it) }
-                    runTraces()
-                }.onFailure { app.kept.graph.GraphDb.warn("graph backfill/maintenance failed", it) }
-            }
             launch(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.addObserver(drainer) }
+            // The memory file is closed while the app is in the background: Android can kill the process without warning.
+            launch(Dispatchers.Main) {
+                ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = memory.onForeground()
+                    override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { scope.launch { memory.onBackground() } }
+                })
+            }
             EmbedWorker.kick(context)
             app.kept.pipeline.OcrWorker.kick(context)
             queue.wake.filter { it == "embed" }.collect { EmbedWorker.kick(context) }
@@ -114,8 +129,6 @@ class AppGraph private constructor(val context: Context) {
     private suspend fun reembedIfModelChanged() {
         if (db.retrieval().staleEmbeddingCount(embedder.modelId) > 0)
             db.retrieval().liveNotes().forEach { queue.enqueueEmbed(it.id, it.text, embedder.modelId) }
-        // Prompt upgrade: notes extracted with an older prompt version are queued again (dedupe key includes the version).
-        db.retrieval().notesWithOldPrompt(app.kept.ai.Prompts.EXTRACT_VERSION).forEach { queue.enqueueExtract(it) }
         // Self-heal: any live note without chunks (e.g. queued while Nano was unavailable) gets embedded now.
         db.retrieval().notesWithoutChunks().forEach { queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture") }
     }
@@ -214,10 +227,13 @@ class NoteRepository(private val g: AppGraph) {
         g.db.notes().get(id)?.let { g.queue.enqueueExtract(it) }
     }
 
-    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.syncGraph(id) }
+    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.toMemory("removing note $id") { noteGone(id) } }
 
     /** Bring a trashed note back (Undo straight after "Move to trash"), with what Kept learned from it. */
-    suspend fun restore(id: Long) { g.db.noteEdits().restore(id); g.syncGraph(id) }
+    suspend fun restore(id: Long) {
+        g.db.noteEdits().restore(id)
+        g.db.notes().get(id)?.let { note -> g.toMemory("restoring note $id") { noteReady(note) } }
+    }
 
     /**
      * Undo straight after keeping something: the note goes for good, with everything learned only from it (facts,
@@ -227,15 +243,9 @@ class NoteRepository(private val g: AppGraph) {
         val media = g.db.notes().get(id)?.mediaPath
         g.db.withTransaction {
             g.db.notes().deleteHard(id)
-            g.db.graph().deleteOrphanModelFacts(); g.db.graph().deleteOrphanEntities(); g.db.graph().deleteOrphanEmbeddings()
+            g.db.embeddings().deleteOrphans()
         }
         media?.let { kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { java.io.File(it).delete() } } }
-        g.syncGraph(id)
-    }
-
-    /** Keep / Forget on a fact under review (R5.4) — mirrored into the context graph. */
-    suspend fun setFactState(factId: Long, state: String) {
-        g.db.graph().setFactState(factId, state)
-        g.db.retrieval().noteIdForFact(factId)?.let { g.syncGraph(it) }
+        g.toMemory("removing note $id") { noteGone(id) }
     }
 }

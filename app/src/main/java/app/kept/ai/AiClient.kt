@@ -1,6 +1,7 @@
 package app.kept.ai
 
 import android.os.SystemClock
+import app.kept.privacy.CloudPayload
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.InferenceMode
@@ -9,7 +10,6 @@ import com.google.firebase.ai.OnDeviceConfig
 import com.google.firebase.ai.OnDeviceModelOption
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
-import app.kept.privacy.CloudPayload
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -46,14 +46,34 @@ class AiClient(
     @Volatile var lastCloudModel: String = ""
         private set
 
-    private suspend fun <T> cloudCall(block: suspend (GenerativeModel) -> T): T = try {
-        block(cloud).also { lastCloudModel = policy().cloudModelName }
+    private suspend fun <T> cloudCall(modelName: String? = null, quick: Boolean = false, json: Boolean = false,
+                                      block: suspend (GenerativeModel) -> T): T = try {
+        val name = modelName ?: policy().cloudModelName
+        block(if (quick || json) quickCloud(name, json) else cached(InferenceMode.ONLY_IN_CLOUD, name)).also { lastCloudModel = name }
     } catch (e: Exception) {
         val m = e.message.orEmpty().lowercase()
-        if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m) {
+        // Overloaded, or it thought for so long that the request timed out: the lighter model answers instead.
+        if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m || "allotted time" in m || "timed out" in m) {
             val fb = policy().cloudFallbackModel
-            block(cached(InferenceMode.ONLY_IN_CLOUD, fb)).also { lastCloudModel = fb }
+            android.util.Log.w("KeptAi", "${modelName ?: policy().cloudModelName} failed (${m.take(200)}); using $fb")
+            block(if (quick || json) quickCloud(fb, json) else cached(InferenceMode.ONLY_IN_CLOUD, fb)).also { lastCloudModel = fb }
         } else throw e
+    }
+    /**
+     * A cloud model set to think as little as it can (Gemini 3 models can't turn thinking off) and to answer the same
+     * way every time: for extraction, where a long think only adds delay and timeouts. With [json] it must answer with
+     * JSON, which also keeps it from trying a native function call when a prompt describes tools in words.
+     */
+    private fun quickCloud(cloudModel: String, json: Boolean = false): GenerativeModel = models.getOrPut("quick|$json|$cloudModel") {
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = cloudModel,
+            generationConfig = com.google.firebase.ai.type.generationConfig {
+                temperature = 0f
+                thinkingConfig = com.google.firebase.ai.type.thinkingConfig { thinkingLevel = com.google.firebase.ai.type.ThinkingLevel.LOW }
+                if (json) responseMimeType = "application/json"
+            },
+            onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD, modelOption = policy().modelOption()),
+        )
     }
     private val onDevice get() = cached(InferenceMode.ONLY_ON_DEVICE)
     private val preferOnDevice get() = cached(InferenceMode.PREFER_ON_DEVICE)
@@ -73,17 +93,6 @@ class AiClient(
     suspend fun onDeviceModelName(): String = cachedModelName?.takeIf { it.isNotEmpty() }
         ?: runCatching { onDevice.onDeviceExtension?.getModelName() }.getOrNull()?.also { cachedModelName = it }
         ?: "gemini-nano"
-
-    suspend fun extract(noteDate: String, text: String): AiResult<Extraction> = nano.withLock {
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = onDevice.generateObject(Extraction.firebaseAISchema(), Prompts.extract(noteDate, text))
-            val obj = r.getObject() ?: throw IllegalStateException("model returned no object")
-            AiResult(obj, sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: AiException) { throw e } catch (e: Exception) {
-            throw AiException(classify(e), e)
-        }
-    }
 
     /** Question → ParsedQuery. Raw question text, so ONLY_ON_DEVICE (design.md §6.1). */
     suspend fun parse(today: String, question: String): AiResult<ParsedQuery> = nano.withLock {
@@ -146,12 +155,12 @@ class AiClient(
     }
 
     /** Runs an on-device structured call with the shared Nano lock and short BUSY/POLICY retries (the user is waiting). */
-    private suspend fun <T> nanoRetry(block: suspend () -> T): T = nano.withLock {
+    private suspend fun <T> nanoRetry(retryPolicy: Boolean = true, block: suspend () -> T): T = nano.withLock {
         var wait = 1_500L
         repeat(3) { attempt ->
             try { return@withLock block() } catch (e: Exception) {
                 val f = classify(e)
-                if ((f != AiFailure.BUSY && f != AiFailure.POLICY) || attempt == 2) throw AiException(f, e)
+                if ((f != AiFailure.BUSY && !(retryPolicy && f == AiFailure.POLICY)) || attempt == 2) throw AiException(f, e)
                 kotlinx.coroutines.delay(wait); wait *= 2
             }
         }
@@ -206,6 +215,53 @@ class AiClient(
         return nanoRetry {
             val r = onDevice.generateContent(prompt)
             AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /**
+     * The on-device model for memory extraction: temperature 0, top-k 1 and a fixed seed, so the same message gives the
+     * same facts every time (what is extracted is stored for good).
+     */
+    private val onDeviceExact: GenerativeModel
+        get() {
+            val p = policy()
+            return models.getOrPut("exact|${p.onDeviceModelOption}") {
+                Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                    modelName = p.cloudModelName,
+                    onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE, maxOutputTokens = 1024, temperature = 0f,
+                        topK = 1, seed = 1, modelOption = p.modelOption()),
+                )
+            }
+        }
+
+    /**
+     * Memory extraction with Gemini Nano (raw message text, so ONLY_ON_DEVICE), as structured output.
+     *
+     * @param prompt The memory library's extraction prompt followed by the message.
+     * @return What Nano found, in the library's answer shape; empty lists if it found nothing.
+     * @throws AiException If Nano is busy, out of quota, unavailable or refuses, after short retries.
+     */
+    suspend fun memoryExtract(prompt: String): AiResult<MemExtraction> {
+        val t0 = SystemClock.elapsedRealtime()
+        // At temperature 0 a safety refusal (ErrorCode 11) comes back the same every time: retrying only spends quota.
+        return nanoRetry(retryPolicy = false) {
+            val r = onDeviceExact.generateObject(MemExtraction.firebaseAISchema(), prompt)
+            AiResult(r.getObject() ?: MemExtraction(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+        }
+    }
+
+    /**
+     * Lists the names in a text with Gemini Nano (raw text, so ONLY_ON_DEVICE), before the text is redacted for the cloud.
+     *
+     * @param text The new text, e.g. "My sister Anna lives in Hove."
+     * @return The names Nano found with their kind (person, place, org, other); empty if it found none.
+     * @throws AiException If Nano is busy, out of quota, unavailable or refuses, after short retries.
+     */
+    suspend fun spotNames(text: String): AiResult<SpottedNames> {
+        val t0 = SystemClock.elapsedRealtime()
+        return nanoRetry(retryPolicy = false) {
+            val r = onDeviceExact.generateObject(SpottedNames.firebaseAISchema(), Prompts.spotNames(text))
+            AiResult(r.getObject() ?: SpottedNames(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
         }
     }
 
@@ -282,12 +338,16 @@ class AiClient(
     }
 
     /** A typed meal in the cloud, over a sealed payload (names redacted, like every other cloud call). */
-    /** Plain text from cloud Gemini over a sealed, redacted payload (a text task the user sent to the cloud). */
-    suspend fun cloudText(payload: CloudPayload): AiResult<String> {
+    /**
+     * Plain text from cloud Gemini over a sealed, redacted payload (a text task the user sent to the cloud).
+     * [model] names another cloud model for this call, e.g. "gemini-3.8-flash"; null uses the policy's cloud model.
+     * [quick] asks that model to think as little as it can and answer deterministically (for extraction).
+     */
+    suspend fun cloudText(payload: CloudPayload, model: String? = null, quick: Boolean = false, json: Boolean = false): AiResult<String> {
         requireCloud()
         val t0 = SystemClock.elapsedRealtime()
         try {
-            val r = cloudCall { it.generateContent(payload.text) }
+            val r = cloudCall(model, quick, json) { it.generateContent(payload.text) }
             return AiResult(r.text?.trim().orEmpty(), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
@@ -318,40 +378,6 @@ class AiClient(
     suspend fun warmUp(): Long { val t0 = SystemClock.elapsedRealtime(); onDevice.onDeviceExtension?.warmUp(); return SystemClock.elapsedRealtime() - t0 }
 
     val cloudModel get() = cloudModelName
-    val isCloudConfigured get() = cloudConfigured
-
-    /** Reflect: ONLY_IN_CLOUD over a sealed, quote-free structure payload (design.md §6.1). */
-    suspend fun reflect(payload: CloudPayload): AiResult<Reflection> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateObject(Reflection.firebaseAISchema(), payload.text) }
-            return AiResult(r.getObject() ?: Reflection(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /**
-     * GenUI writer (R30): ONLY_IN_CLOUD over a sealed payload that holds the redacted request and the *shape* of the
-     * gathered data (paths, kinds, counts) — never note text or values. Returns screen statements as plain text.
-     */
-    suspend fun genui(payload: CloudPayload): AiResult<String> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateContent(payload.text) }
-            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /** Deep look: ONLY_IN_CLOUD over one sealed, redacted item. */
-    suspend fun deepLook(payload: CloudPayload): AiResult<String> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateContent(payload.text) }
-            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
 
     private fun requireCloud() {
         if (!cloudConfigured) throw AiException(AiFailure.CLOUD_UNAVAILABLE, IllegalStateException("Firebase project not configured"))

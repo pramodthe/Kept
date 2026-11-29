@@ -6,11 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -20,21 +20,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.kept.chat.AskScreen
+import app.kept.chat.Attach
 import app.kept.demo.DemoMemoryLoader
 import app.kept.spike.Day1Spikes
 import app.kept.spike.SpikeRunner
 import app.kept.ui.ActionsScreen
-import app.kept.ui.AskScreen
-import app.kept.ui.LedgerScreen
-import app.kept.ui.ReflectScreen
 import app.kept.ui.KeptTheme
+import app.kept.ui.LedgerScreen
 import app.kept.ui.NoteDetailScreen
 import app.kept.ui.SpikeLab
 import app.kept.ui.VoiceScreen
 import app.kept.ui.WriteScreen
 import com.google.firebase.ai.OnDeviceModelOption
-import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /**
  * Single-activity app. Debug/automation hooks via adb:
@@ -51,14 +51,13 @@ class MainActivity : ComponentActivity() {
     private val labLines = mutableStateListOf<String>()
     private val askRequest = mutableStateOf<String?>(null)
     /** A photo or file added from Home (or the voice button there): handled in the Ask conversation. */
-    private val attachRequest = mutableStateOf<app.kept.ui.Attach?>(null)
+    private val attachRequest = mutableStateOf<app.kept.chat.Attach?>(null)
     private val listenRequest = mutableStateOf(false)
     /** From a shortcut, the widget or the tile: open Ask ready to type, or the camera (sorted on the phone). */
     private val typeRequest = mutableStateOf(false)
     private val cameraRequest = mutableStateOf(0)
     /** From Kept Home (the launcher): a page or a note to open ("health", "note:12", "entity:4"). */
     private val openRequest = mutableStateOf<String?>(null)
-    private val graphHighlight = mutableStateOf<Set<Long>>(emptySet())
     private val log: (String) -> Unit = { msg -> Log.i(KeptApplication.TAG, msg); runOnUiThread { labLines += msg } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,12 +94,11 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(pendingAttach, pendingListen, pendingType) {
                         if ((pendingAttach != null || pendingListen || pendingType) && screen != "onboarding") screen = "ask"
                     }
-                    val homePhotos = app.kept.ui.rememberPhotoTaker(onPhoto = { attachRequest.value = app.kept.ui.Attach.Photo(it.absolutePath) },
-                        onFile = { u, m -> attachRequest.value = app.kept.ui.Attach.Doc(u, m) })
+                    val homePhotos = app.kept.ui.rememberPhotoTaker(onPhoto = { attachRequest.value = app.kept.chat.Attach.Photo(it.absolutePath) },
+                        onFile = { u, m -> attachRequest.value = app.kept.chat.Attach.Doc(u, m) })
                     val cameraAsk by cameraRequest
                     androidx.compose.runtime.LaunchedEffect(cameraAsk) { if (cameraAsk > 0 && screen != "onboarding") homePhotos.camera() }
                     var noteId by rememberSaveable { mutableLongStateOf(0L) }
-                    var entityId by rememberSaveable { mutableLongStateOf(0L) }
                     val scope = rememberCoroutineScope()
                     // A small back stack: back returns to the page you came from (Documents → a document → back to Documents).
                     val stack = remember { mutableStateListOf<String>() }
@@ -117,8 +115,6 @@ class MainActivity : ComponentActivity() {
                     BackHandler(enabled = screen != "timeline") { back() }
                     var capture by remember { mutableStateOf(false) }
                     var healthStart by remember { mutableStateOf<String?>(null) }
-                    var reflectQuestion by remember { mutableStateOf<String?>(null) }
-                    val reflectReady = graph.policy.policy.collectAsState().value.reflectEnabled && graph.cloudConfigured
                     val pendingOpen by openRequest
                     androidx.compose.runtime.LaunchedEffect(pendingOpen) {
                         val o = pendingOpen ?: return@LaunchedEffect
@@ -126,7 +122,6 @@ class MainActivity : ComponentActivity() {
                         if (screen == "onboarding") return@LaunchedEffect
                         when {
                             o.startsWith("note:") -> o.removePrefix("note:").toLongOrNull()?.let { noteId = it; screen = "detail" }
-                            o.startsWith("entity:") -> o.removePrefix("entity:").toLongOrNull()?.let { entityId = it; screen = "entity" }
                             o == "health" -> { healthStart = null; screen = "health" }
                             else -> screen = o
                         }
@@ -148,7 +143,7 @@ class MainActivity : ComponentActivity() {
                     when (screen) {
                         "write" -> WriteScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
                         "voice" -> VoiceScreen(graph) { id -> if (id != null) { noteId = id; screen = "detail" } else screen = "timeline" }
-                        "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.ui.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
+                        "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.chat.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
                         "ledger" -> LedgerScreen(graph) { back() }
                         "health" -> androidx.compose.runtime.key(healthStart) {
                             app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart,
@@ -157,40 +152,27 @@ class MainActivity : ComponentActivity() {
                         "actions" -> ActionsScreen(graph, onOpenNote = { noteId = it; screen = "detail" }) { back() }
                         "documents" -> app.kept.ui.DocumentsScreen(graph, onBack = { back() }, onOpen = { noteId = it; screen = "detail" })
                         "onboarding" -> app.kept.ui.OnboardingScreen(graph) { screen = "timeline" }
-                        "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onReview = { screen = "review" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
+                        "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
                             onDeleted = { screen = "timeline" }, onHealth = { healthStart = null; screen = "health" },
-                            onReflect = if (graph.policy.policy.collectAsState().value.reflectEnabled) ({ screen = "reflect" }) else null,
                             onDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } }, onLab = { screen = "lab" },
-                            onGraph = { graphHighlight.value = emptySet(); screen = "memory" },
-                            toCheck = graph.db.graph().observeReview().collectAsState(initial = emptyList()).value.size)
-                        "review" -> app.kept.ui.ReviewScreen(graph, onBack = { back() }, onOpenNote = { noteId = it; screen = "detail" })
-                        "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { graphHighlight.value = emptySet(); back() },
-                            onOpenEntity = { entityId = it; screen = "entity" }, highlight = graphHighlight.value,
-                            onOpenNote = { noteId = it; screen = "detail" })
-                        "entity" -> app.kept.ui.EntityScreen(graph, entityId, onBack = { back() },
-                            onOpenNote = { noteId = it; screen = "detail" }, onOpenEntity = { entityId = it })
-                        "reflect" -> app.kept.ui.ReflectScreen(graph, reflectQuestion, onBack = { reflectQuestion = null; back() }, onOpenNote = { noteId = it; screen = "detail" },
-                            onQuestionUsed = { reflectQuestion = null }, onAskAbout = { f -> attachRequest.value = app.kept.ui.Attach.About(f) })
+                            onGraph = { screen = "memory" })
+                        "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { back() }, onOpenNote = { noteId = it; screen = "detail" })
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; back() },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
-                                onOpenEntity = { entityId = it; screen = "entity" },
-                                onShowGraph = { graphHighlight.value = it; screen = "memory" },
-                                onSpeak = { screen = "voice" },
+                                onShowGraph = { screen = "memory" },
                                 onOpenHealth = { healthStart = null; screen = "health" }, onLedger = { screen = "ledger" },
                                 attach = pendingAttach, listen = pendingListen, type = pendingType,
                                 onConsumed = { attachRequest.value = null; listenRequest.value = false; typeRequest.value = false },
-                                onReflect = if (reflectReady) ({ q -> reflectQuestion = q; screen = "reflect" }) else null)
+                                )
                         }
-                        "lab" -> SpikeLab(remember { SpikeRunner(applicationContext, log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
+                        "lab" -> SpikeLab(remember { SpikeRunner(log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
                         else -> {
                             val notes by graph.db.notes().timeline().collectAsState(initial = emptyList())
                             val outstanding by graph.db.jobs().observeOutstanding().collectAsState(initial = 0)
                             val drainer by graph.drainer.status.collectAsState()
-                            val facts by graph.db.graph().observeAcceptedFactCount().collectAsState(initial = 0)
-                            val spans by graph.db.graph().observeEvidenceSpans().collectAsState(initial = emptyList())
-                            val spanMap = remember(spans) { spans.groupBy({ it.noteId }, { it.start..it.end }) }
-                            val reflectOn = graph.policy.policy.collectAsState().value.reflectEnabled
+                            // What memory holds now; read again when a note is added.
+                            val facts by androidx.compose.runtime.produceState(0, notes.size) { value = graph.noteMemory.currentFacts() }
                             val docTitles by graph.db.docs().observeTitles().collectAsState(initial = emptyList())
                             val docMap = remember(docTitles) { docTitles.associateBy { it.noteId } }
                             if (screen == "notes") app.kept.ui.NotesScreen(notes, docMap, onOpen = { noteId = it; screen = "detail" }, onWrite = { capture = true })
@@ -201,9 +183,8 @@ class MainActivity : ComponentActivity() {
                                     val meals by graph.db.health().observeFoodOn(today.toString()).collectAsState(initial = emptyList())
                                     val act by graph.db.health().observeActivity(today.toString()).collectAsState(initial = null)
                                     val actions by graph.db.actions().observeAll().collectAsState(initial = emptyList())
-                                    val review by graph.db.graph().observeReview().collectAsState(initial = emptyList())
                                     val docs by graph.db.docs().observeDocuments().collectAsState(initial = emptyList())
-                                    val stats by graph.db.memory().observeEntityStats().collectAsState(initial = emptyList())
+                                    val people by androidx.compose.runtime.produceState(emptyList<String>(), notes.size) { value = graph.noteMemory.people() }
                                     androidx.compose.runtime.LaunchedEffect(Unit) {
                                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.health.activity.refresh() } }
                                     }
@@ -233,25 +214,23 @@ class MainActivity : ComponentActivity() {
                                     val undated = open.filter { dueAt(it) == null }.map { a -> app.kept.ui.AgendaItem("", a.text, todoId = a.id) }
                                     val upcoming = (todoItems + apptItems.filter { !it.first.toLocalDate().isAfter(today.plusDays(7)) })
                                         .sortedBy { it.first }.map { it.second } + undated
-                                    val people = stats.filter { it.type == "person" && !it.attributesJson.contains("\"self\":true") }
                                     app.kept.ui.HomeSummary(
                                         todos = open.take(3).map { a -> app.kept.ui.TodoLine(a.id, a.text, dueAt(a)?.let(label), dueAt(a)?.isBefore(nowT) == true) },
                                         openTodos = open.size, dueToday = open.count { dueAt(it)?.toLocalDate()?.let { d -> !d.isAfter(today) } == true },
-                                        toCheck = review.size, notes = notes.size,
+                                        notes = notes.size,
                                         recent = notes.take(3).map { it to docMap[it.id] },
                                         documents = docs.size,
                                         nextAppointment = appt?.let { (at, d) -> "${d.appointmentWhat ?: "Appointment"} · ${label(at)}" },
-                                        people = people.take(4).map { it.name }, peopleCount = people.size,
+                                        people = people.take(4), peopleCount = people.size,
                                         health = app.kept.health.HealthMath.day(today, prof, meals, act),
                                         agenda = agendaToday, nextUp = agendaNext, healthHint = app.kept.health.HealthMath.missingHint(prof),
                                         upcoming = upcoming,
                                     )
                                 },
                                 factCount = facts, outstanding = outstanding,
-                                onTell = { text -> attachRequest.value = app.kept.ui.Attach.Say(text) },
+                                onTell = { text -> attachRequest.value = app.kept.chat.Attach.Say(text) },
                                 onListen = { listenRequest.value = true }, photos = homePhotos,
                                 onOpenNote = { noteId = it; screen = "detail" },
-                                showReflect = reflectOn,
                                 onToggleTodo = { id -> scope.launch {
                                     graph.db.actions().get(id)?.let { a -> graph.db.actions().update(a.copy(status = "done")); graph.reminders.cancel(a.id) }
                                 } },
@@ -273,16 +252,11 @@ class MainActivity : ComponentActivity() {
                                                 // One tap on a suggestion: the conversation shows exactly what will happen, for Confirm.
                                                 "brief_act" -> {
                                                     val act = "${c["act"]}"; val key = "${c["key"]}"
-                                                    if (!app.kept.ui.Attach.waitsForConfirm(act)) { briefer.mark(key, "later"); version++ }
+                                                    if (!app.kept.chat.Attach.waitsForConfirm(act)) { briefer.mark(key, "later"); version++ }
                                                     if (act == "camera") homePhotos.camera()
-                                                    else app.kept.ui.Attach.ofAct(act, "${c["title"]}", key)?.let { attachRequest.value = it }
+                                                    else app.kept.chat.Attach.ofAct(act, "${c["title"]}", key)?.let { attachRequest.value = it }
                                                 }
                                                 "open_note" -> (c["noteId"] as? Number)?.toLong()?.let { noteId = it; screen = "detail" }
-                                                "open_entity" -> scope.launch {
-                                                    (c["entityId"] as? Number)?.toLong()?.let { graph.db.memory().entity(it) }?.let { en ->
-                                                        askRequest.value = "Who is ${en.canonicalName}?"; screen = "ask"
-                                                    }
-                                                }
                                             }
                                         })
                                     }
@@ -348,14 +322,14 @@ class MainActivity : ComponentActivity() {
                 // A photo Kept Home just took is already in private storage; anything else is copied in first.
                 val dst = if (src.parentFile?.canonicalPath == photos.canonicalPath) src
                     else java.io.File(photos, "photo-${System.currentTimeMillis()}.${src.extension.ifBlank { "jpg" }}").also { src.copyTo(it) }
-                attachRequest.value = app.kept.ui.Attach.Photo(dst.absolutePath)
+                attachRequest.value = app.kept.chat.Attach.Photo(dst.absolutePath)
             }
         }
         // From Kept Home: words for the conversation, a document, a suggestion's one tap, a page to open.
-        intent.getStringExtra("say")?.takeIf { it.isNotBlank() }?.let { attachRequest.value = app.kept.ui.Attach.Say(it) }
-        intent.getStringExtra("attach_uri")?.let { attachRequest.value = app.kept.ui.Attach.Doc(android.net.Uri.parse(it), intent.getStringExtra("attach_mime")) }
+        intent.getStringExtra("say")?.takeIf { it.isNotBlank() }?.let { attachRequest.value = app.kept.chat.Attach.Say(it) }
+        intent.getStringExtra("attach_uri")?.let { attachRequest.value = app.kept.chat.Attach.Doc(android.net.Uri.parse(it), intent.getStringExtra("attach_mime")) }
         intent.getStringExtra("kept_act")?.let { act ->
-            app.kept.ui.Attach.ofAct(act, intent.getStringExtra("kept_title").orEmpty(), intent.getStringExtra("kept_key"))?.let { attachRequest.value = it }
+            app.kept.chat.Attach.ofAct(act, intent.getStringExtra("kept_title").orEmpty(), intent.getStringExtra("kept_key"))?.let { attachRequest.value = it }
         }
         intent.getStringExtra("open")?.let { openRequest.value = it }
         listOf("attach", "say", "attach_uri", "attach_mime", "kept_act", "kept_title", "kept_key", "open").forEach { intent.removeExtra(it) }
@@ -372,21 +346,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Debug builds only: --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("catalog_tour", false)) {
-            intent.removeExtra("catalog_tour")
-            graph.scope.launch { app.kept.ui.CatalogTour.run(graph, applicationContext) }
-        }
-        // Debug builds only, for cleaning up after on-phone tests: --el purge_trashed <note id> deletes that note for good
-        // with what was learned only from it. Refuses any note that isn't already in the trash.
-        if (BuildConfig.DEBUG) intent.getLongExtra("purge_trashed", -1L).takeIf { it > 0 }?.let { id ->
-            intent.removeExtra("purge_trashed")
-            graph.scope.launch {
-                val n = graph.db.notes().get(id)
-                if (n?.trashedAt != null) { graph.notes.discard(id); android.util.Log.i("KeptDebug", "purged trashed note $id") }
-                else android.util.Log.w("KeptDebug", "not purged: note $id is not in the trash")
-            }
-        }
+        // Debug builds only (adb): test hooks for the memory file and for cleaning up after tests. Nothing in release builds.
+        DebugHooks.handle(this, intent, graph)
         if (note == null && !seed) return
         graph.scope.launch {
             if (seed) DemoMemoryLoader.load(applicationContext, graph)

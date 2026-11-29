@@ -1,10 +1,10 @@
 package app.kept.agent.device
 
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDateTime
 
 class DeviceValidatorTest {
     private val now = LocalDateTime.of(2026, 11, 22, 18, 0)   // Sunday, 6 pm
@@ -70,8 +70,9 @@ class DeviceValidatorTest {
         assertEquals("https://youtube.com", plan("Go to youtube.com").text["url"])
         assertEquals("Open YouTube", plan("Go to YouTube").summary)
         assertEquals("https://www.youtube.com/results?search_query=lo-fi+music", plan("Search YouTube for lo-fi music").text["url"])
-        assertEquals("spotify:search:lo-fi", plan("Play lo-fi on Spotify").text["url"])
-        assertEquals("the web link is the fallback when the app isn't installed", "https://open.spotify.com/search/lo-fi", plan("Play lo-fi on Spotify").text["alt"])
+        assertEquals("spotify:search:lo-fi", plan("Search Spotify for lo-fi").text["url"])
+        assertEquals("Play lo-fi on Spotify", plan("Play lo-fi on Spotify").summary)   // plays it, rather than searching
+        assertEquals("the web link is the fallback when the app isn't installed", "https://open.spotify.com/search/lo-fi", plan("Search Spotify for lo-fi").text["alt"])
         val shop = plan("Buy running shoes on Amazon")
         assertEquals("Search Amazon for running shoes", shop.summary)
         assertEquals("Kept never buys", "Kept opens the results. You choose and pay.", shop.detail)

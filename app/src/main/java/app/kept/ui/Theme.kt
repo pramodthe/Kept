@@ -97,26 +97,6 @@ object Fur {
     val welcome = listOf(sky, violet, pink, mint)
 }
 
-/**
- * A person's disc: one strand of the mascot's fur, a diagonal blend of two neighbouring Fur colours, like Kept's own
- * blue-to-violet avatar. Used for the disc on a person's card in Ask; the same person always gets the same strand
- * (picked from their name). Each strand keeps a white letter readable at its centre (3.3:1 or more).
- */
-object PersonFur {
-    private val strands = listOf(
-        Color(0xFF12B886) to Color(0xFF3D6BFF),   // mint into blue
-        Color(0xFF4A9EF7) to Color(0xFF8B5CF6),   // sky into violet
-        Color(0xFF3D6BFF) to Color(0xFFA855F7),   // blue into violet
-        Color(0xFF8B5CF6) to Color(0xFFE8509A),   // violet into pink
-        Color(0xFFF59E0B) to Color(0xFFDB2777),   // amber into pink
-        Color(0xFFE8509A) to Color(0xFF3D6BFF),   // pink into blue
-    )
-    private fun strand(name: String) = strands[(name.trim().lowercase().hashCode() and 0x7fffffff) % strands.size]
-
-    /** The disc's fill: light at the top left, deeper at the bottom right. */
-    fun brush(name: String): androidx.compose.ui.graphics.Brush = strand(name).let { (a, b) -> androidx.compose.ui.graphics.Brush.linearGradient(listOf(a, b)) }
-}
-
 /** The page's background: the canvas, with its colours washed soft across the top and fading down into it. */
 fun Modifier.pageWash(t: KeptTokens, colors: List<Color>, strength: Float = 0.22f) = this.drawBehind {
     drawRect(t.canvas)
@@ -202,17 +182,6 @@ fun KeptTheme(content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalTokens provides T) {
         MaterialTheme(colorScheme = Light, typography = KeptType, content = content)
     }
-}
-
-/** Accent per fact type — used for type labels in note detail. */
-fun factColor(type: String, dark: Boolean): Color = when (type) {
-    "Event" -> Color(0xFF1473C8)
-    "Decision" -> Color(0xFF8A6A00)
-    "Commitment" -> Color(0xFFC22A3C)
-    "Instruction" -> Color(0xFF6B4BA1)
-    "Feeling" -> Color(0xFFA0407A)
-    "Purchase" -> Color(0xFF177A43)
-    else -> Color(0xFF6F6F6F)
 }
 
 val MonoSmall = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)

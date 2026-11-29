@@ -16,15 +16,14 @@ import app.kept.data.KeptDatabase
 import app.kept.data.LedgerItem
 import app.kept.privacy.CloudPayload
 import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Redactor
 import app.kept.privacy.Rehydrator
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.Schema
-import kotlinx.serialization.json.Json
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import kotlinx.serialization.json.Json
 
 /**
  * The device agent (spec/agent-architecture.md §3.2): request → a validated plan → run → audit.
@@ -71,7 +70,7 @@ class DeviceAgent(
 
     /** Cloud fallback, only on the user's tap: native function calling over the redacted request, logged in the ledger. */
     suspend fun understandInCloud(request: String, now: LocalDateTime = LocalDateTime.now()): Understanding {
-        val scope = Redactor.scopeFrom(db.retrieval().aliases())
+        val scope = app.kept.privacy.CloudScope.current()
         val outcome = CloudPayload.seal("Request: $request", scope, ConsentLevel.ONE_ITEM)
         val payload = (outcome as? CloudPayload.Outcome.Sealed)?.payload ?: run {
             val b = outcome as CloudPayload.Outcome.Blocked
@@ -143,7 +142,21 @@ class DeviceAgent(
             DeviceTool.SHOW_MAP -> mapOf("query" to (d.place ?: d.title))
             DeviceTool.DIRECTIONS -> mapOf("destination" to d.place, "mode" to d.option)
             DeviceTool.OPEN_SETTINGS -> mapOf("panel" to d.option)
-            DeviceTool.MEDIA, DeviceTool.VOLUME -> mapOf("action" to d.option)
+            DeviceTool.MEDIA -> mapOf("action" to d.option)
+            DeviceTool.VOLUME -> mapOf("action" to d.option, "sound" to d.sound)
+            DeviceTool.VIBRATE -> mapOf("duration" to d.duration)
+            DeviceTool.RINGER_MODE, DeviceTool.AUTO_ROTATE -> mapOf("mode" to d.option)
+            DeviceTool.DISMISS_ALARM -> mapOf("time" to d.time)
+            DeviceTool.SNOOZE_ALARM -> mapOf("duration" to d.duration)
+            DeviceTool.PLAY_MUSIC -> mapOf("query" to (d.title ?: d.message), "app" to d.app)
+            DeviceTool.SHARE_TEXT -> mapOf("text" to (d.message ?: d.title), "person" to d.person)
+            DeviceTool.COPY_TEXT -> mapOf("text" to (d.message ?: d.title))
+            DeviceTool.LOOKUP_CONTACT -> mapOf("person" to d.person, "what" to d.option)
+            DeviceTool.FLASHLIGHT_LEVEL, DeviceTool.BRIGHTNESS -> mapOf("level" to d.option)
+            DeviceTool.DO_NOT_DISTURB -> mapOf("mode" to d.option, "until" to d.time)
+            DeviceTool.MOVE_EVENT -> mapOf("title" to d.title, "datetime" to d.time)
+            DeviceTool.DELETE_EVENT -> mapOf("title" to d.title, "day" to d.time)
+            DeviceTool.SHARE_LOCATION -> mapOf("person" to d.person)
             DeviceTool.OPEN_APP -> mapOf("app" to (d.app ?: d.title))
             DeviceTool.OPEN_WEBSITE -> mapOf("site" to (d.place ?: d.title ?: d.app), "browser" to d.option)
             DeviceTool.SEARCH_APP -> mapOf("app" to d.app, "query" to (d.title ?: d.message), "browser" to d.option)

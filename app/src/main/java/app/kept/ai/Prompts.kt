@@ -2,49 +2,6 @@ package app.kept.ai
 
 /** Versioned prompts (design.md §6.5). Active version will come from Remote Config later. */
 object Prompts {
-    const val EXTRACT_VERSION = "extract.v4"
-
-    /**
-     * v2 changes (after Day-1 spike): examples use placeholders instead of persona names (the model
-     * copied example names into unrelated notes); explicit "2–6 facts" recall nudge; health events
-     * are Events; entities must appear in the note.
-     */
-    fun extract(noteDate: String, noteText: String): String = fill("""
-        You extract facts from the user's own private diary note, written on $noteDate.
-        Extract EVERY fact in the note. Most notes contain 2 to 6 facts.
-
-        Fact types (examples use placeholders, not real names):
-        - Event: something that happened, including health events. "Had lunch with <person>", "Had a seizure in the morning"
-        - Decision: a choice the writer made, with the reason. "Declined <job> because of the commute"
-        - Commitment: a promise or to-do, with when if stated. "Call <person> on Friday", "Return <person>'s book"
-        - Instruction: advice or an instruction someone gave the writer. "<doctor>: take the dose by 9pm"
-        - Feeling: the writer's emotional state and its cause. "Stressed about <project>"
-        - Observation: a fact about the writer's habits, body or situation, or who someone is. "Slept only four hours", "Took medication late", "<person> is my contact at <company>"
-        - Purchase: something bought, with price. "<item>, £12"
-
-        Rules:
-        - Only extract what is written in THIS note. Never invent. Never use names that are not in the note.
-        - "summary": start with a verb and leave out the subject. Never write "the writer", "the user" or "I". "Called <person> about the flat", not "The writer called <person>". Include amounts and names.
-        - "quote": copy a short phrase exactly as written in the note, keeping its capitalization and punctuation.
-        - "entities": only names or things that literally appear in the note text. The writer is not an entity.
-        - Separate facts: if one sentence has a payment AND a to-do, output two facts.
-        - "date": YYYY-MM-DD, using the note date for "today" and to resolve relative days when possible.
-
-        Relationships (context graph): list every relationship the note states between people, places and
-        organisations. Use "me" for the writer. predicate is one of: family_of (qualifier = the subject's role:
-        mother, sister, brother, aunt, cousin…), partner_of, ex_partner_of, friend_of, colleague_of, manages,
-        works_at, client_of, lives_in, owns, located_in, part_of. Examples with placeholders:
-        - "<A>, Mum's younger sister" -> subject <A>, family_of, qualifier "aunt", obj "me"
-        - "<B>'s sister is called <C>" -> subject <C>, family_of, qualifier "sister", obj <B>
-        - "My contact there is <D>" (about <Company>) -> subject <D>, works_at, obj <Company>
-        - "<E>, my manager" -> subject <E>, manages, obj "me"
-        - "her friend <F>" (her = <G>) -> subject <F>, friend_of, obj <G>
-        Only relationships written in THIS note. Copy the quote exactly.
-
-        Note:
-        {{note}}
-    """, "note" to noteText)
-
     const val PARSE_VERSION = "parse.v1"
 
     fun parse(today: String, question: String): String = fill("""
@@ -55,7 +12,7 @@ object Prompts {
         Question: {{question}}
     """, "question" to question)
 
-    const val ANSWER_VERSION = "answer.v5"
+    const val ANSWER_VERSION = "answer.v10"
     const val NOT_FOUND = "NOT_FOUND"
 
     /**
@@ -69,14 +26,8 @@ object Prompts {
         - Cite every claim with its source number in square brackets, like [1] or [2][3].
         - Tokens such as [PERSON_n], [PLACE_n] or [PHONE_n] (n is a number) stand for real names and details hidden for privacy.
           Treat them as the real value, use them in your answer, and copy them exactly as written.
-        - Sources marked "relationship" come from the user's relationship map and quote the note that states them.
-          "You" in a source means the user. If a CONNECTION line is given, explain that chain step by step,
-          citing the source number written after each step (like [2]).
-        - A source marked "changed on DATE", or the older side of a CHANGES line, was later replaced. Say what is true
-          now first (the newer statement), then what changed and when, citing both.
-        - A WHY line gives the reason the user recorded for a decision: use it to answer "why". A KEPT line means a
-          promise was already done: never list it as still open.
-        - Answer in 1 to 4 short sentences, addressed to the user as "you".
+        - "You" in a source means the user.
+        - Answer in 1 to 3 short sentences, addressed to the user as "you". Give the answer only.
         - If the sources do not answer the question, reply exactly: $NOT_FOUND
 
         {{context}}Sources:
@@ -84,39 +35,6 @@ object Prompts {
 
         Question: {{question}}
     """, "sources" to sources, "question" to question, "context" to context)
-
-    const val REFLECT_VERSION = "reflect.v3"
-
-    /**
-     * Reflect (R8, R26.5): a redacted subgraph, never quotes or note text. First the people and how they relate, then
-     * one line per fact by week, each marked with what the graph knows: a promise kept or still open, a plan replaced,
-     * one thing leading to another.
-     */
-    fun reflect(question: String, window: String, outline: String): String = fill("""
-        You help someone see patterns in their own life. Below is a redacted outline of what Kept, their private notes app, learned from their notes, receipts and documents for $window: first the people in it and how they relate to the user ("you"), then one line per fact, week by week. A line may say that a promise was kept or is still open, that a plan was later replaced, or that one thing led to another.
-        People, places, organisations and other names appear only as tokens like [PERSON_n] or [NAME_n] (n is a number). Keep the tokens exactly as written and never guess who or what they are.
-        Answer their question with 2 to 5 observations about patterns across the weeks: what repeats, what changed, what seems connected. Give each a headline of at most 6 words and one or two sentences that speak to them as "you". Cite the fact ids (like f12) behind each observation. Do not invent facts.
-        Be warm and specific, not clinical. Do not give medical advice.
-
-        Outline:
-        {{outline}}
-
-        Question: {{question}}
-    """, "outline" to outline, "question" to question)
-
-    const val DEEPLOOK_VERSION = "deeplook.v1"
-
-    fun deepLook(question: String, item: String): String = fill("""
-        Below is one redacted item from someone's private diary. People and places appear as tokens like
-        [PERSON_n] (n is a number); keep the tokens exactly as written. Answer their question thoughtfully in 3 to 6 sentences,
-        using only what the item says plus general knowledge. Do not give medical, legal or financial advice;
-        suggest who to ask instead when relevant.
-
-        Item:
-        {{item}}
-
-        Question: {{question}}
-    """, "item" to item, "question" to question)
 
     const val ACTION_VERSION = "action.v2"
 
@@ -199,6 +117,15 @@ object Prompts {
 
     const val PHOTO_KIND_VERSION = "photokind.v1"
 
+    /** Lists the names in a text, so they can be replaced by tokens before the text goes to the cloud. */
+    fun spotNames(text: String): String = fill("""
+        List every proper name in the text below: people, places, organisations (companies, shops, schools, clinics), and other named things (products, pets, events).
+        Copy each name exactly as it is written. Include every name, even one mentioned in passing.
+        Do not list ordinary words, dates, amounts, or the writer ("I", "me", "my").
+
+        Text: {{text}}
+    """, "text" to text)
+
     /** Sorts a photo on the phone: a meal goes to the health agent, anything else is kept as a note. */
     fun photoKind(): String = fill("""
         Look at this photo and say what it mainly shows.
@@ -207,7 +134,7 @@ object Prompts {
         - other: anything else (people, places, things, pets).
     """)
 
-    const val DEVICE_VERSION = "device.v3"
+    const val DEVICE_VERSION = "device.v4"
 
     /** Device actions with Gemini Nano (structured output). Times and durations are copied, never computed. */
     fun device(request: String, today: String): String = fill("""
@@ -228,11 +155,28 @@ object Prompts {
         - get_directions: place = destination; option = driving, walking, bicycling or transit.
         - open_wifi_settings; open_settings: option = which panel.
         - control_media: option = play, pause, next or previous.
-        - set_volume: option = up, down, mute, unmute or max.
+        - set_volume: option = up, down, mute, unmute or max; sound = media, ringtone, alarm or notification.
         - open_app: app = the app's name.
         - take_photo.
         - open_website: place = the web address or the site's name; option = the browser, if said.
         - search_in_app: search inside an app or site. app = which one (YouTube, Spotify, Amazon, Google, "web"…); title = what to search for.
+        - vibrate_phone: make the phone buzz. duration = how long, if said.
+        - ring_phone: ring loudly so the user can find the phone.
+        - set_ringer_mode: option = ring, vibrate or silent.
+        - battery_status: how much battery is left, whether it is charging.
+        - dismiss_alarm: turn off an alarm. time = which one, if said. snooze_alarm: snooze the ringing alarm; duration = how long.
+        - record_video: open the camera for a video.
+        - play_music: title = the song, artist, album or playlist; app = the music app, if said.
+        - share_text: share some words through another app. message = what to share ("that" for your last answer); person = who, if said.
+        - copy_text: message = what to copy ("that" for your last answer).
+        - lookup_contact: person = whose details; option = number or email.
+        - set_flashlight_brightness: option = low, medium, high, brighter, dimmer or a percentage.
+        - do_not_disturb: option = on or off; time = until when, if said.
+        - set_brightness: screen brightness. option = up, down, max, min or a percentage.
+        - set_auto_rotate: option = on or off.
+        - move_calendar_event: an event already in the calendar. title = which event; time = the new time.
+        - delete_calendar_event: title = which event; time = which day, if said.
+        - share_location: person = who to send the user's location to.
         - none: the request is not something to do on the phone.
         Asking or telling a person something ("ask Rosa if…", "tell Tom…", "let Priya know…") is send_message, never a calendar tool.
         Copy names, places, times, durations and message words exactly as the user wrote them. Never compute dates.
@@ -268,15 +212,18 @@ object Prompts {
         Kept:
     """, "message" to message, "today" to today, "zone" to zone, "history" to history)
 
-    const val HEALTH_VERSION = "health.v2"
+    const val HEALTH_VERSION = "health.v4"
 
     /** The health agent's free-form answers: Gemini Nano on the phone, over the user's own health log (computed in code). */
     fun healthChat(question: String, context: String, today: String, history: String): String = fill("""
         You are Kept, a friendly assistant on the user's phone. Today is {{today}}. Below is the user's own health log,
         kept privately on this phone. Use only these numbers when talking about what they ate, burned, walked or weigh;
-        never invent meals or numbers. Start from today's numbers when they matter (what they've eaten, what's left of the
-        target, their steps) and name the meals they logged. If the log doesn't have what's needed, say so and suggest logging it.
+        never invent meals or numbers. Answer the question in your first sentence: no greeting, and don't restate the
+        date. Bring in today's numbers only when the question is about them (what they've eaten, what's left of the
+        target, their steps). If the log doesn't have what's needed, say so and suggest logging it.
         You may suggest everyday ideas (meals, snacks, walks) that fit their goal and what's left today, with rough kcal.
+        If the log ends with what the user told Kept about themselves (an allergy, a diet, a dislike), respect it: never
+        suggest food that goes against it, and when they ask what to avoid, start with it.
         No medical advice: no diagnoses, no medication advice, no extreme diets; suggest a doctor for medical questions.
         Be warm and brief: at most 120 words, plain sentences, no headings.
 

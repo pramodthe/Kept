@@ -6,7 +6,6 @@ import app.kept.data.KeptDatabase
 import app.kept.data.LedgerItem
 import app.kept.privacy.CloudPayload
 import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Redactor
 import app.kept.privacy.Rehydrator
 
 /**
@@ -37,7 +36,7 @@ class TextTaskAgent(private val db: KeptDatabase, private val ai: AiClient) {
 
     /** In the cloud, after the user tapped: sealed (names hidden, leak checks), ledgered, then names put back. */
     suspend fun inCloud(r: TextTask.Request, text: String): Result {
-        val scope = Redactor.scopeFrom(db.retrieval().aliases())
+        val scope = app.kept.privacy.CloudScope.current()
         val outcome = CloudPayload.seal(TextTask.prompt(r, text), scope, ConsentLevel.ONE_ITEM)
         val payload = (outcome as? CloudPayload.Outcome.Sealed)?.payload ?: run {
             val b = outcome as CloudPayload.Outcome.Blocked
