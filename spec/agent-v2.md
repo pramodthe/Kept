@@ -312,6 +312,9 @@ Kept's side (tasks 58–68) is written against these interfaces. Until L1–L4 e
 - **L7: give up on a part.** A part whose model call fails stays pending for ever; Kept keeps its own attempt counts and skips a source after 6 failures or a refusal, per run. A way to mark a part as failed (and list them) would let every app stop retrying a refusal.
 - **L8: a tool-round limit in the ADK service.** `agent()` has no limit on tool rounds (ADK's default allows 500 model calls); Kept builds its own `LlmAgent` to add one. An option on `agent()` would help.
 - **L9: the summary tool's model.** `summarize_conversation` calls the Memory's own model, outside the agent's model; an app with a privacy wrapper on the agent's model has to leave it out. Letting it use the agent's model, or saying so in its doc, would help.
+- **L10: the graph viewer on a phone.** Kept restyles it from outside (`GraphSkin`: CSS variables, Kept's chips, controls that wrap). What CSS can't reach: dense neighbourhoods collapse into a cluster (layout spacing and collision); the overview says "`<user id>`'s memory" (a display name option would help); the controls' phone layout (filters and legend wrap rather than scroll out of sight) could be the default; documenting the CSS variables as a supported theming surface would keep app skins from breaking.
+- **L11: extraction names from sentence starts.** A small model learns "Lent Jonah" or "Paid Priya" as people ("Lent Jonah £60 last Tuesday"); the agent then can't connect the note to Jonah. Kept tidies names before sealing, but the junk entities stay in the graph (the viewer even flags them "same?"). A rule in the extraction prompt, or merging such an entity into the name after the verb, would fix it at the source.
+- **ADK (not the library): a before-model callback's changed request is ignored** by ADK for Kotlin 1.6.0, so limits set there never apply. Kept applies its limits in a wrapper around the model instead.
 
 ## 7. Phases
 
