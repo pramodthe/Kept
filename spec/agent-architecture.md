@@ -21,7 +21,7 @@
 
 Found and fixed along the way: `DateResolver` read "7am" (no space) as 7 **pm**, which also affected reminders (regression tests added).
 
-Code: `agent/Router.kt`, `agent/GeneralAgent.kt`, `agent/device/` (`DeviceTools` registry, `DeviceRules`, `DeviceValidator`, `DeviceExecutor`, `DeviceAgent`), `ai/FunctionGemma.kt`, `ui/AgentCards.kt`. Benchmark: `spike/DeviceBench.kt` (B14, §8).
+Code: `agent/Router.kt`, `agent/general/GeneralAgent.kt`, `agent/device/` (`DeviceTools` registry, `DeviceRules`, `DeviceValidator`, `DeviceExecutor`, `DeviceAgent`, `DeviceModel`, `FunctionGemma`), `chat/AgentCards.kt`. Benchmark: `spike/DeviceBench.kt` in the debug build (B14, §8).
 
 ## 1. Why "control the phone" doesn't work today
 

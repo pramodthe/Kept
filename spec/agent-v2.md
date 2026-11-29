@@ -315,68 +315,31 @@ Kept's side (tasks 58–68) is written against these interfaces. Until L1–L4 e
 - The benchmarks in `spike/` ship in the release app.
 - `pipeline/JobQueue` already uses the word "job" for note processing.
 
-**Target:** package by feature (the usual layout for a one-module Android app), plus a `core` that knows no feature. v2's new parts get their own homes.
-
-```
-app.kept
-├── KeptApplication · MainActivity · AppGraph     start-up and wiring
-├── core/                     shared; imports no feature package
-│   ├── ai/                   AiClient (cloud Gemini + Nano), FunctionGemma, ModelDownloader, PolicyRepository
-│   ├── data/                 KeptDatabase, Entities, Daos (Room)
-│   ├── privacy/              CloudScope, NameSpotter, Privacy, NameBook, NamesBack, HealthGuard, HealthWords
-│   ├── time/                 DateResolver, WorldClock
-│   └── ui/                   Theme, KeptChrome, Pages, shared components
-├── agents/                   everything that decides what to do
-│   ├── Router.kt
-│   ├── memory/               MemoryAgent (ADK), RelateMemoryTools, PrivateModel; AgentProtocol until ADK replaces it
-│   ├── general/              GeneralAgent
-│   ├── tasks/                TextTaskAgent, TextTask, Agent (to-do and note tools), TextChecks
-│   └── device/               the 40 phone tools, as today
-├── jobs/                     NEW (R34): AgentJob, JobEvent, JobKind, JobRunner, wake-ups, boot and button receivers
-│   └── kinds/                Reminder, MedicineDose, Appointment, ScheduledSend, LabCheck, CheckIn, FallWatch
-├── memory/                   the relate-memory adapter: KeptMemory, MemoryIngest, MemoryIndex, MemoryQuery,
-│                             KeptChatModel, GemmaMemoryEmbedder, NoteMemory, MemoryPrefs, OnDeviceOnly, MemoryExtraction
-├── context/                  NEW (R33): documents, records, importers (calendar, contacts, Health Connect, health log)
-├── notes/
-│   ├── capture/              Everywhere, PdfPages, PhotoSort, ShareActivity, Voice
-│   ├── processing/           ProcessingQueue (was JobQueue), ForegroundDrainer, EmbedWorker, OcrWorker, Chunker, DocReader, FactText
-│   └── ui/                   NoteList, NoteDetailScreen, CaptureScreens, DocumentsScreen, Photos, NoteLabels, DocNames
-├── ask/
-│   ├── chat/                 AskScreen, ChatViewModel, Turns, TurnCards, AgentCards, SavedCards, Attach, ConversationStore, VoiceInput
-│   └── retrieval/            AskEngine, AskTypes, HybridRanker, Fusion, Verifier, DocFinder, Embedder
-├── health/                   Health, HealthRules, HealthMath, HealthContext, HealthAnswers, FoodCheck, Activity,
-│   │                         LabReports, Medicines, LabParser, MedParser
-│   └── ui/                   HealthScreens, HealthSummary, LabScreen, MedScreen, HealthPrivacyActivity
-├── brief/                    MorningBrief, Brief, PersonText (becomes the CheckIn job later)
-├── graph/                    the memory graph browser: MemoryGraph, GraphExplorer, MemoryScreens, FactWords
-├── home/                     KeptHome, HomeBento, TellKept
-├── settings/                 SettingsScreens, PrivacyScreens, ActionsScreen (activity log)
-├── genui/                    A2UI: KeptA2ui, GenUi, Dataset, and the A2UI health and lab surfaces
-├── demo/                     DemoMemoryLoader (used by Settings in the release app)
-└── launcher/                 unchanged (out of scope)
-src/debug/                    DebugHooks, MemoryDebug, CatalogTour, and the benchmarks (spike/ moves here)
-src/release/                  DebugHooks (does nothing)
-src/test/                     mirrors the main packages
-```
+**Built** (2026-11-29, tasks 57.1–57.6): package by feature (the usual layout for a one-module Android app), plus a `core` that knows no feature. The README's *Project layout* lists every package. Where it differs from the first plan:
+- **`agent/` keeps its name** (not `agents/`), so the phone tools and the Do Not Disturb worker didn't move.
+- **`capture/` and `launcher/` stay top-level.** The home-screen widget, the Quick Settings tile and the share target are found by class name, so moving them would remove a placed widget or tile.
+- **`chat/`, `retrieval/` and `pipeline/` keep their names.** Each was already one feature.
+- **The reminder and morning-brief workers stay where they were.** WorkManager stores worker class names, so a reminder already queued on a phone still fires.
+- **`config/` stays outside `core`.** Its `Policy` also holds the ranker's weights. `AiClient` reads only a small `ModelPolicy`.
+- **`AiClient` is split by feature.** Each feature has one `*Model.kt` with its prompts, answer schema and model calls, as `AiClient` extension functions. `AiClient` keeps the building blocks: `onDevice`, `cloud`, `cloudWithFallback`, `onDeviceText` and `cloudText`.
+- **Maya's demo notes reader is `demo/DemoNotes.kt`,** because the release build's demo memory uses it. The benchmarks and the model lab are in `src/debug`.
 
 **Rules**
 1. **A prompt or schema lives with the feature that uses it.**
    - The device prompt and `DeviceIntent` move to `agents/device/`, the health prompts to `health/`, the router prompt next to `Router`.
    - `core/ai` keeps only the client.
-2. **`core` imports no feature package**, and features don't import each other's `ui`. A unit test checks the imports.
+2. **`core` imports no feature package.** `CoreImportsTest` checks it.
 3. **Names tell things apart.**
-   - The A2UI lab and health surfaces become `LabSurface` and `HealthSurface`.
-   - `JobQueue` becomes `ProcessingQueue`. Its Room table keeps the name `Job`, so no database migration is needed.
+   - The A2UI builders are `HealthSurface`, `LabSurface` and `MedSurface`.
+   - `JobQueue` became `ProcessingQueue`. Its Room table keeps the name `Job`, so no database migration is needed. Room's schema history moved with the database to `app/schemas/app.kept.core.data.KeptDatabase`.
 
-**How to do it**
-- First commit the current work.
-- Then one commit that only moves files and fixes packages and imports, with no logic changes, so git shows renames.
-- After it: build both apps, all unit tests, and a smoke test on the phone. Splitting the biggest files (`HealthScreens` 877 lines, `GraphExplorer` 778, `ChatViewModel` 642) comes in later commits.
-
-**Watch out for**
-- **WorkManager stores worker class names.** Moving `ReminderWorker`, `MorningBriefWorker`, `EmbedWorker`, `OcrWorker` or `DndOffWorker` breaks work already queued on a phone. Re-enqueue reminders from the to-do table and the brief at start-up, or keep the old names working through a `WorkerFactory`.
-- **Exported activities** (`ShareActivity`, `HomeActivity`, `HealthPrivacyActivity`): keep their manifest names with an `activity-alias`, so share targets and shortcuts keep working.
-- **Benchmarks leaving `main`:** `MainActivity` starts `SpikeRunner`. That moves into the debug `DebugHooks`, like the other adb hooks.
+**How it was done**
+- Four commits on the `package-refactor` branch:
+  1. moves only (a check of the diff found no changed line besides packages, imports and class paths);
+  2. the `AiClient` split (the 14 prompts and 9 schemas checked against the old files);
+  3. the benchmarks to `src/debug`, the renames, and `CoreImportsTest`;
+  4. these docs.
+- Both apps, the unit tests and the on-device tests build. The release APK has no benchmark class.
 
 ## Sources
 

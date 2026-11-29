@@ -395,7 +395,7 @@ Estimate tokens as `chars / 4` (calibrate on Day 1).
 
 ### 6.5 Prompt design rules
 
-- Versioned in `ai/Prompts.kt` (`extract.v1`, `parse.v1`, `answer.v1`, `action.v1`, `receipt.v1`, `reflect.v1`, `deeplook.v1`); active version from Remote Config.
+- Versioned in `ai/Prompts.kt` (`extract.v1`, `parse.v1`, `answer.v1`, `action.v1`, `receipt.v1`, `reflect.v1`, `deeplook.v1`); active version from Remote Config. *(2026-11-29: each feature now keeps its prompts, with their versions, in its own `*Model.kt`, e.g. `retrieval/AskModel.kt`; see [agent-v2.md](agent-v2.md) §8.)*
 - Extraction prompt includes the note date (for relative dates), the fact taxonomy with one example each, and "quote must be copied exactly; if unsure, omit the fact".
 - Answer prompt: "Use only the numbered sources. Cite every claim as [n]. If the sources do not answer the question, reply exactly: NOT_FOUND." `NOT_FOUND` maps to the refusal UI (R7.4).
 - Reflect prompt: "Reason about patterns across weeks. Refer to people and things only by their tokens. Cite fact ids for every claim."
