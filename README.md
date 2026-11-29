@@ -34,6 +34,13 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
   <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with Add to calendar">
 </p>
 
+**See it:**
+- **Landing page:** [pramodthe.github.io/Kept](https://pramodthe.github.io/Kept/) (the source is in [`site/`](site/)), with Maya's memory as an interactive graph.
+- **Demo video (2:28):** [`site/assets/demo.mp4`](site/assets/demo.mp4): the app on a real Android phone, silent with captions, synthetic data.
+- **APK:** [Releases](https://github.com/pramodthe/Kept/releases/latest) (arm64, Android 12+, needs a phone with Gemini Nano; see [Setup](#setup)).
+
+<a href="site/assets/demo.mp4"><img src="site/assets/demo-poster.jpg" width="240" alt="The demo video: Maya's memory graph, with every fact linked to the words it came from"></a>
+
 ---
 
 ## Contents
@@ -500,6 +507,8 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 - **What we don't claim:** anonymity of topic. The cloud can learn that *someone* asked about spending. Redaction relies on names Kept knows.
 - **Free-tier quota:** cloud extraction can hit the Gemini API's per-minute limit. The queue then rests and carries on later.
 - **No medical claims.** Kept records what you wrote; it does not interpret health information.
+- **The ledger's recheck is strict, and finds older leaks.** It rechecks every payload ever sent against every name Kept knows *today*. On the reference phone it finds 419 characters, all in requests sent before memory had learned those names (lower-case places from Maya's notes such as "seafront" and "old boathouse", learned later); the requests sent after the 30 Nov fixes contain none. Until 30 Nov this headline was computed on the main thread and never finished, so it showed 0.
+- **Answers vary.** The same question can be answered by cloud Gemini in one run and fall back to the notes in another; the fallback runs on Gemini Nano, which can cite the wrong note (seen once on 30 Nov: "What do I need to do for Mum's 60th?" answered with an invoice note). Names learned from a sentence's opening verb ("Lent Jonah") still appear as extra people in the graph.
 
 ## Setup
 
@@ -538,7 +547,7 @@ git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywh
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 213 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 251 JVM tests:
    - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
@@ -614,6 +623,8 @@ testdata/maya/           the synthetic golden set
 | Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `fb-ailogic26vrt-3254` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
 | Removed in this branch (still in `main`) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
+| Context graph (branch `context-graph`) | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
+| Ask's memory agent | Google ADK for Kotlin with relate-memory's ADK memory service; every request sealed (names as tokens, health left out); typical answers 8–12 s on the reference phone; questions whose answer is in a health note are answered on the phone from the notes |
 | Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
 
 ## Disclosure
