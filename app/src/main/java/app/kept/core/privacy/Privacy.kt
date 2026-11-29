@@ -84,7 +84,9 @@ object Redactor {
         // entities never share a token because each list numbered its own ids from -1 (which made "Hotel Avenida" come
         // back as another name).
         val entities = scope.groupBy { it.canonical.trim().lowercase() }.values
-            .map { same -> same.first().copy(aliases = same.flatMap { it.aliases }.distinct(), relationship = same.firstNotNullOfOrNull { it.relationship }) }
+            // The spelling with capitals is the one put back ("Aunt Carol", not "aunt carol" from a voice note).
+            .map { same -> same.maxBy { e -> e.canonical.count(Char::isUpperCase) }
+                .copy(aliases = same.flatMap { it.aliases }.distinct(), relationship = same.firstNotNullOfOrNull { it.relationship }) }
             .mapIndexed { i, e -> e.copy(id = i.toLong()) }
         val counters = HashMap<String, Int>()
         val tokenOf = LinkedHashMap<Long, String>()

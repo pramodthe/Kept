@@ -19,7 +19,29 @@ object NameSpotter {
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
         "christmas", "easter", "mr", "mrs", "ms", "dr", "prof",
+    ) + setOf("feb", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu", "thurs", "fri")
+    // Days and months, written out or short: never a name, nor the end of one ("Oct-31 Oct").
+    private val DATES = setOf(
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "feb", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu", "thurs", "fri",
     )
+    /**
+     * Words that open a sentence before a name ("Called Daniel", "Hi Maya", "Lent Jonah my bike"): never part of the
+     * name, and never a name on their own.
+     */
+    private val OPENERS = setOf(
+        "hi", "hey", "hello", "dear", "thanks", "thank", "congrats", "please", "sorry", "okay",
+        "called", "rang", "phoned", "texted", "messaged", "emailed", "told", "asked", "chased", "pinged", "invited",
+        "thanked", "helped", "sent", "paid", "bought", "lent", "borrowed", "owed", "met", "saw", "visited", "gave", "got",
+        "took", "brought", "booked", "cancelled", "reminded", "call", "text", "email", "tell", "ask", "remind", "pay",
+        "buy", "send", "meet", "visit", "see", "ring",
+    )
+    // A run of more than this many capitalised words is a heading or a line of a scanned form, not a name.
+    private const val MAX_RUN = 4
+    // A stored name longer than this is a whole line an older rule took from a scanned form. (Looser than MAX_RUN:
+    // a real long name refused here would leave the phone unhidden.)
+    private const val MAX_STORED = 6
     /** Ordinary words, written in capitals or not ("IN", "OF", "The"): never a name on their own. */
     private val QUESTION_WORDS = setOf("which", "what", "where", "who", "whom", "whose", "when", "why", "how")
     private val ORDINARY = setOf(
@@ -29,6 +51,11 @@ object NameSpotter {
         "then", "than", "if", "when", "where", "who", "what", "which", "why", "how", "do", "does", "did", "has", "have",
         "had", "he", "she", "they", "them", "his", "her", "their", "our", "your", "you", "we", "me", "my", "up", "down",
         "out", "off", "via", "per",
+        // Words that scanned documents write with capitals: a label, never a name.
+        "desk", "level", "seat", "trust", "flat", "total", "card", "sample", "report", "test", "result", "results", "name",
+        "patient", "product", "serial", "warranty", "year", "directions", "invoice", "receipt", "ticket", "item", "items",
+        "price", "amount", "date", "page", "reference", "number", "account", "address", "unit", "dose", "tablet", "tablets",
+        "adult", "valid", "collected", "authorised", "contactless",
     )
 
     /**
@@ -38,7 +65,7 @@ object NameSpotter {
      */
     fun canBeName(text: String): Boolean {
         val t = text.trim()
-        if (t.length < 2 || t.lowercase() in ORDINARY) return false
+        if (t.length < 2 || t.lowercase() in ORDINARY || t.lowercase() in OPENERS) return false
         // "Which country", "What time": a question's opening words are never a name.
         if (t.substringBefore(' ').lowercase() in QUESTION_WORDS) return false
         // "IN Japan": an ordinary word in capitals came from a label or a shouted word, not from a name.
@@ -46,12 +73,31 @@ object NameSpotter {
     }
 
     /**
+     * Returns [text] as a name to hide, or null if it isn't one.
+     *
+     * Names picked up by an earlier, looser rule are tidied the same way as new ones: a word that opened the sentence
+     * is dropped ("Called Daniel" gives "Daniel"), so are ordinary words at either end ("Maya Hart collected" gives
+     * "Maya Hart"), and a run of more than six words (a line of a scanned form) is refused.
+     *
+     * @param text A name as found, e.g. "Called Daniel".
+     * @return The name, e.g. "Daniel"; null if nothing of it is a name.
+     */
+    fun tidy(text: String): String? {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            .dropWhile { it.lowercase() in OPENERS || it.lowercase() in ORDINARY || it.lowercase() in DATES }
+            .dropLastWhile { it.lowercase() in ORDINARY || it.lowercase() in DATES }
+        if (words.isEmpty() || words.size > MAX_STORED) return null
+        return words.joinToString(" ").takeIf(::canBeName)
+    }
+
+    /**
      * Returns the capitalised words and runs of words that stand inside a sentence, e.g. "Hotel Granvia" and "Anna"
      * in "My sister Anna booked the Hotel Granvia". Each once, in order, typed "name".
      *
      * A capitalised word that opens a sentence is taken only when it continues into a run ("Kyoto Station is big" gives
-     * "Kyoto Station"), because any sentence starts with a capital. Countries written as abbreviations (UK, USA) and
-     * days and months are left out. Empty if there are none.
+     * "Kyoto Station"), because any sentence starts with a capital; a word such as "Called" or "Hi" that opens the
+     * sentence is dropped from the run ("Called Daniel" gives "Daniel"). Countries written as abbreviations (UK, USA),
+     * days and months, and runs of more than four words (headings of scanned forms) are left out. Empty if there are none.
      */
     fun capitalised(text: String): List<Name> {
         val out = LinkedHashSet<String>()
@@ -59,8 +105,11 @@ object NameSpotter {
         var runOpensSentence = false
         var lastEnd = 0
         fun flush() {
+            // "Called Daniel": the verb that opens the sentence is not part of the name.
+            val words = if (runOpensSentence) run.dropWhile { it.lowercase() in OPENERS } else run.toList()
             // A lone word that opens a sentence is just a sentence start; a run of two or more is a name.
-            if (run.isNotEmpty() && !(runOpensSentence && run.size == 1)) out += run.joinToString(" ")
+            val loneStart = runOpensSentence && words.size == run.size && words.size == 1
+            if (words.isNotEmpty() && words.size <= MAX_RUN && !loneStart) out += words.joinToString(" ")
             run.clear()
         }
         for (m in WORD.findAll(text)) {
@@ -71,8 +120,8 @@ object NameSpotter {
             val inLabel = text.getOrNull(m.range.first - 1) == '_' || text.getOrNull(m.range.last + 1) == '_'
             val capital = word.first().isUpperCase() && word.lowercase() !in NOT_NAMES && word.length >= 2 &&
                 word.lowercase() !in ORDINARY && !inLabel
-            // A run continues only across plain spaces: "Anna, Tom" are two names.
-            if (run.isNotEmpty() && (gap.any { !it.isWhitespace() } || !capital)) flush()
+            // A run continues only across plain spaces: "Anna, Tom" are two names, and so are two lines of a form.
+            if (run.isNotEmpty() && (gap.any { !it.isWhitespace() || it in SENTENCE_END } || !capital)) flush()
             if (capital) {
                 if (run.isEmpty()) runOpensSentence = opens
                 run += word

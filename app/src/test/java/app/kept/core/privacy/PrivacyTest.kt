@@ -130,4 +130,10 @@ class PrivacyTest {
         assertEquals("Anna recommended Hotel Avenida in Lisbon; Ken hikes Mount Takao.",
             back.entries.fold(r.text) { acc, (token, name) -> acc.replace(token, name) })
     }
+
+    @Test fun theCapitalisedSpellingOfANameIsPutBack() {
+        val scope = listOf(ScopeEntity(-1, "person", "aunt carol", listOf("aunt carol")), ScopeEntity(-2, "person", "Aunt Carol", listOf("Aunt Carol")))
+        val r = Redactor.redact("Call aunt carol about Mum's lunch", scope)
+        assertEquals("Call Aunt Carol about Mum's lunch", app.kept.memory.NamesBack.restore(r.text, r.map.tokens))
+    }
 }
