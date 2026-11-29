@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
  * - `--ez catalog_tour true`: every card of the A2UI catalogue in Ask, for review (never saved).
  * - `--el trash_note <id>` / `--el purge_trashed <id>`: move a note to the trash, then delete it for good.
  * - `--es memory_add "<text>"`, `--ez memory_dump true [--es memory_ask "<question>"]`, `--ez memory_forget true`,
- *   `--el memory_drop_chat_since <epoch ms>`.
+ *   `--el memory_drop_chat_since <epoch ms>`, `--el note_edit <id> --es note_text "<text>"`.
  * - `--es memory_gold nano|cloud [--es memory_model <name>]`: the extraction gold set.
  * - `--ez memory_backfill true`: save every note that is not in memory yet.
  */
@@ -75,6 +75,12 @@ object DebugHooks {
                             cloudModel = { intent.getStringExtra("memory_model") ?: graph.policy.current.memoryModelName })
                     }
                 }
+            }
+            // --el note_edit <id> --es note_text "<text>": edits a note's text as the note page does (memory learns again).
+            intent.getLongExtra("note_edit", -1L).takeIf { it >= 0 }?.let { id ->
+                val text = intent.getStringExtra("note_text").orEmpty()
+                listOf("note_edit", "note_text").forEach(intent::removeExtra)
+                if (text.isNotBlank()) graph.scope.launch { graph.notes.updateText(id, text); android.util.Log.i("KeptDebug", "edited note $id") }
             }
             // --el memory_drop_chat_since <epoch ms>: removes the chat messages saved to memory from then on (after a test).
             intent.getLongExtra("memory_drop_chat_since", -1L).takeIf { it >= 0 }?.let { since ->
