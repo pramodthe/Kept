@@ -4,7 +4,6 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -14,7 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
+import app.kept.core.ui.LocalTokens
 import app.kept.AppGraph
 import app.kept.memory.KeptMemory
 
@@ -23,15 +24,23 @@ import app.kept.memory.KeptMemory
  * the words each came from (a note by its name, a chat by its date) and a timeline of what was learned when.
  *
  * The page is made on the phone from memory and shown offline: JavaScript runs in it, but it can't load anything from
- * the network, and links never leave it.
+ * the network, and links never leave it. It wears Kept's look (see [GraphSkin]), in Kept's light theme whatever the
+ * phone's setting, like the rest of the app.
  *
  * @param refresh Change it to load the page again, e.g. after memory learned something.
  */
 @Composable
 fun MemoryViewer(graph: AppGraph, modifier: Modifier = Modifier, refresh: Int = 0) {
-    val dark = isSystemInDarkTheme()
-    val page by produceState<Result<String>?>(null, dark, refresh) {
-        value = runCatching { graph.memory.use { it.graphHtml(KeptMemory.USER, title = "Kept's memory", theme = if (dark) "dark" else "light", embedded = true) } }
+    val tokens = LocalTokens.current
+    val page by produceState<Result<String>?>(null, refresh) {
+        // A second try: right after Kept restarts, the memory file can still be held by the process that just ended.
+        var result: Result<String> = Result.failure(IllegalStateException("not loaded"))
+        for (attempt in 1..3) {
+            result = runCatching { GraphSkin.apply(graph.memory.use { it.graphHtml(KeptMemory.USER, title = "Kept's memory", theme = "light", embedded = true) }, tokens) }
+            if (result.isSuccess) break
+            kotlinx.coroutines.delay(800L * attempt)
+        }
+        value = result
     }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (val p = page) {
@@ -47,13 +56,15 @@ fun MemoryViewer(graph: AppGraph, modifier: Modifier = Modifier, refresh: Int = 
                                 settings.blockNetworkLoads = true
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
+                                // Kept's page colour while the graph loads, instead of a white or black flash.
+                                setBackgroundColor(tokens.canvas.toArgb())
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
                                 }
                             }
                         },
                         update = { w ->
-                            if (w.tag != html.hashCode()) { w.tag = html.hashCode(); w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null) }
+                            if (w.tag != html.hashCode()) { w.tag = html.hashCode(); w.loadDataWithBaseURL(GraphSkin.BASE_URL, html, "text/html", "utf-8", null) }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
