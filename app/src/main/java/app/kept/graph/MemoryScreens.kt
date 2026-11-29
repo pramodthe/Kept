@@ -64,17 +64,24 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
     var hiddenKinds by remember { mutableStateOf(emptySet<String>()) }
     var labelCounts by remember { mutableStateOf(emptyList<Triple<String, Color, Int>>()) }
     var relCounts by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
+    var view by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("graph") }
 
     Column(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Memory", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
-                Text("${onScreen.first} nodes · ${onScreen.second} ${if (onScreen.second == 1) "relationship" else "relationships"}",
+                Text(if (view == "graph") "Everything Kept learned, and where it came from" else
+                    "${onScreen.first} nodes · ${onScreen.second} ${if (onScreen.second == 1) "relationship" else "relationships"}",
                     style = MaterialTheme.typography.bodyMedium, color = t.muted)
             }
         }
-        run {
+        // Two views: relate-memory's graph viewer, and a Cypher browser over the same memory.
+        androidx.compose.foundation.layout.Row(Modifier.padding(start = 16.dp, top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            StartChip("Graph", view == "graph") { view = "graph" }
+            StartChip("Cypher", view == "cypher") { view = "cypher" }
+        }
+        if (view == "graph") MemoryViewer(graph, Modifier.weight(1f)) else run {
             // A small graph browser over memory: a Cypher query, and the nodes and relationships it returns, as stored.
             var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MemoryQueries.presets.first().second) }
             var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MemoryQueries.presets.first().second) }
@@ -166,7 +173,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
                     }
                     else -> GraphExplorer(view, hiddenKinds,
                         neighbours = { id -> MemoryMap.of(app.kept.memory.MemoryQuery.run(graph.memory, MemoryQueries.NEIGHBOURS, mapOf("id" to id))) },
-                        onOpenMessage = { messageId -> scope.launch { graph.memoryIndex.byIds(listOf(messageId)).firstOrNull()?.noteId?.let(onOpenNote) } },
+                        onOpenMessage = { messageId -> scope.launch { graph.noteMemory.noteOfMessage(messageId)?.let(onOpenNote) } },
                         onSummary = { ex ->
                             labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, ns.first().color, ns.size) }.sortedByDescending { it.third }
                             relCounts = ex.edges.values.groupingBy { it.label }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }

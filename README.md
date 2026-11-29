@@ -10,6 +10,8 @@
 
 Every fact is backed by an exact quote from your own note.
 
+Every note and document is a **source** of that graph: edit a note and memory follows, delete it and memory forgets only what it taught. Ask, and a **Google ADK agent** answers from the graph in about 10 seconds, with every name hidden from the cloud and every request in a ledger you can read ([how it works](#architecture), [why Firebase](#firebase-what-it-does-here-and-why)).
+
 **Why hybrid, and why Kept needs both halves:**
 
 - **The phone does what must stay private, or must touch the phone.** Gemini Nano reads your raw notes and learns the names in them. Phone actions are understood and run on the phone too, so "turn on the flashlight" works at once, with no network.
@@ -34,6 +36,13 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
   <img src="docs/screenshots/docs-blood-test.png" width="200" alt="Find my blood test letter: the clinic letter with Add to calendar">
 </p>
 
+**See it:**
+- **Landing page:** [fb-ailogic26vrt-3254.web.app](https://fb-ailogic26vrt-3254.web.app/) on Firebase Hosting (the source is in [`site/`](site/)), with Maya's memory as an interactive graph.
+- **Demo video (2:28):** [`site/assets/demo.mp4`](site/assets/demo.mp4): the app on a real Android phone, silent with captions, synthetic data.
+- **APK:** [Releases](https://github.com/pramodthe/Kept/releases/latest) (arm64, Android 12+, needs a phone with Gemini Nano; see [Setup](#setup)).
+
+<a href="site/assets/demo.mp4"><img src="site/assets/demo-poster.jpg" width="240" alt="The demo video: Maya's memory graph, with every fact linked to the words it came from"></a>
+
 ---
 
 ## Contents
@@ -43,8 +52,8 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 - [Talking to Kept: five agents, one assistant](#talking-to-kept-five-agents-one-assistant)
 - [Health: meals, movement and goals](#health-meals-movement-and-goals)
 - [Cards: the component catalog](#cards-the-component-catalog)
-- [How Firebase AI Logic hybrid inference is used](#how-firebase-ai-logic-hybrid-inference-is-used)
-- [Architecture](#architecture)
+- [Architecture](#architecture): the big picture, one question end to end, the context graph, the ADK agent, the privacy layer
+- [Firebase: what it does here, and why](#firebase-what-it-does-here-and-why)
 - [Design system](#design-system)
 - [Benchmarks](#benchmarks-reference-device-synthetic-data)
 - [Privacy model and honest limits](#privacy-model-and-honest-limits)
@@ -304,9 +313,11 @@ Kept keeps a private health log next to your memory, and the assistant can talk 
 
 Estimates are for everyday tracking, not medical advice. Photo estimates can be 20–40% off, which is why every meal shows a range.
 
-### Memory: a graph browser
+### Memory: the graph, and a Cypher browser
 
-The graph screen is a small **graph browser over Kept's long-term memory**, in the manner of the Neo4j Browser: you write a Cypher query, and it draws the nodes and relationships that come back, exactly as they are stored.
+The Memory screen opens on **Graph**: relate-memory's own memory graph viewer, styled like the rest of Kept. People, places and things are linked by the facts about them. Tap one to see what memory knows and the exact words each fact came from (a note by its name, a chat by its date), with changed facts kept as history. Search, filter by kind or topic, and step the **timeline** back to see memory as it was after an earlier note. It runs offline in a WebView with network loads blocked. [Maya's graph](https://fb-ailogic26vrt-3254.web.app/graph/) is live on the landing page.
+
+**Cypher** switches to a small **graph browser over the stored graph**, in the manner of the Neo4j Browser: you write a Cypher query, and it draws the nodes and relationships that come back, exactly as they are stored.
 
 - **A Cypher box with Run.** It opens with the entities and the facts between them. Ready-made queries sit below it: Entities and facts, Messages and facts, Preferences, No longer true, Everything.
 - **The result is the graph.** A node is a circle coloured by its label (`Entity`, `Fact`, `Message`, `Preference`, `Conversation`…); a relationship is an arrow labelled with its stored type (`SUBJECT_OF`, `OBJECT`, `STATES`, `MENTIONS`…). A name is a property of a node; it is only used as the circle's caption.
@@ -355,83 +366,162 @@ Health, lab-report and medicine answers come with a card. The phone lays these o
 
 A tap inside a card (open a note, explain a result, set a repeat reminder) goes back to the phone as an event, where code decides what happens. A card saved in an old conversation that uses a component no longer in the catalogue is not drawn; its answer text stays.
 
-## How Firebase AI Logic hybrid inference is used
+## Architecture
 
-Every model call goes through Firebase AI Logic (`firebase-ai` + `firebase-ai-ondevice`) with an explicit `InferenceMode`. **Rule: raw text → `ONLY_ON_DEVICE`; anything that may reach the cloud is redacted first, or carries no personal content at all.**
+Kept is one Android app with no server of its own. Everything it knows lives in two files on the phone: a Room database (notes, documents, to-dos, the health log, the privacy ledger) and a **context graph** (`memory.rl`, an embedded graph database). The only things that leave the phone are model requests, and every one of them passes through one privacy layer first.
+
+### The big picture
+
+```mermaid
+flowchart TB
+  subgraph Phone["On the phone"]
+    direction TB
+    CAP["Capture<br/>text · voice · share · photos · PDFs"] --> Q[("Durable job queue<br/>Room")]
+    Q --> OCR["OCR, typing, embeddings<br/>(on the phone)"]
+    OCR --> SRC["Sources<br/>notes and documents · calendar · starred contacts"]
+    SRC --> SYNC["SourceSync<br/>save · learn a part at a time · forget"]
+    SYNC --> CG[("Context graph<br/>relate-memory · one graph file · Cypher<br/>sources · facts with quotes · history · preferences")]
+    ASK["Ask<br/>text or voice"] --> RT{"Router<br/>rules, then Gemini Nano"}
+    RT -->|memory| MA["Memory agent<br/>Google ADK + relate-memory"]
+    RT -->|find a document| DOC["Document finder<br/>typed fields + hybrid search"]
+    RT -->|phone action| DEV["Device agent<br/>rules · FunctionGemma · Nano<br/>validator · tiers · undo"]
+    RT -->|health| HL["Health agent<br/>code + Gemini Nano"]
+    RT -->|general| GEN["General agent<br/>clock · Gemini Nano"]
+    CG <--> MA
+    MA -.->|nothing found| NOTES["Notes search<br/>answers on the phone"]
+    subgraph PRIV["Privacy layer: the only way out"]
+      SEAL["CloudPayload.seal / PrivateModel<br/>names → tokens · health lines dropped · leak checks"]
+      LED[("Privacy ledger<br/>every request, word for word")]
+    end
+    SYNC -->|ordinary part| SEAL
+    MA --> SEAL
+    SEAL --> LED
+    NANO["Gemini Nano<br/>(AICore)"]
+    SYNC -->|health part, names| NANO
+    HL --> NANO
+    GEN --> NANO
+  end
+  SEAL -->|"text with names as tokens"| FB["Firebase AI Logic<br/>cloud Gemini · App Check"]
+  FB -->|"answer with tokens; names put back on the phone"| SEAL
+  RC["Firebase Remote Config<br/>model names, tuning"] -.-> Phone
+```
+
+### How one question is answered
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as You
+  participant R as Router (phone)
+  participant M as Memory agent (phone)
+  participant P as PrivateModel (phone)
+  participant F as Firebase AI Logic
+  participant G as Cloud Gemini
+  U->>R: "How much does Jonah owe me?"
+  R->>M: a memory question (rules)
+  M->>M: Gemini Nano checks the names in it<br/>closest matches from health notes? → answer on the phone instead
+  M->>P: ADK request: question + what memory recalled + last 6 turns + memory tools
+  P->>P: names → [PERSON_4] … · health lines dropped · leak checks · ledger entry
+  P->>F: sealed request (App Check token)
+  F->>G: generateContent
+  G-->>P: answer or a tool call, with tokens
+  P-->>M: names put back
+  M->>M: tool calls run on the phone graph (at most 3 rounds)
+  M-->>U: "Jonah owes you £60 … pay you back on the 28th" (cloud · names hidden)
+```
+
+### The context graph: every note is a source
+
+Kept's long-term memory is [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0, the author's open-source memory library, on an embedded Relate graph file (`memory.rl`, Cypher), built for Android arm64.
+
+- **Sources.** Every note and document is a *source* (`addSource`): searchable at once, then learned one part at a time (`learnSource`). Calendar events and starred contacts are sources too, each behind a switch in Settings (off by default). A `Connector` interface (`memory/sources/`) adds more; Gmail is the interface only so far.
+- **Facts quote their words.** A model proposes entities, facts and preferences; the library keeps a fact only if its evidence quote is found in the source's exact words. Each fact links to the source it came from.
+- **Memory follows your notes.** Editing a note forgets what its old text taught and learns the new text; a fact it had ended becomes current again. Deleting a note forgets only its facts (what something else also said stays). A source with an author (an email from Anna) never changes *your* facts or preferences. These six behaviours are checked on the phone by `SourceEvidenceTest`.
+- **Where learning runs.** A health source is learned by Gemini Nano on the phone. Any other part is learned by cloud Gemini after the phone has hidden every name in it. Learning runs in a WorkManager job and while Kept is on screen (Gemini Nano only runs in the foreground).
+- **The graph screen** is relate-memory's own viewer (`graphHtml`) in a WebView with network loads blocked, restyled to Kept's look from outside the library (`GraphSkin`): Maya's version is live on the [landing page](https://fb-ailogic26vrt-3254.web.app/).
+
+### Ask's memory agent: Google ADK + relate-memory
+
+The memory agent (`memory/adk/AdkMemoryAgent.kt`) is a **Google ADK for Kotlin** `LlmAgent` built from relate-memory's ADK memory service (`RelateMemoryService`):
+
+| Piece | What it does |
+|---|---|
+| Recall | ADK's `PreloadMemoryTool`: the 10 closest memories (facts, preferences, past answers, source parts, each named) go into the request before any tool call |
+| Tools | relate-memory's (`search_memory`, `get_entity_relations`, `get_entity_mentions`, `find_entities`, `get_preference_history`) and Kept's `find_documents` (typed, read-only; medical letters and prescriptions left out) |
+| Limits | a model wrapper applies them to every request: the last 6 chat turns, at most 3 rounds of tool calls, little "thinking" (ADK ignores requests changed in a callback, so they can't live there) |
+| Privacy | `PrivateModel` around ADK's Firebase model: every part sealed, health lines dropped, each request in the ledger, names put back in the answer and in tool arguments, a lighter model when the usual one is overloaded |
+| Learning | `remember()` saves the turn and a reasoning trace (for 👍/👎); it learns facts from the turn only when the message tells something ("I moved to Osaka"), not from a plain question |
+
+**When the cloud can't help, the phone answers.** If the closest matches are health notes (which the cloud never sees), or the cloud agent finds nothing, Ask answers from the notes on the phone instead: a hybrid search (vectors + full text + graph) over note pieces, answered with `[n]` citations. Health questions, and everything when cloud use is switched off, go to Gemini Nano.
+
+Typical answers take **8–12 s** on the reference phone; sealing a request takes under a second.
+
+### The privacy layer
+
+- **One door out.** Cloud-capable calls accept only a `CloudPayload`, whose constructor is private; `CloudPayload.seal()` is the only way to make one. The ADK agent's requests go through `PrivateModel`, which seals every part the same way.
+- **Which names are hidden.** Every person, place, organisation and health item in the graph, plus every name found in your words (Gemini Nano lists them on the phone, and a rule adds capitalised words it missed). Names are tidied first ("Called Daniel" is Daniel; "Desk lamp" is not a name), and each distinctive part of a name is hidden too ("Carol" of "Aunt Carol").
+- **Health stays on the phone.** `HealthGuard` drops every line that came from a health note, has a health word, names something only health notes mention, or is a preference filed under health.
+- **Leak checks block, not warn.** Before sending: no known name or name part (A1), no phone number, email, address or card number (A3), a size cap (A4). If one fails, the request is not sent and the ledger records it as stopped.
+- **The ledger.** Every request is recorded with its route and its exact payload, and **You → What left this phone** shows it. Its headline rechecks everything ever sent against every name Kept knows today (see the [honest limits](#privacy-model-and-honest-limits)).
+
+### Running on a phone
+
+- **Gemini Nano runs only while Kept is on screen** (AICore rejects background use), so learning that needs it (names for a cloud request, health sources) moves forward while Kept is open; the WorkManager job does the rest.
+- **The pipeline is durable:** notes are saved first, then processed by a Room job queue that survives process death and pauses when Nano's rate limit is hit.
+- **arm64-v8a only:** Gemini Nano's native libraries are built for it (this also halves the APK).
+
+Specs: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/design.md) · [`spec/agent-architecture.md`](spec/agent-architecture.md) · [`spec/agent-v2.md`](spec/agent-v2.md) (the context graph and the ADK agent).
+
+## Firebase: what it does here, and why
+
+### Why Firebase
+
+Kept had two hard requirements: **your raw words must stay on the phone**, and **some answers need a bigger model than the phone has**. Firebase AI Logic is the piece that makes both true in one app:
+
+- **One SDK, two models, chosen per call.** Firebase AI Logic's hybrid inference (`firebase-ai` + `firebase-ai-ondevice`) runs the same kind of request on **Gemini Nano on the phone** (through AICore) or on **cloud Gemini**, chosen per call with `InferenceMode`. Kept's privacy rule maps straight onto it: raw text is `ONLY_ON_DEVICE`, sealed text is `ONLY_IN_CLOUD`, answers over redacted pieces are `PREFER_ON_DEVICE`.
+- **No server to run, and nothing of yours stored on one.** The app calls Gemini through Firebase directly; there is no Kept backend holding keys or data. What reaches Google is only the sealed request, and the ledger shows each one.
+- **Only the real app can call.** App Check attests each request (the debug provider in this hackathon build, which the rules allow).
+- **Fix things without an update.** Remote Config switches the cloud models live (the free tier's `gemini-3.8-flash` is sometimes overloaded; the fallback `gemini-3.5-flash-lite` takes over) and tunes search, with a real-time listener.
+- **The agent framework speaks Firebase too.** Google ADK's Firebase model runs the memory agent on the same Firebase AI Logic instance, so App Check, Remote Config and the privacy wrapper apply to the agent as well.
+
+### What each Firebase product does
+
+| Firebase product | What Kept uses it for | Why |
+|---|---|---|
+| **AI Logic** (Gemini Developer API backend) | Every model call: Gemini Nano on the phone and cloud Gemini (`gemini-3.8-flash`, fallback `gemini-3.5-flash-lite`), structured output (`@Generable`), function calling and Google Search grounding on tap | Hybrid inference behind one API; no server |
+| **AI Logic on-device** (`firebase-ai-ondevice`) | Names, health, routing, phone commands, general questions, receipts, extraction of health notes | Raw words never leave the phone |
+| **App Check** | Attests the app on every AI Logic request | Only Kept can spend Kept's quota |
+| **Remote Config** | `memory_cloud_model`, `cloud_model_name`, `cloud_fallback_model`, `ondevice_model_option`, `ask_context_chars`, `ranker_weights` | Change models and tuning live, during judging too |
+| **Authentication** (anonymous) | A per-install identity, no account, no personal data | Config and quotas per install, without sign-up |
+| **Hosting** | The [landing page](https://fb-ailogic26vrt-3254.web.app/) (`site/`, `firebase.json`) | One command to publish |
+| *Not used* | Firestore, Storage, Analytics, Crashlytics | Nothing of yours is stored off the phone, and nothing tracks you |
+
+### How Firebase AI Logic hybrid inference is used
+
+Every model call goes through Firebase AI Logic with an explicit `InferenceMode`. **Rule: raw text → `ONLY_ON_DEVICE`; anything that may reach the cloud is sealed first, or carries no personal content at all.**
 
 | Task | Input | Route | Output |
 |---|---|---|---|
-| Memory: list the names in a new note | raw note | `ONLY_ON_DEVICE` | `SpottedNames` (`@Generable`) |
-| Memory: extract entities, relations, preferences | note with every name replaced by a token | `ONLY_IN_CLOUD` (`gemini-3.8-flash`, lowest thinking level) | JSON, names put back on the phone |
-| Memory: the same, for a note that mentions health, or with cloud organising off | raw note | `ONLY_ON_DEVICE` | `MemExtraction` (`@Generable`) |
+| Memory: list the names in a new source part or question | raw text | `ONLY_ON_DEVICE` | `SpottedNames` (`@Generable`) |
+| Memory: learn a part of a note or document | the part with every name replaced by a token | `ONLY_IN_CLOUD` (`gemini-3.8-flash`, lowest thinking level) | entities, facts, preferences as JSON; names put back on the phone |
+| Memory: learn a part of a health note, or with cloud organising off | raw text | `ONLY_ON_DEVICE` | `MemExtraction` (`@Generable`) |
+| **Memory agent** (Ask) | the question, what memory recalled, the last 6 turns and tool results, all sealed by `PrivateModel` | `ONLY_IN_CLOUD` through ADK's Firebase model, up to 3 tool rounds | answer; names put back on the phone |
+| Memory agent on the phone (cloud off, health, or the cloud failed) | raw question + memory | `ONLY_ON_DEVICE` | text |
+| Answer from the notes (when memory finds nothing) | **redacted** numbered pieces of your notes | `PREFER_ON_DEVICE` (on the phone for health notes) | text with `[n]` citations |
 | Structure a receipt photo | OCR text + **bitmap** | `ONLY_ON_DEVICE` | `ReceiptFields` |
 | Parse a question | raw question | `ONLY_ON_DEVICE` | `ParsedQuery` |
-| Propose an action | raw request | `ONLY_ON_DEVICE` | `AgentCall` → validated on-device |
 | **Route a message** (only when rules can't) | raw message | `ONLY_ON_DEVICE` | `RouteDecision`: device / memory / health / general |
-| **Understand a phone command** | raw request | `ONLY_ON_DEVICE` | `DeviceIntent` (structured output stands in for function calling, which isn't supported on-device) → validated on-device |
+| **Understand a phone command** | raw request | `ONLY_ON_DEVICE` | `DeviceIntent` (structured output stands in for function calling, which isn't supported on-device) → validated on the phone |
+| **Phone command, cloud fallback** (on tap) | **redacted** request + `FunctionDeclaration`s | `ONLY_IN_CLOUD` | a native function call, arguments restored and validated on the phone |
 | **General question** | raw message (+ the last two exchanges) | `ONLY_ON_DEVICE` | text |
-| **Phone command, cloud fallback** (on tap) | **redacted** request + 22 `FunctionDeclaration`s | `ONLY_IN_CLOUD` | a native function call, arguments restored and validated on the phone |
-| **Web search** (on tap) | **redacted** question + the date and your time zone; `Tool.googleSearch()` | `ONLY_IN_CLOUD` | text grounded on Google Search, with sources and Search suggestions; names restored on the phone |
-| **Estimate a meal photo** | the **photo only** (downscaled, no location data) + a fixed prompt | `ONLY_IN_CLOUD`, Nano `ONLY_ON_DEVICE` as fallback | `FoodAnalysis` (items, kcal range, macros) → checked on the phone |
+| **Web search** (on tap) | **redacted** question + the date and your time zone; `Tool.googleSearch()` | `ONLY_IN_CLOUD` | text grounded on Google Search, with sources; names restored on the phone |
+| **Estimate a meal photo** | the **photo only** (downscaled, no location data) + a fixed prompt | `ONLY_IN_CLOUD`, Nano `ONLY_ON_DEVICE` as fallback | `FoodAnalysis` → checked on the phone |
 | **Estimate a typed meal** | **redacted** description | `ONLY_IN_CLOUD`, Nano as fallback | `FoodAnalysis` |
 | **Health question** | your health log, summarised in code | `ONLY_ON_DEVICE` | text |
-| Answer a question | **redacted** numbered pieces of your notes, plus what memory knows (facts, what changed, the recent chat) | `PREFER_ON_DEVICE` | text with `[n]` citations |
 
-Every answer and fact shows a badge with `response.inferenceSource` (**On-device** / **Cloud · redacted**).
+Every answer shows where it was made (**Answered on this phone** / **cloud Gemini, names hidden**), from `response.inferenceSource`.
 
-Alongside Firebase AI Logic, phone commands can also use **FunctionGemma 270M** on Google's LiteRT-LM runtime (on-device, optional). Gemini Nano on Android has no function calling, so this gives Kept real on-device function calling for the most common phone actions.
-
-The privacy rule is enforced by the type system: cloud-capable calls accept only a `CloudPayload`, whose constructor is private. The only way to get one is `CloudPayload.seal()`, which:
-- pseudonymises names (`[PERSON_1]`), including any distinctive part of one written on its own ("Carol" of "Aunt Carol");
-- turns PII into reversible tokens (`[PHONE_1]`);
-- runs leak assertions: A1 no known alias or name part, A3 no PII, A4 a size cap.
-
-The names to hide are every entity in memory plus every name found in your notes (Gemini Nano lists them on the phone; a rule adds capitalised words it missed).
-
-If an assertion fails, the call is **blocked** and recorded in the ledger. Names are restored on the phone after the answer comes back.
-
-## Architecture
-
-```mermaid
-flowchart LR
-  subgraph Phone["Android phone (everything below stays on device)"]
-    C[Capture<br/>text · voice · share · photo] --> Q[(Durable job queue<br/>Room)]
-    Q --> CH[Pieces of the note<br/>FTS4 · vectors in Room]
-    Q --> NS[Gemini Nano<br/>lists the names in the note]
-    NS --> P[Redactor + leak assertions<br/>CloudPayload.seal]
-    NS -->|health note, or cloud organising off| XN[Gemini Nano<br/>extracts on the phone]
-    XN --> EV[relate-memory<br/>keeps a fact only if its quote is in the note]
-    EV --> MG[(Memory graph<br/>one Relate file · Cypher)]
-    A[Ask · text or voice] --> RT{Router<br/>rules + Nano}
-    RT -->|memory| MA[relate-memory agent<br/>cloud Gemini with memory tools, names hidden<br/>or Nano on the phone for health]
-    MG <--> MA
-    MA --> MAN[Answer + tool calls + reasoning trace]
-    RT -->|find a note| R[Hybrid ranker<br/>vector + FTS over note pieces]
-    RT -->|device| DV[Device agent<br/>rules · FunctionGemma · Nano<br/>validator · tiers · undo]
-    DV --> OS[Android<br/>torch · clock · calendar · intents]
-    RT -->|general| GN[General agent<br/>clock + Nano on the phone<br/>web search on tap]
-    RT -->|health| HL[Health agent<br/>log · Health Connect · targets in code<br/>Nano over the health log]
-    R --> N[Answer · PREFER_ON_DEVICE]
-    HL --> UI[A2UI → native Compose catalog<br/>health · lab · medicine cards]
-    UI --> AG[Agent / calendar / notes<br/>confirm · audit · undo]
-    N -. "cloud fallback" .-> P
-    P --> L[(Ledger)]
-  end
-  DV -. "on tap, redacted" .-> P
-  GN -. "on tap, redacted" .-> P
-  HL -- "meal photo only" --> F
-  P -- "text with names as tokens" --> F[Firebase AI Logic<br/>cloud Gemini]
-  F -- "facts, names put back on the phone" --> EV
-  F -. "App Check" .- P
-```
-
-- **Pipeline:** notes are saved first, then processed by a durable Room job queue (it survives process death and uses dedupe keys). Gemini Nano only runs while the app is in the foreground (AICore rejects background use), so a `ForegroundDrainer` drains the queue then. Nano enforces a burst rate limit; the queue pauses and resumes automatically.
-- **Long-term memory:** [relate-memory](https://github.com/pramodthe/relate-memory) on an embedded **Relate** graph file (`memory.rl`, Cypher), built for Android arm64. Every note and chat turn is saved as a message, searchable by meaning. Facts are graph nodes with an evidence quote checked against the message; a changed or corrected fact ends the old one and keeps it as history. Ask's questions about your life are answered by the library's own agent: cloud Gemini (names hidden, health notes left out) calls memory tools such as `get_entity_relations` and `search_memory`, or Gemini Nano answers on the phone without tools for anything about health. Every answer shows the tool calls that found it, and the library records a reasoning trace, so a thumbs-down can show the facts it relied on. See [`docs/ontology.md`](docs/ontology.md) and [`docs/extraction-pipeline.md`](docs/extraction-pipeline.md).
-- **Model proposes, code verifies:** a model proposes facts; the memory library keeps only those whose evidence quote is found in the message. The reply's names are put back in the note's own spelling first ("Tom", not "Tom Reed"), so the quote still matches.
-- **Cards:** described [above](#cards-the-component-catalog).
-- **Agent:** the model only picks a tool and copies phrases. On-device code checks the allowlist, resolves dates in device time, shows a preview to confirm, executes in a transaction, and writes an audit entry with an undo payload.
-
-Spec: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/design.md) · [`spec/agent-architecture.md`](spec/agent-architecture.md).
+Alongside Firebase AI Logic, phone commands can also use **FunctionGemma 270M** on Google's LiteRT-LM runtime (on-device, optional): Gemini Nano on Android has no function calling, so this gives Kept real on-device function calling for the most common phone actions.
 
 ## Design system
 
@@ -500,6 +590,8 @@ Measured on a realme GT 7 Pro (Snapdragon 8 Elite, Gemini Nano 4 Fast via `STABL
 - **What we don't claim:** anonymity of topic. The cloud can learn that *someone* asked about spending. Redaction relies on names Kept knows.
 - **Free-tier quota:** cloud extraction can hit the Gemini API's per-minute limit. The queue then rests and carries on later.
 - **No medical claims.** Kept records what you wrote; it does not interpret health information.
+- **The ledger's recheck is strict, and finds older leaks.** It rechecks every payload ever sent against every name Kept knows *today*. On the reference phone it finds 419 characters, all in requests sent before memory had learned those names (lower-case places from Maya's notes such as "seafront" and "old boathouse", learned later); the requests sent after the 30 Nov fixes contain none. Until 30 Nov this headline was computed on the main thread and never finished, so it showed 0.
+- **Answers vary.** The same question can be answered by cloud Gemini in one run and fall back to the notes in another; the fallback runs on Gemini Nano, which can cite the wrong note (seen once on 30 Nov: "What do I need to do for Mum's 60th?" answered with an invoice note). Names learned from a sentence's opening verb ("Lent Jonah") still appear as extra people in the graph.
 
 ## Setup
 
@@ -538,7 +630,7 @@ git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywh
    - Add it to the phone in one of two ways:
      - Kept → **You → Add the FunctionGemma model**; or
      - `adb push mobile_actions_q8_ekv1024.litertlm /sdcard/Android/data/app.kept/files/models/`.
-4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 213 JVM tests:
+4. **Tests:** `./gradlew :app:testDebugUnitTest` runs 251 JVM tests:
    - health: calorie targets and the safe floor, the meal-estimate checks, health message rules and routing;
    - document reading and typed retrieval;
    - device rules, the device validator and router rules;
@@ -574,7 +666,11 @@ app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (
   agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor,
                          DeviceAgent, FunctionGemma (LiteRT-LM)
   memory/                relate-memory: the one memory file, KeptChatModel (Gemini Nano, or cloud Gemini with names
-                         hidden), MemoryAgent (Ask's tool-calling agent), note ingestion, Cypher queries
+                         hidden, through MemoryModels), MemoryAgent (cloud on ADK, or Nano on the phone), Cypher queries
+  memory/sources/        the context graph's sources: Connector, SourceSync (save, forget, learn a part at a time),
+                         notes and documents, calendar and starred contacts (Settings switches), the learning job
+  memory/adk/            Ask's memory agent on Google ADK with relate-memory's RelateMemoryService; PrivateModel
+                         (names hidden, health left out, ledger); find_documents
   chat/                  the assistant: ChatViewModel (each message to the right agent), AskScreen (layout only),
                          the turn cards, the saved conversation
   retrieval/             hybrid ranker over note pieces, AskEngine, answer verifier, DocFinder (typed document retrieval)
@@ -584,7 +680,8 @@ app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (
   health/                Health (meals, weight, answers), HealthMath (targets, energy), FoodCheck (estimate checks),
                          HealthRules, HealthContext (the log for Nano), lab-report and prescription parsers;
                          ui/ (the Health screen, the meal card, the health answer card)
-  graph/                 the memory browser: MemoryScreens (Cypher), GraphExplorer (Neo4j-style explorer)
+  graph/                 the Memory screen: MemoryViewer (relate-memory's graph viewer) + GraphSkin (Kept's look for it),
+                         MemoryScreens (Cypher), GraphExplorer (Neo4j-style explorer)
   genui/                 A2UI: compile, the catalog and surface host (KeptA2ui), health / lab / medicine surfaces, the brief
   home/                  Home, the bottom bar, the mascot
   settings/              You: settings, privacy, the activity log
@@ -592,6 +689,8 @@ app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (
   launcher/              Kept Home (the optional launcher)
 Each feature keeps its prompts, answer schema and model calls in one *Model.kt next to its code.
 app/src/debug/           adb test hooks (DebugHooks), memory checks, the catalogue tour, the benchmarks and model lab
+site/                    the landing page (static, no network requests), with Maya's interactive graph and the demo video;
+                         served by Firebase Hosting (firebase.json) and on the gh-pages branch
 docs/                    how a note becomes memory, what memory may store, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks
@@ -610,6 +709,8 @@ testdata/maya/           the synthetic golden set
 | Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `fb-ailogic26vrt-3254` |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
 | Removed in this branch (still in `main`) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
+| Context graph (branch `context-graph`) | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
+| Ask's memory agent | Google ADK for Kotlin with relate-memory's ADK memory service; every request sealed (names as tokens, health left out); typical answers 8–12 s on the reference phone; questions whose answer is in a health note are answered on the phone from the notes |
 | Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
 
 ## Disclosure

@@ -1,6 +1,6 @@
 # Kept agent v2: ADK, context graph and autonomous jobs
 
-> Status: **proposed** (2026-11-29), not built. Requirements **R32–R37** in [`requirements.md`](requirements.md); tasks **56–68** in [`tasks.md`](tasks.md) (Phase 8). It replaces the on-device agent loop of R29 and extends R25 (context graph), R27 (nudges) and R31 (device actions). The phone-tool design it builds on is in [`agent-architecture.md`](agent-architecture.md).
+> Status: **partly built** (2026-11-29, branch `context-graph`): the context graph from notes, documents, calendar and starred contacts (§3.2), and Ask's memory agent on Google ADK with relate-memory's memory service (§3.1). The durable jobs, autonomy levels, health watches and decision traces (§3.3–§3.6) are still proposed. Requirements **R32–R37** in [`requirements.md`](requirements.md); tasks **56–68** in [`tasks.md`](tasks.md) (Phase 8). It replaces the on-device agent loop of R29 and extends R25 (context graph), R27 (nudges) and R31 (device actions). The phone-tool design it builds on is in [`agent-architecture.md`](agent-architecture.md).
 >
 > Phasing follows dependencies, not dates.
 
@@ -16,6 +16,18 @@
 | 4 | Long-running work | **Durable jobs with an explicit step**, saved on the phone, never "remembered" in chat history (the pattern in Google's [long-running agents post](https://developers.googleblog.com/build-long-running-ai-agents-that-pause-resume-and-never-lose-context-with-adk/)). | Over days, a model reading chat history invents steps that never happened ("the dose was taken"). A stored step can't drift. |
 | 5 | Running "all the time" | **Kept sleeps; Android wakes it** (exact alarms, WorkManager, notification taps, content changes). The only always-running part is the opt-in fall watch (a foreground service with a permanent notification). | Android pauses and then closes background apps. Always-on assistants either run on a server or are woken on a schedule; a server would take the user's data off the phone. |
 | 6 | Who decides urgent and health things | **Rules in code.** Models only phrase messages and plan. | Rules run in the background without a model (Gemini Nano is foreground-only), keep health data on the phone, and behave the same every time. |
+
+### Made (by the user, 2026-11-29, second round: the context graph)
+
+| # | Question | Decision |
+|---|---|---|
+| 7 | Which relate-memory | **The pinned 0.2.0 packages** (`relate-memory-android`, `relate-memory-adk`) from relate-memory's own Maven folder. Building from its repo stays possible with `relateMemory.dir` in `local.properties`. |
+| 8 | Memory user | **One memory across apps** (`shareAcrossApps = true`): the agent's memory user is `"me"`, the same one every source is saved under. Checked at run time. |
+| 9 | Learning from the chat | **Yes, for the memory agent's turns** (its `remember()` saves and learns from each turn). Phone commands, health, general answers and notes-search answers stay out of memory's chat. |
+| 10 | Chat history to the cloud | **The last 6 turns**; older ones come back through memory's search. |
+| 11 | Contacts | **Starred contacts only**, learned: name, nicknames, work and birthday. No numbers or emails. |
+| 12 | Kept's own tools for the agent | **`find_documents`** (typed, read-only). Actions stay with the router, so their tiers apply. |
+| 13 | Migration | **`memory.forget()` once** if memory still holds notes the old way, then every note is added again as a source. |
 
 ### Pending (the user's call)
 
@@ -69,47 +81,33 @@ fall sensor ─┘                              │ every action
                       AGENT MEMORY: chat · entities · facts · preferences · reasoning traces
 ```
 
-### 3.1 ADK agent with relate-memory (R32)
+### 3.1 ADK agent with relate-memory (R32): built
 
-ADK takes over the loop that relate-memory's `Agent.handleTurn` runs today, and calls the same library functions:
+Ask's cloud memory agent is an ADK `LlmAgent` made from relate-memory-adk's `RelateMemoryService` (`memory/adk/AdkMemoryAgent.kt`), from the three parts the library documents:
 
-| Piece | ADK side | relate-memory call (exists today) |
-|---|---|---|
-| Tools | Six `FunctionTool`s, generated from the shared tool definitions | `MemoryTools.call(name, argumentsJson, step)` → result plus `touched`, `found` and `usedFacts` |
-| Context | Before the model runs (instruction provider or before-model callback) | `memory.getContext(user, session, question, …)`, put into the system prompt as `Agent.systemPrompt` does |
-| Saving the turn | After the agent finishes | `shortTerm.addMessage(…)` for the question and the answer; `markUseful(calls, question, answer)`; `recordTurn(…)` → trace id |
-| Privacy | A model wrapper around the Firebase model | Kept's `CloudPayload.seal` and `NamesBack.restore` (names → tokens and back; tool arguments restored before a tool runs); `HealthGuard.strip` on everything sent |
-| Phone path | Unchanged: health questions, cloud off or cloud failure | relate-memory `Agent(useTools = false)` with Gemini Nano |
+| Piece | What it is |
+|---|---|
+| Instruction | Kept's own ("a private assistant that remembers the user's life…", how to treat name tokens) + the service's memory guidance, dated each turn (`agentInstruction`) |
+| Recall | ADK's `PreloadMemoryTool`: each turn, what memory knows about the question goes in the prompt (facts, preferences, past answers, earlier messages and the user's sources, named, e.g. note "Kyoto trip") |
+| Tools | Memory's own (`service.tools(includeSummary = false)`: the summary tool would call memory's model outside the privacy wrapper) + Kept's `find_documents` (typed document search, read-only, medical letters and prescriptions left out) |
+| Learning | The service's `remember()` as the after-agent callback: the turn is saved to memory's "chat", learned from (one extraction call per message, through Kept's privacy layer), and recorded as a reasoning trace; the trace id feeds 👍/👎 |
+| Chat | `openSession` starts the ADK session with the chat's earlier turns from memory; a before-model callback keeps the last 6 turns |
+| Limits | After 3 rounds of tool calls, tool calling is off and the model must answer; at most 5 model calls a run; a round's tool calls run one after another |
+| Model | `PrivateModel` around ADK's Firebase model: names hidden in every part (instructions, recalled memory, tool calls and results), health lines dropped, leak checks, each request in the ledger, names put back in the reply and in tool arguments, a lighter model when overloaded |
 
-```kotlin
-// Shape only; method names follow ADK for Kotlin once the trial (task 58) has read its sources.
-val memoryAgent = LlmAgent(
-    name = "memory",
-    model = PrivateModel(FirebaseGemini(policy.memoryModel), seal, restore, healthGuard),  // names hidden, health stripped
-    instruction = { ctx -> systemPrompt(today(), memory.getContext(USER, CHAT, ctx.question)) },
-    tools = RelateMemoryTools.from(toolSpecs, memoryTools),                                   // the six tools, in-process
-    afterAgent = { turn -> saveAndTrace(turn) },                                              // messages + reasoning trace
-)
-```
+Unchanged: health questions, the cloud switched off, and a failed or empty cloud answer go to Gemini Nano on the phone (relate-memory's agent without tools). Removed: the old cloud loop and its text tool protocol.
 
-**What stays Kept's own code:** the rules-first router (no model when the rules decide), the phone tools with their tiers, the privacy layer, the job engine (§3.3) and the health rules.
-
-**ADK sub-agents:**
-- `memory`, as above.
-- `general`: the clock and Google Search grounding.
-- `jobs-planner`: turns "remind me before the dentist and help me prepare" into job proposals, which the user confirms.
-
-The phone tools are offered to the cloud model as ADK tools only through a wrapper that returns a *proposal*. They never execute from the model directly.
-
-**To verify in the trial (task 58):**
-- ADK for Kotlin's minimum Android version against Kept's (Android 12, API 31), and Kotlin and Gradle compatibility.
-- How much it adds to the APK.
-- The callback names in Kotlin.
-- That the Firebase backend takes a wrapped model.
-- That native function calling works with token names in arguments.
-- Note: the ML Kit (Gemini Nano) backend can't call tools yet.
+**Measured on the reference phone (test data):** right answers to "Where does my sister live?", "What hotel did Anna recommend?" and "I moved to Osaka last week. Where do I live now?" (the last one also ended "user RESIDES_AT Tokyo"). Each turn took 14–19 s, including learning from the turn before the reply shows. Moving the learning after the reply is a possible next step. The release APK is about 14 MB larger with ADK (R8 is off).
 
 ### 3.2 Context graph from data (R33)
+
+> **Built (2026-11-29), on relate-memory 0.2.0's sources.** `addSource` / `learnSource` / `deleteSource` / `sources` give every note, document, email or record its own source: searchable at once, learned a part at a time, each fact quoting its words; an edited source forgets what its old text taught, a deleted one forgets what only it taught (a fact it had ended is current again), and a source with an author never changes the user's own facts or preferences. Kept's side (`memory/sources/`):
+> - `Connector` (one interface: items with id, text, kind, title, author, date, health) and `SourceSync` (put, remove, sync, learn one part at a time; health sources on the phone only; Kept's rest and give-up rules).
+> - Connectors: notes and documents (always), the calendar and starred contacts (each behind a Settings switch, off by default; text the user wrote, e.g. "Calendar: Dinner with Anna at Gion, Friday 4 December 2026, 19:00–21:00."). Gmail: the interface only. Health Connect: later.
+> - Learning runs in a WorkManager job and in the foreground drainer (Gemini Nano, which checks names before a cloud call and learns health sources, works only in the foreground).
+> - The typed records below (LabResult, Medication…) are not built: they need L2/L3. The Room search (pieces, embeddings, typed document fields) stays for typed document lookup, choosing a note for a command, and answers when the agent can't run.
+>
+> The design below is the full plan.
 
 ```
 Document {kind: note|letter|lab_report|prescription|receipt|photo, title, createdAt, noteId} ──HAS_CHUNK──▶ Chunk
@@ -252,6 +250,16 @@ Precedents adjust timing ("you usually take it by 8:45, so escalate at 8:50") an
 - Gemini Nano is used only while Kept is on screen (AICore rule).
 - Every automatic action is in the Activity log and the decision traces.
 
+**What leaves the phone today (checked in the ledger of the phone run, 2026-11-29):**
+
+| Request | When | What is sent | Ledger |
+|---|---|---|---|
+| Learning a source part or a chat message (cloud) | Each part of a note, document, event or contact; each message of a memory-agent turn | relate-memory's extraction instructions, what memory knows that matters (entities, facts, preferences), and the one part or message: every known name a token (e.g. `I live in [NAME_1]`), phone numbers and emails tokens too | feature `memory` |
+| The memory agent (cloud) | Each model call of a turn (one, or more with tool calls) | Kept's instruction and the memory guidance; what memory recalled (facts, preferences, past answers, earlier messages, source parts, each named); the last 6 turns; the question; tool calls and results: names tokens, health lines dropped | feature `ask` |
+| Nothing | A source about health, the name check, the phone agent, phone commands | Learned or answered by Gemini Nano on the phone | none |
+
+In the run, 13 requests left the phone (9 learning, 4 agent); none held a name or health word of the test data. The only real name in any payload was "Anna" in relate-memory's own extraction instructions, which use it as an example name.
+
 ## 4. Android constraints
 
 | Constraint | Effect on the design | Checked? |
@@ -277,6 +285,7 @@ Following the blog post's advice: nobody waits two weeks to test a job. Jobs are
 | B15.3 | Lab rules on synthetic series (no real data) | Every out-of-range or 3-in-a-row trend flagged, nothing else |
 | B15.4 | Fall detector on recorded motion: phone drops, sitting down hard, simulated falls | Report true and false alarms honestly; tune thresholds |
 | B15.5 | On the phone: each job kind end to end, with Kept closed and after a reboot | Fires on time (± 1 min with exact alarms), buttons work with Kept closed |
+| B15.6 | Sources and privacy on the phone (`SourceEvidenceTest`, scripted model, no network): a move ends the old home; editing it out brings it back; deleting a note removes only its facts; an email from Anna never changes the user's facts; names never reach the cloud model; health is learned on the phone | **6/6 pass** (2026-11-29). A phone run with test data confirmed the same through the app, and the ledger showed every request sealed |
 
 ## 6. Proposed relate-memory changes (for the library owner)
 
@@ -293,14 +302,28 @@ relate-memory is public and generic: none of this names Kept. Each change goes i
 
 Kept's side (tasks 58–68) is written against these interfaces. Until L1–L4 exist, Kept keeps documents and records in Room and links them by entity name.
 
+**Status with relate-memory 0.2.0 (2026-11-29):**
+- **L1 done** as *sources* (`addSource` with kind, title and author; parts; forgetting on edit and delete). Kept uses it.
+- **L6 done** as `relate-memory-adk` (`RelateMemoryService`). Kept uses it.
+- **L2 open:** the library says structured records are better written as facts directly; until then Kept sends calendar events and contacts as one-line text sources.
+- **L3, L4, L5 open.**
+
+**Found while building on 0.2.0 (proposals, not changed):**
+- **L7: give up on a part.** A part whose model call fails stays pending for ever; Kept keeps its own attempt counts and skips a source after 6 failures or a refusal, per run. A way to mark a part as failed (and list them) would let every app stop retrying a refusal.
+- **L8: a tool-round limit in the ADK service.** `agent()` has no limit on tool rounds (ADK's default allows 500 model calls); Kept builds its own `LlmAgent` to add one. An option on `agent()` would help.
+- **L9: the summary tool's model.** `summarize_conversation` calls the Memory's own model, outside the agent's model; an app with a privacy wrapper on the agent's model has to leave it out. Letting it use the agent's model, or saying so in its doc, would help.
+- **L10: the graph viewer on a phone.** Kept restyles it from outside (`GraphSkin`: CSS variables, Kept's chips, controls that wrap). What CSS can't reach: dense neighbourhoods collapse into a cluster (layout spacing and collision); the overview says "`<user id>`'s memory" (a display name option would help); the controls' phone layout (filters and legend wrap rather than scroll out of sight) could be the default; documenting the CSS variables as a supported theming surface would keep app skins from breaking.
+- **L11: extraction names from sentence starts.** A small model learns "Lent Jonah" or "Paid Priya" as people ("Lent Jonah £60 last Tuesday"); the agent then can't connect the note to Jonah. Kept tidies names before sealing, but the junk entities stay in the graph (the viewer even flags them "same?"). A rule in the extraction prompt, or merging such an entity into the name after the verb, would fix it at the source.
+- **ADK (not the library): a before-model callback's changed request is ignored** by ADK for Kotlin 1.6.0, so limits set there never apply. Kept applies its limits in a wrapper around the model instead.
+
 ## 7. Phases
 
-0. **Package refactor** (task 57, §8): moves only, no behaviour change. It goes first so the new code lands in its final place.
-1. **ADK trial** (58): the memory agent on ADK behind a setting; B15.1. Gate: go or no-go.
+0. **Package refactor** (task 57, §8): done (merged).
+1. **ADK agent** (58): done. Built on relate-memory-adk's service rather than as a separate trial (§3.1); phone checks in §5.
 2. **Job engine** (59): Room table, runner, wake-ups, reboot, fake-clock tests (B15.2).
 3. **Reminders v2** (60): on time, with Call, Text, Snooze and Done buttons.
 4. **Medicine and appointment jobs** (61), with decision traces and Why? (62).
-5. **Context graph import** (63–64): documents and typed records. Depends on L1–L3, or the Room stand-in.
+5. **Context graph import** (63–64): **63 done** (notes and documents as sources, with migration). **64 partly done**: calendar and starred-contacts connectors, the `find_documents` context tool; typed records (LabResult, Medication, Appointment), Health Connect and the other context tools wait for L2/L3.
 6. **Lab checks** (65), **check-ins** (66), **scheduled sending** (67, after D1 and D2), **fall watch** (68, after D5).
 
 ## 8. Code layout (refactor, task 57)

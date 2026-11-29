@@ -11,9 +11,11 @@ import kotlinx.coroutines.launch
  * - `--ez catalog_tour true`: every card of the A2UI catalogue in Ask, for review (never saved).
  * - `--el trash_note <id>` / `--el purge_trashed <id>`: move a note to the trash, then delete it for good.
  * - `--es memory_add "<text>"`, `--ez memory_dump true [--es memory_ask "<question>"]`, `--ez memory_forget true`,
- *   `--el memory_drop_chat_since <epoch ms>`.
+ *   `--el memory_drop_chat_since <epoch ms>`, `--el note_edit <id> --es note_text "<text>"`.
  * - `--es memory_gold nano|cloud [--es memory_model <name>]`: the extraction gold set.
  * - `--ez memory_backfill true`: save every note that is not in memory yet.
+ * - `--ez demo_fill true`: fills Kept with Maya, the demo persona (see [DemoFill]).
+ * - `--ez graph_export true`: writes the memory graph page and its data to the app's external files folder.
  */
 object DebugHooks {
     /** This build has the model lab: benchmarks and model checks (Settings → Model lab, or adb `--es spike <name>`). */
@@ -35,6 +37,26 @@ object DebugHooks {
 
     /** Runs the hooks named in [intent], removing their extras so they run once. */
     fun handle(activity: Activity, intent: Intent, graph: AppGraph) {
+        // --ez graph_export true: the memory graph viewer page (Kept's look) and its data, to <external files>/graph-export.*,
+        // for publishing the demo graph.
+        if (intent.getBooleanExtra("graph_export", false)) {
+            intent.removeExtra("graph_export")
+            graph.scope.launch {
+                val dir = activity.getExternalFilesDir(null)
+                val (html, data) = graph.memory.use { m ->
+                    m.graphHtml(app.kept.memory.KeptMemory.USER, title = "Maya's memory", theme = "light", embedded = true) to
+                        m.graphData(app.kept.memory.KeptMemory.USER).toString()
+                }
+                java.io.File(dir, "graph-export.html").writeText(app.kept.graph.GraphSkin.apply(html))
+                java.io.File(dir, "graph-export.json").writeText(data)
+                android.util.Log.i("KeptDebug", "graph exported: ${html.length} + ${data.length} chars")
+            }
+        }
+        // --ez demo_fill true: Maya's notes and documents, for a demo.
+        if (intent.getBooleanExtra("demo_fill", false)) {
+            intent.removeExtra("demo_fill")
+            graph.scope.launch { DemoFill.run(activity.applicationContext, graph) }
+        }
         // --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
         if (intent.getBooleanExtra("catalog_tour", false)) {
             intent.removeExtra("catalog_tour")
@@ -71,37 +93,43 @@ object DebugHooks {
                 val where = if (how == "cloud") app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE
                 graph.scope.launch {
                     app.kept.memory.MemoryDebug.gold(java.io.File(dir, "gold.json"), java.io.File(dir, "kept_${how}_results.json"), "kept-$how") {
-                        app.kept.memory.KeptChatModel(graph.ai, graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true,
+                        app.kept.memory.KeptChatModel(app.kept.memory.AiMemoryModels(graph.ai), graph.db.ledger(), scope = { emptyList() }, where = { where }, patience = 6, trace = true,
                             cloudModel = { intent.getStringExtra("memory_model") ?: graph.policy.current.memoryModelName })
                     }
                 }
+            }
+            // --el note_edit <id> --es note_text "<text>": edits a note's text as the note page does (memory learns again).
+            intent.getLongExtra("note_edit", -1L).takeIf { it >= 0 }?.let { id ->
+                val text = intent.getStringExtra("note_text").orEmpty()
+                listOf("note_edit", "note_text").forEach(intent::removeExtra)
+                if (text.isNotBlank()) graph.scope.launch { graph.notes.updateText(id, text); android.util.Log.i("KeptDebug", "edited note $id") }
             }
             // --el memory_drop_chat_since <epoch ms>: removes the chat messages saved to memory from then on (after a test).
             intent.getLongExtra("memory_drop_chat_since", -1L).takeIf { it >= 0 }?.let { since ->
                 intent.removeExtra("memory_drop_chat_since")
                 graph.scope.launch { app.kept.memory.MemoryDebug.dropChatSince(graph.memory, graph.memoryIndex, since) }
             }
-            // --ez memory_backfill true: saves every note that is not in memory yet, oldest first; their facts are then
-            // extracted in the foreground. Progress is logged as counts only.
+            // --ez memory_backfill true: brings memory's sources up to date with every connector (notes, documents…), then
+            // learns from them in the foreground. Progress is logged as counts only.
             if (intent.getBooleanExtra("memory_backfill", false)) {
                 intent.removeExtra("memory_backfill")
                 activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 graph.scope.launch {
-                    val saved = runCatching { graph.memoryIngest.backfill(graph.db.retrieval().liveNotes()) }
-                        .onFailure { android.util.Log.e("KeptMemory", "backfill failed", it) }.getOrDefault(0)
-                    android.util.Log.i("KeptMemory", "backfill: $saved note(s) saved to memory")
+                    val (saved, forgotten) = runCatching { graph.sources.sync() }
+                        .onFailure { android.util.Log.e("KeptMemory", "sync failed", it) }.getOrDefault(0 to 0)
+                    android.util.Log.i("KeptMemory", "backfill: $saved source(s) saved, $forgotten forgotten")
                     while (true) {
-                        val (waiting, done, failed) = graph.memoryIngest.progress()
-                        android.util.Log.i("KeptMemory", "backfill progress: $waiting waiting, $done done, $failed failed")
+                        val waiting = runCatching { graph.sources.pending() }.getOrDefault(0)
+                        android.util.Log.i("KeptMemory", "backfill progress: $waiting part(s) waiting")
                         if (waiting == 0) break
                         kotlinx.coroutines.delay(20_000)
                     }
                 }
             }
             if (add != null || dump || forget) graph.scope.launch {
-                if (forget) app.kept.memory.MemoryDebug.forget(graph.memoryIngest)
+                if (forget) app.kept.memory.MemoryDebug.forget { graph.forgetMemory() }
                 if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)
-                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, question)
+                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, graph.sources, question, scope = { graph.cloudScope() })
             }
         }
     }

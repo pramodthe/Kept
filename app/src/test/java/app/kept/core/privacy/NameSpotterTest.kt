@@ -56,4 +56,36 @@ class NameSpotterTest {
         assertEquals(false, NameSpotter.canBeName("IN Japan"))
         assertEquals(true, NameSpotter.canBeName("Bank of England"))
     }
+
+    @Test fun aQuestionsOpeningWordsAreNeverAName() {
+        listOf("Which country", "What time", "Where", "How much").forEach { assertEquals(it, false, NameSpotter.canBeName(it)) }
+        assertEquals(true, NameSpotter.canBeName("Hotel Avenida"))
+    }
+
+    @Test fun aVerbOrGreetingThatOpensTheSentenceIsNotPartOfTheName() {
+        assertEquals(listOf("Daniel", "Priya", "Jonah"), caps("Called Daniel about the flat. Texted Priya after. Lent Jonah my bike."))
+        assertEquals(listOf("Maya"), caps("Hi Maya, how are you?"))
+        assertEquals(listOf("Kyoto Station"), caps("Kyoto Station is huge."))
+    }
+
+    @Test fun aLongRunOfCapitalsIsAHeadingNotAName() {
+        assertEquals(listOf("Sussex Pathology"), caps("Results from Sussex Pathology\nLiver Function Bilirubin Albumin Iron Studies Ferritin"))
+    }
+
+    @Test fun namesStoredByAnOlderRuleAreTidied() {
+        assertEquals("Daniel", NameSpotter.tidy("Called Daniel"))
+        assertEquals("Maya Hart", NameSpotter.tidy("Maya Hart collected"))
+        assertEquals(null, NameSpotter.tidy("Hi"))
+        assertEquals(null, NameSpotter.tidy("Oct"))
+        assertEquals(null, NameSpotter.tidy("Desk"))
+        assertEquals(null, NameSpotter.tidy("Hydroxy Total Cholesterol LDL Cholesterol HDL Cholesterol HbA1c"))
+        assertEquals("Aunt Carol", NameSpotter.tidy("Aunt Carol"))
+    }
+
+    @Test fun aPhraseThatOpensASentenceIsNotAName() {
+        assertEquals(null, NameSpotter.tidy("Desk lamp"))
+        assertEquals(null, NameSpotter.tidy("Kettle 1.7L stainless"))
+        assertEquals("Bank of England", NameSpotter.tidy("Bank of England"))
+        assertEquals("Anna smith", NameSpotter.tidy("Anna smith", "person"))
+    }
 }

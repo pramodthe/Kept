@@ -8,8 +8,9 @@ import io.github.pramodthe.relatememory.Memory
  *
  * A health note is organised on the phone only, but its words can still come back later: in memory's search results,
  * in the facts about an entity, or in the saved chat. Before such text goes to cloud Gemini, [strip] drops every
- * line that repeats a line of a health note, every line with a health word, and every line naming something that
- * only health notes mention.
+ * line that repeats a line of a health note, every line with a health word, every line naming something that only
+ * health notes mention, and every preference filed under a health category ("- [diet_health] takes Keppra in the
+ * evening", which a health note taught but which names no health word).
  *
  * @param healthLines The lines of the health notes, e.g. "Rx: Sertraline 50 mg". Compared ignoring case and spacing.
  * @param names Names that only health notes mention, e.g. "Sertraline". Matched as whole words, ignoring case.
@@ -28,7 +29,7 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
     fun strip(text: String): String = text.lines().filterNot(::isHealth).joinToString("\n")
 
     private fun isHealth(line: String): Boolean {
-        if (HealthWords.matches(line) || name?.containsMatchIn(line) == true) return true
+        if (HealthWords.matches(line) || name?.containsMatchIn(line) == true || HEALTH_CATEGORY.containsMatchIn(line)) return true
         val said = plain(line.replace(SPEAKER, ""))
         return said.length >= MIN_LINE && lines.any { it == said || it in said || (said.length >= MIN_PART && said in it) }
     }
@@ -41,6 +42,8 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
         private const val MIN_LINE = 8
         // A line that is only part of a health note's line still gives it away when it is this long.
         private const val MIN_PART = 20
+        // A preference's category, as memory writes it: "- [diet_health] takes ...", "- [medical] ...".
+        private val HEALTH_CATEGORY = Regex("(?i)^\\s*(?:- )?\\[[a-z_ ]*(?:health|medic|symptom|treatment|condition|diagnos)[a-z_ ]*]")
         // What comes before a message's words: "- [2026-11-29 | note-42 #0] user: ".
         private val SPEAKER = Regex("^\\s*(?:- )?(?:\\[[^\\]]*]\\s*)?(?:user|assistant):\\s*")
 
@@ -59,12 +62,34 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
             val names = memory.client.db.run(HEALTH_ONLY_NAMES, *params).flatMap { r ->
                 listOfNotNull(r["name"]?.toString()) + (r["aliases"] as? List<*>).orEmpty().mapNotNull { it?.toString() }
             }
-            return HealthGuard(texts.flatMap { it.lines() }, names)
+            val others = memory.client.db.run(OTHER_MESSAGES, *params).mapNotNull { it["text"]?.toString() }
+            return HealthGuard(texts.flatMap { it.lines() }, healthOnly(names, others))
+        }
+
+        /**
+         * Returns the [names] that no other text mentions. A name a health note shares with other notes is not health
+         * information (the user's own name is on their prescription and in their "about me" note), even when memory
+         * learned the other mention as "user" rather than as that name.
+         *
+         * @param names Names that only health notes' learned entities mention, e.g. "Keppra", "Maya Hart".
+         * @param others The texts of every other message and source part.
+         * @return The names to keep out of the cloud, e.g. "Keppra". Empty if every name appears elsewhere.
+         */
+        fun healthOnly(names: List<String>, others: List<String>): List<String> {
+            val lower = others.map { it.lowercase() }
+            return names.filter { n -> n.isNotBlank() && lower.none { n.lowercase() in it } }
         }
 
         private const val HEALTH_MESSAGES = """
             MATCH (:User {id: ${'$'}user})-[:HAS_CONVERSATION]->(c:Conversation)-[:HAS_MESSAGE]->(m:Message)
             WHERE c.session_id IN ${'$'}sessions
+            RETURN m.content AS text
+        """
+
+        // Every message outside the health notes: sources' parts and the chat.
+        private const val OTHER_MESSAGES = """
+            MATCH (:User {id: ${'$'}user})-[:HAS_CONVERSATION]->(c:Conversation)-[:HAS_MESSAGE]->(m:Message)
+            WHERE NOT c.session_id IN ${'$'}sessions
             RETURN m.content AS text
         """
 

@@ -82,14 +82,18 @@ class DocBench(private val context: Context, private val log: (String) -> Unit) 
         Case("Where's the guarantee for my lamp", "warranty", true),
     )
 
-    suspend fun b16(fresh: Boolean = false) {
+    /**
+     * Keeps the eight documents as notes, drawing each once, and returns their note ids by key (e.g. "argos").
+     *
+     * They go through the real pipeline (OCR, typing, memory), and stay in Kept as demo data: a later call finds them
+     * again instead of adding copies.
+     *
+     * @param fresh Trash the copies kept before and keep new ones.
+     */
+    suspend fun keepDocuments(fresh: Boolean = false): Map<String, Long> {
         val g = AppGraph.get(context)
-        val out = StringBuilder()
-        fun line(s: String) { log(s); out.appendLine(s) }
         val prefs = context.getSharedPreferences("kept-bench", Context.MODE_PRIVATE)
         val dir = File(context.getExternalFilesDir(null), "bench/docs").apply { mkdirs() }
-
-        // 1. Keep the documents (once).
         val ids = HashMap<String, Long>()
         for (d in docs) {
             if (fresh) prefs.getLong("doc-${d.key}", -1).takeIf { it > 0 }?.let { old -> runCatching { g.notes.trash(old) } }
@@ -106,6 +110,16 @@ class DocBench(private val context: Context, private val log: (String) -> Unit) 
             }
             ids[d.key] = id; prefs.edit().putLong("doc-${d.key}", id).apply()
         }
+        return ids
+    }
+
+    suspend fun b16(fresh: Boolean = false) {
+        val g = AppGraph.get(context)
+        val out = StringBuilder()
+        fun line(s: String) { log(s); out.appendLine(s) }
+
+        // 1. Keep the documents (once).
+        val ids = keepDocuments(fresh)
         line("B16 documents — ${docs.size} documents (${docs.count { it.pdf }} PDFs), ${cases.size} requests (${cases.count { it.heldOut }} held out)")
 
         // 2. Wait for the pipeline: OCR, type + details, extraction.

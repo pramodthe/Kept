@@ -32,12 +32,13 @@ object MemoryDebug {
     }
 
     /**
-     * Logs the latest messages Kept put into memory with their extraction state, the debug conversation, every fact
-     * (current and ended) and preference, and the context block for [question] if given.
+     * Logs memory's sources (id, kind, parts and how many wait to be learned; never their text), the debug
+     * conversation, every fact (current and ended) and preference, and the context block for [question] if given.
      */
-    suspend fun dump(memory: KeptMemory, index: MemoryIndexDao, question: String?) = report("dump") {
-        index.latest(20).forEach {
-            Log.i(TAG, "  row: ${it.sessionId}#${it.piece} ${it.state}${if (it.onDevice) " on-phone-only" else ""} model=${it.model} tries=${it.attempts} ${it.lastError.orEmpty()}")
+    suspend fun dump(memory: KeptMemory, index: MemoryIndexDao, sources: app.kept.memory.sources.SourceSync, question: String?,
+                     scope: suspend () -> List<app.kept.core.privacy.ScopeEntity> = { emptyList() }) = report("dump") {
+        sources.sources().forEach {
+            Log.i(TAG, "  source: ${it.id} ${it.kind} parts=${it.parts} pending=${it.pending}${if (it.metadata[app.kept.memory.sources.SourceSync.ON_PHONE] == "true") " on-phone-only" else ""}")
         }
         Log.i(TAG, "  names remembered: ${index.names().size}")
         memory.use { m ->
@@ -48,6 +49,7 @@ object MemoryDebug {
                 Log.i(TAG, "  fact: $it${it.ended?.let { e -> " ($e; now: ${it.replacedBy})" } ?: ""}")
             }
             m.preferences(KeptMemory.USER, includeHistory = true).forEach { Log.i(TAG, "  preference: $it") }
+            Log.i(TAG, "hidden in cloud requests: " + scope().joinToString(", ") { "${it.canonical} (${it.type})" })
             if (!question.isNullOrBlank()) Log.i(TAG, "context for \"$question\":\n" + m.getContext(question, KeptMemory.USER, sessionId = "debug-other"))
         }
     }
@@ -60,7 +62,7 @@ object MemoryDebug {
      */
     suspend fun dropChatSince(memory: KeptMemory, index: MemoryIndexDao, since: Long) = report("drop") {
         val ids = memory.use { m ->
-            val ids = m.client.shortTerm.getConversation(KeptMemory.USER, MemoryIngest.CHAT_SESSION)
+            val ids = m.client.shortTerm.getConversation(KeptMemory.USER, KeptMemory.CHAT)
                 .filter { (it.createdAt?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE) >= since }.map { it.id }
             if (ids.isNotEmpty()) {
                 // A trace's tool calls and steps first, then the trace (the Tool nodes are shared and stay).
@@ -79,8 +81,8 @@ object MemoryDebug {
     private const val TRACES = TRACE_START + "DETACH DELETE t"
 
     /** Deletes everything in the memory file and Kept's bookkeeping for it. Only for cleaning up after a check. */
-    suspend fun forget(ingest: MemoryIngest) = report("forget") {
-        ingest.forgetAll()
+    suspend fun forget(empty: suspend () -> Unit) = report("forget") {
+        empty()
         Log.i(TAG, "forget: memory emptied")
     }
 
@@ -95,7 +97,7 @@ object MemoryDebug {
      *     the format the library's `evals/extractors.py` scores.
      * @param setup The name of this run in the results, e.g. "kept-nano" or "kept-cloud".
      * @param model Makes a fresh adapter for each conversation, with enough patience to wait out Nano's rate limit,
-     *     e.g. `{ KeptChatModel(ai, ledger, scope, patience = 6) }`.
+     *     e.g. `{ KeptChatModel(AiMemoryModels(ai), ledger, scope, patience = 6) }`.
      */
     suspend fun gold(gold: java.io.File, out: java.io.File, setup: String, model: () -> KeptChatModel) = report("gold") {
         val json = kotlinx.serialization.json.Json

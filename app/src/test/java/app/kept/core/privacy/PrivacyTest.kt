@@ -117,4 +117,23 @@ class PrivacyTest {
         val sc = listOf(ScopeEntity(10, "thing", "Standing Desk", listOf("Standing Desk")))
         assertEquals("Standing at the [THING_1].", Redactor.redact("Standing at the Standing Desk.", sc).text)
     }
+
+    @Test fun twoNameListsWithTheSameIdsNeverShareAToken() {
+        // Memory's names and the name book's are built separately, and both number their ids from -1.
+        val memory = listOf(ScopeEntity(-1, "thing", "Hotel Avenida", listOf("Hotel Avenida")), ScopeEntity(-2, "place", "Lisbon", listOf("Lisbon")))
+        val book = listOf(ScopeEntity(-1, "thing", "Mount Takao", listOf("Mount Takao")), ScopeEntity(-2, "place", "Lisbon", listOf("Lisbon")))
+        val r = Redactor.redact("Anna recommended Hotel Avenida in Lisbon; Ken hikes Mount Takao.", memory + book)
+        assertFalse(r.text, "Hotel Avenida" in r.text || "Mount Takao" in r.text || "Lisbon" in r.text)
+        val back = r.map.tokens
+        assertEquals("one token each, and Lisbon only once", setOf("Hotel Avenida", "Lisbon", "Mount Takao"), back.values.toSet())
+        assertEquals(3, back.size)
+        assertEquals("Anna recommended Hotel Avenida in Lisbon; Ken hikes Mount Takao.",
+            back.entries.fold(r.text) { acc, (token, name) -> acc.replace(token, name) })
+    }
+
+    @Test fun theCapitalisedSpellingOfANameIsPutBack() {
+        val scope = listOf(ScopeEntity(-1, "person", "aunt carol", listOf("aunt carol")), ScopeEntity(-2, "person", "Aunt Carol", listOf("Aunt Carol")))
+        val r = Redactor.redact("Call aunt carol about Mum's lunch", scope)
+        assertEquals("Call Aunt Carol about Mum's lunch", app.kept.memory.NamesBack.restore(r.text, r.map.tokens))
+    }
 }

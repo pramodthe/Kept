@@ -100,28 +100,7 @@ object ConversationStore {
             snapshotFlow { Conversation.turns.filter { !it.busy && !it.tour }.takeLast(MAX_TURNS).map(::store) }
                 .distinctUntilChanged()
                 .debounce(600)
-                .collect { list -> withContext(Dispatchers.IO) { write(app, list); toMemory(app, list) } }
-        }
-    }
-
-    /**
-     * Saves finished turns to memory's "chat" conversation, each once, so the chat is searchable by meaning later.
-     * Turns from before memory existed are not imported here, a turn that became a note is left to the note, and
-     * health answers and phone commands are never saved.
-     */
-    private suspend fun toMemory(c: Context, list: List<Stored>) {
-        val since = app.kept.memory.MemoryPrefs.chatSavedAt(c)
-            ?: (list.maxOfOrNull { it.at } ?: System.currentTimeMillis()).also { app.kept.memory.MemoryPrefs.setChatSavedAt(c, it) }
-        val ingest = app.kept.AppGraph.get(c).memoryIngest
-        for (t in list.filter { it.at > since }.sortedBy { it.at }) {
-            // Health answers stay out: the memory agent searches the chat, and what it finds can go to cloud Gemini.
-            // Phone commands stay out too: "Battery at 100%" is true for a moment, and the agent would repeat it later.
-            if (t.marker == null && t.savedNoteId == null && !t.health && !t.device) {
-                val ok = runCatching { ingest.chatTurn(t.at, t.question, (t.answer ?: t.reply)?.replace(CITE_MARK, "")?.trim()) }
-                    .onFailure { Log.w("KeptChat", "couldn't save a turn to memory", it) }.isSuccess
-                if (!ok) return   // try again from this turn on the next save
-            }
-            app.kept.memory.MemoryPrefs.setChatSavedAt(c, t.at)
+                .collect { list -> withContext(Dispatchers.IO) { write(app, list) } }
         }
     }
 

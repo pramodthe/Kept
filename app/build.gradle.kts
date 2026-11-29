@@ -55,6 +55,12 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        resources {
+            // Jar metadata that Google's auth libraries (brought in by ADK) each ship; the app doesn't read it.
+            excludes += setOf("META-INF/INDEX.LIST", "META-INF/DEPENDENCIES")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -102,8 +108,12 @@ dependencies {
     implementation("com.google.firebase:firebase-config:24.0.1")
     implementation("com.google.firebase:firebase-auth:25.0.0")
 
-    // Memory: relate-memory on an embedded Relate graph file (built from its repo: see settings.gradle.kts)
-    implementation("io.github.pramodthe:relate-memory-android")
+    // Memory: relate-memory on an embedded Relate graph file, and its Google ADK memory service (the agent).
+    // Pinned packages from relate-memory's own Maven folder (see settings.gradle.kts to build them from source).
+    implementation("io.github.pramodthe:relate-memory-android:0.2.0")
+    implementation("io.github.pramodthe:relate-memory-adk:0.2.0")
+    // Google ADK for Kotlin's Firebase AI Logic backend: the agent's cloud Gemini model.
+    implementation("com.google.adk:google-adk-kotlin-firebase-android:1.6.0")
 
     // Persistence and background work
     implementation("androidx.room:room-runtime:2.8.5")

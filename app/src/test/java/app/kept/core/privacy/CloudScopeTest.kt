@@ -37,4 +37,10 @@ class CloudScopeTest {
         listOf("Anna", "Granvia", "Dyson", "Hove").forEach { assertFalse(it, text.contains(it)) }
         assertTrue(text.contains("sister"))
     }
+
+    @Test fun aNameIsSpeltWithCapitalsAndTidied() {
+        val scope = CloudScope.build(listOf(NameSpotter.Name("Aunt Carol", "person"), NameSpotter.Name("Called Daniel", "name")),
+            listOf(Triple("aunt carol", "PERSON", emptyList())))
+        assertEquals(listOf("Aunt Carol", "Daniel"), scope.map { it.canonical })
+    }
 }
