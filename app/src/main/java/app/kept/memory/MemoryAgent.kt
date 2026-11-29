@@ -45,6 +45,11 @@ class MemoryAgent(
     override suspend fun ask(question: String): AskAgent.Reply {
         val q = question.trim()
         if (inCloud() && !HealthWords.matches(q)) {
+            // The answer is most likely in a health note, which the cloud never sees: it would only search in vain.
+            if (privateEvidence(q)) {
+                Log.i(KeptMemory.TAG, "the closest matches are health sources: answering on the phone from the notes")
+                return AskAgent.Reply("", null, emptyList(), onPhone = true, seconds = 0.0)
+            }
             val reply = try {
                 inTheCloud(q)
             } catch (e: CancellationException) {
@@ -57,12 +62,15 @@ class MemoryAgent(
             // Failed or found nothing: this turn leaves the chat, and the phone's model answers with everything memory has.
             if (reply != null) discard(reply.savedIds) else dropUnanswered(q)
         }
-        return try {
+        val reply = try {
             run(q, phone, tools = false)
         } catch (e: Exception) {
             if (e !is CancellationException) dropUnanswered(q)
             throw e
         }
+        // Found nothing either: the turn leaves memory's chat, so "I don't have that" never comes back as context.
+        if (AskEngine.declined(reply.text)) discard(reply.savedIds)
+        return reply
     }
 
     /**
@@ -77,6 +85,13 @@ class MemoryAgent(
         m.setFeedback(KeptMemory.USER, traceId, verdict)
         if (verdict == "down") m.client.reasoning.factsUsed(KeptMemory.USER, traceId) else null
     }
+
+    // True if one of the messages closest to the question comes from a health source (searched on the phone).
+    private suspend fun privateEvidence(question: String): Boolean = runCatching {
+        val health = healthSessions().toSet()
+        health.isNotEmpty() && memory.use { m -> m.search(question, KeptMemory.USER, limit = PRIVATE_CHECK) }
+            .messages.take(PRIVATE_CHECK).any { it.sessionId in health }
+    }.onFailure { Log.w(KeptMemory.TAG, "couldn't check for health matches", it) }.getOrDefault(false)
 
     private suspend fun inTheCloud(question: String): AskAgent.Reply {
         // Before anything is saved or sent: what came from health sources is known, and the phone has checked the names.
@@ -113,5 +128,10 @@ class MemoryAgent(
     private suspend fun dropUnanswered(question: String) {
         val last = runCatching { memory.use { m -> m.client.shortTerm.getLast(KeptMemory.USER, KeptMemory.CHAT, 1) } }.getOrNull()
         last?.lastOrNull()?.takeIf { it.role == "user" && it.content == question }?.let { discard(listOf(it.id)) }
+    }
+
+    private companion object {
+        // How many of the closest messages are checked for health sources.
+        const val PRIVATE_CHECK = 3
     }
 }

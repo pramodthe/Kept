@@ -65,7 +65,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         // A follow-up leans on the last question: "what about her?" is searched as "Who is Priya? what about her?".
         val follow = history.lastOrNull()?.takeIf { focus == null && FollowUp.isFollowUp(question) }
         // Memory questions go to the memory library's agent (not for a pinned note or a request to find a note). If it
-        // can't run, the notes answer instead.
+        // can't run, or finds nothing, the notes answer instead.
         if (focus == null && !FIND.containsMatchIn(question)) agent?.let { a ->
             val reply = try {
                 a.ask(question)
@@ -76,7 +76,10 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
                 null
             }
             t["agent"] = System.currentTimeMillis() - t0
-            if (reply != null) return AskOutcome.Answer(reply.text, if (reply.onPhone) Source.ON_DEVICE else Source.IN_CLOUD, emptyList(), emptySet(),
+            // An answer that found nothing ("I don't have that") falls through to the notes: the cloud agent never sees
+            // health notes, and the phone's small model can miss what memory gave it.
+            if (reply != null && declined(reply.text)) Log.i(TAG, "memory agent found nothing; answering from the notes instead")
+            else if (reply != null) return AskOutcome.Answer(reply.text, if (reply.onPhone) Source.ON_DEVICE else Source.IN_CLOUD, emptyList(), emptySet(),
                 t, 0, traceId = reply.traceId, calls = reply.calls, seconds = reply.seconds)
             t0 = System.currentTimeMillis()
         }
