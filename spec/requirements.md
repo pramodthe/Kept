@@ -2,8 +2,8 @@
 
 > **Kept — Remembers for you. Tells no one.**
 >
-> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how)
-> Version 0.8 · 2026-11-22 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
+> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [agent-v2.md](agent-v2.md) (how, for R32–R37)
+> Version 0.9 · 2026-11-29 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
 ---
@@ -90,10 +90,20 @@ When a question is too big for the phone, Kept escalates to cloud Gemini **only 
 | 30 | Generative UI via A2UI (answers, life areas, briefs as native components) | P0 |
 | 31 | Device actions on Android (calendar, alarms, reminders, call/message drafts, maps) | P0 |
 | 24 | Hackathon compliance | P0 |
+| 32 | Agent runtime on Google ADK, with relate-memory as its memory | v2 |
+| 33 | Context graph from data: documents, typed records, imports | v2 |
+| 34 | Triggers and durable jobs | v2 |
+| 35 | Autonomy levels and scheduled actions | v2 |
+| 36 | Health and safety watches (medicines, appointments, lab flags, falls) | v2 |
+| 37 | Decision traces for automatic actions | v2 |
+
+**v2** = agent v2 ([agent-v2.md](agent-v2.md)), proposed 2026-11-29. It isn't sized to the hackathon deadline; priorities are set when it is planned.
 
 ### Non-goals
 
 Cloud sync, multi-device or backup of personal data · importing email/calendar/other apps · multi-turn chat on-device · languages other than English · iOS and Web · medical, legal or mental-health advice · seizure detection.
+
+> **Update for v2 (2026-11-29):** reading the calendar, contacts and Health Connect **on the phone** becomes a goal (R33). Importing email stays a non-goal. Medical advice stays a non-goal: health flags state facts and suggest asking a doctor (R36.4), and the fall watch is a safety alert, not a medical device.
 
 ### Glossary
 
@@ -112,7 +122,15 @@ Cloud sync, multi-device or backup of personal data · importing email/calendar/
 | Inference source | The SDK's report of where a request ran: on-device or in the cloud |
 | Ledger | Local record of every payload sent to the cloud |
 | Audit log | Local record of every action the agent executed |
-| Context graph | The on-device graph of entities, facts, typed relationships, validity intervals and decision links that the AI reads its context from and writes back to |
+| Context graph | The on-device graph of entities, facts, typed relationships, validity intervals and decision links that the AI reads its context from and writes back to. **In v2:** the layer built from the user's data (documents, typed records, decision traces) on top of agent memory, in the same relate-memory graph, sharing Entity nodes |
+| Agent memory (v2) | What the agent learns from talking to the user: the conversation, entities, facts and preferences from it, and reasoning traces (relate-memory) |
+| Document (v2) | A source in the context graph: a note, a scanned letter, a lab report, a prescription, an OCR'd photo, split into chunks |
+| Record (v2) | A typed item with fields declared in the ontology (LabResult, Medication, Appointment, CalendarEvent, Contact, HealthDay), imported or extracted, linked to its source |
+| Job (v2) | One long-running task with an explicit current step, saved on the phone (e.g. "Zolvex at 8:00 daily"); woken by events, changed only by code |
+| Wake-up (v2) | What makes Android start Kept for a job: an exact alarm, periodic work, a notification button, a data change, a reboot, the fall sensor |
+| Autonomy level (v2) | Inform · Alert · Act on the phone (the phone tools' tiers) · Contact others; fixed by code per action |
+| Standing rule (v2) | An action the user approved in advance for a situation ("text Sarah if I fall and don't answer"), listed in settings and revocable |
+| Decision trace (v2) | The record of an automatic action: job and step, rule, evidence, level, who approved it, outcome; with precedents |
 | Relationship (edge) | A typed, directed link between two entities (`sister_of`, `works_at`, `manages` …) with a validity interval and evidence |
 | Validity interval | `valid_from` / `valid_to` of a fact or relationship; open-ended means "true now" |
 | Supersession | Marking an older fact or relationship as replaced by a newer one about the same subject (e.g. "declined the flat" → "took the flat") |
@@ -368,6 +386,8 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 
 ### Requirement 25 — Context graph (P0)
 
+> **Update, 2026-11-29:** the graph is now relate-memory's file (Kept's own graph and LadybugDB were removed on 2026-11-28). R33 extends this requirement with documents, typed records and imports.
+
 **User story:** As Maya, I want Kept to understand how the people and events in my life relate, what is true now versus what changed, and why I decided things, so that it remembers like a person would rather than searching my words.
 
 1. WHEN a note is processed, THE system SHALL extract typed, directed relationships between entities from a closed vocabulary (person–person: `family_of` with a role, `partner_of`, `friend_of`, `colleague_of`, `manages`, `reports_to`; person–place/org: `lives_in`, `works_at`, `client_of`, `owns`; other: `part_of`, `located_in`), each backed by an exact quote, in `ONLY_ON_DEVICE` mode.
@@ -415,6 +435,8 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 
 ### Requirement 29 — Context-graph agent (P0)
 
+> **Update, 2026-11-29:** not built as written. Its observe → decide → act → record loop is replaced by durable jobs (R34), autonomy levels (R35) and decision traces (R37). R29.8 (no model calls in the background) still holds for Gemini Nano.
+
 **User story:** As Maya, I want my second brain to notice what matters, decide what to do about it using everything it knows about my life, do the safe things itself and ask me about the rest — and always be able to tell me why.
 
 1. THE agent SHALL run an **observe → decide → act → record** loop on the device. Observation triggers SHALL include: a note processed, a commitment becoming due or overdue, a supersession, a quiet relationship, an upcoming reminder/appointment, a fact entering review, and the first app open of the day.
@@ -442,6 +464,8 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 
 ### Requirement 31 — Device actions on Android (P0)
 
+> **Update, 2026-11-29:** built, with 40 tools (see [agent-architecture.md](agent-architecture.md)). R31.3 ("Kept SHALL never send, call or invite on its own") stays in force until the user decides D1 in [agent-v2.md](agent-v2.md) §0. R35.5 would then allow sending a message the user approved in its exact form.
+
 **User story:** As Maya, I want Kept to actually do things on my phone — put it in my calendar, set the alarm, draft the message — instead of just telling me what needs doing.
 
 1. THE agent SHALL be able to propose these device actions: create a reminder; set an alarm or timer (`AlarmClock`); add a personal calendar event (Calendar provider); open a calendar invite for other people prefilled; open the dialler for a contact; open a message/email draft with prefilled text; open directions in Maps.
@@ -450,6 +474,80 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 4. THE system SHALL request runtime permissions (calendar, contacts) only when an action first needs them, explain why, and keep working without them (falling back to opening the system app).
 5. Every device action SHALL be recorded as an agent decision trace (R29.4) linked to the person, commitment or fact that prompted it, with its outcome; personal calendar events and alarms created by Kept SHALL be undoable from the activity log.
 6. Contact lookups SHALL happen on the device only and SHALL never be sent to the cloud.
+
+### Requirement 32 — Agent runtime on Google ADK (v2)
+
+**User story:** As the developer, I want Kept's agents built on Google ADK with relate-memory as their memory, so that the agent code follows a standard framework and Kept is a working example of ADK with relate-memory.
+
+1. THE memory agent SHALL run on ADK for Kotlin, with cloud Gemini through ADK's Firebase AI Logic backend.
+2. THE agent SHALL get relate-memory's six tools as ADK tools generated from the library's shared tool definitions. Each tool SHALL run through the library's tool runner inside the app, not over MCP.
+3. BEFORE each model turn, THE agent SHALL add what memory picked for the question to its instructions.
+4. AFTER each answer, THE system SHALL save the question and the answer to memory's chat and record the reasoning trace (tool calls, which were useful, facts used, entities touched), so the Reasoning traces view keeps working.
+5. Every request to cloud Gemini SHALL pass through a model wrapper that hides names and removes health lines, and that restores names in tool arguments and the reply on the phone (R9).
+6. WHERE a question mentions health, the cloud is off, or the cloud agent fails, THE system SHALL answer on the phone with Gemini Nano without tools, as today.
+7. THE router and the phone-tool rules SHALL stay in Kept's code. No model is called for routing when the rules decide.
+8. THE ADK agent SHALL ship behind a setting until it matches the current agent on the demo questions (B15.1), and then replace it.
+
+### Requirement 33 — Context graph from data (v2)
+
+**User story:** As Maya, I want Kept to know my world from my data (notes, letters, lab reports, prescriptions, calendar, contacts and health log), not only from what I say in the chat.
+
+1. THE graph SHALL keep two layers that share Entity nodes: agent memory (conversation, entities, facts, preferences, reasoning traces) and the context graph (documents, records, decision traces).
+2. WHEN a note is saved, THE system SHALL store it as a Document with chunks, not as chat messages, and SHALL link each extracted entity and fact to the chunk it came from.
+3. THE system SHALL import structured sources as typed records without a model call: calendar events, Kept's health log, to-dos and reminders, and the Health Connect data the user allowed. Contacts SHALL be looked up when needed, not copied.
+4. WHEN a document is a lab report, a prescription or an appointment letter, THE system SHALL extract typed records on the phone only: LabResult (test, value, unit, normal range, date), Medication (name, dose, times, start, end), Appointment (time, place, clinician). Each SHALL be linked to its document and the quote it came from.
+5. THE ontology SHALL declare each record type's fields, with types and identity keys, so that a record imported twice is stored once and extraction output is checked against the field types.
+6. THE user SHALL be able to see, correct and delete any record. The user's corrections SHALL never be overwritten by a later import or extraction.
+7. Records from health sources SHALL never leave the phone. Context tools that return them SHALL be available only to the phone's model and the rules.
+8. THE agent SHALL get read-only context tools: `lab_history(test)`, `medications()`, `upcoming_appointments(days)`, `find_documents(query)`.
+
+### Requirement 34 — Triggers and durable jobs (v2)
+
+**User story:** As Maya, I want Kept to act when something happens (a time, a missed tap, a new report, a fall) and never lose track of where a task is, even after days or a restart.
+
+1. THE system SHALL represent each long-running task as a job with a kind, an explicit current step, its data, its next wake-up time and its history, stored on the phone.
+2. A job's step SHALL change only in code, as a function of the current step and the event. Models MAY phrase messages or propose a plan, but SHALL NOT change a step.
+3. THE system SHALL wake jobs on: an exact time, a periodic check-in, a notification button tap, a new or changed note, document or record, a calendar or Health Connect change, and the fall sensor (R36.5).
+4. WHEN the phone restarts or Android closes Kept, THE system SHALL resume every job from its saved step and reschedule its wake-ups. An event SHALL be applied at most once.
+5. THE system SHALL NOT keep a process running in the background, except the opt-in fall watch, which SHALL show a permanent notification.
+6. Exact-time wake-ups SHALL use exact alarms. IF the user hasn't allowed "Alarms & reminders", THEN Kept SHALL say reminders may be late and offer the settings page.
+7. WHERE the user turns on check-ins, THE system SHALL wake at most every 3 hours (configurable; quiet hours 22:00–08:00) to look for due items. It SHALL post a notification only when something is due, and at most 3 a day (configurable).
+8. THE user SHALL be able to see every active job with its step and next wake-up, and pause or cancel it.
+
+### Requirement 35 — Autonomy levels and scheduled actions (v2)
+
+**User story:** As Maya, I want Kept to do the safe things by itself at the right time, ask me about the rest, and contact other people only in the ways I set up beforehand.
+
+1. Every job action SHALL have an autonomy level set by code, never by a model: Inform (a notification), Alert (ringing, a full-screen alert), Act on the phone (the phone tools' tiers, R31), Contact others (a call, text or email).
+2. Inform and Alert actions SHALL run on their own for jobs the user created or turned on.
+3. Phone actions SHALL keep their tiers: T0 at once with Undo, T1 after the user's tap. The tap MAY come from a notification button.
+4. WHEN the user asks for an action at a later time ("at 4pm, email Tom that the report is ready"), THE system SHALL show the exact action now (recipient, text, time), and schedule it only after the user approves it.
+5. *(Pending decision D1.)* WHERE the user approved a scheduled message in its exact form and turned on sending by itself, THE system SHALL send it at the time without asking again, after a notification with a Cancel button at least 60 seconds before. Otherwise THE system SHALL post a notification with a one-tap Send.
+6. Phone calls SHALL never start on their own, except the fall alert's call to the user's emergency contact (R36.6).
+7. THE system SHALL never contact anyone not named in the approved action or in a standing rule.
+8. THE user SHALL be able to see and revoke standing rules, and to switch off every automatic action at once.
+
+### Requirement 36 — Health and safety watches (v2)
+
+**User story:** As Maya, I want Kept to make sure I don't miss a dose or an appointment, to point out lab values that changed, and to get help if I fall, without telling me things only a doctor should.
+
+1. WHEN a medicine dose is due, THE system SHALL post a reminder with Taken and Snooze. IF it isn't marked taken within 30 minutes (configurable), THEN THE system SHALL ring and show a full-screen alert. After 3 missed doses in 7 days, THE system SHALL offer Call doctor.
+2. WHEN an appointment is 24 hours away, and again 1 hour before, THE system SHALL remind the user with Directions and Call clinic buttons, and offer the prep brief (R28).
+3. WHEN a new lab result is saved, THE system SHALL compare each value with the range printed on the report and with the user's earlier results of the same test, by rules on the phone. It SHALL flag values outside the range, and values that moved the same way across 3 results.
+4. Health flags SHALL state the facts and their sources and suggest asking a doctor. THE system SHALL NOT diagnose, estimate risk scores, or give treatment advice.
+5. WHERE the user turns on the fall watch, THE system SHALL watch the motion sensor in a foreground service and detect a free fall, followed by a hard impact, followed by no movement.
+6. WHEN a fall is detected, THE system SHALL ring loudly with "Are you OK?" and a 30-second countdown. IF the user doesn't tap I'm OK, THEN THE system SHALL call the user's emergency contact and text them the location, and SHALL show a button that opens the dialer with the local emergency number (Android doesn't let apps call emergency numbers themselves).
+7. Health watches SHALL run fully on the phone, including in the background, without a model.
+
+### Requirement 37 — Decision traces for automatic actions (v2)
+
+**User story:** As Maya, whenever Kept does something by itself, I want to see why, so that I can trust it, correct it, and have it learn how I like things done.
+
+1. WHEN a job acts on its own or asks the user, THE system SHALL record a decision trace in the graph: the job and step, the rule applied, the records and facts that triggered it, the action and its level, who approved it (a tap, a standing rule, or not needed), and the outcome.
+2. Decision traces SHALL link to the entities they are about, and to earlier decisions of the same job kind on the same entities (precedents).
+3. Every notification, alert and automatic action SHALL have a Why? that opens its decision trace.
+4. WHEN a similar situation recurs, THE system SHALL use precedents to adjust timing (e.g. remind at the time the user usually acts), and SHALL NOT repeat a suggestion the user rejected unless its facts changed.
+5. THE system SHALL keep decision traces until the user deletes them or uses Delete everything.
 
 ### Requirement 23 — Quality and performance benchmarks (P0)
 

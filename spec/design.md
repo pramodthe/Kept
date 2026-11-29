@@ -1,6 +1,6 @@
 # Kept — Design
 
-> Spec set: [requirements.md](requirements.md) (what & why) · **design.md** (how)
+> Spec set: [requirements.md](requirements.md) (what & why) · **design.md** (how) · [agent-v2.md](agent-v2.md) (how, for v2: R32–R37)
 > Version 0.8 · 2026-11-22 (context graph §4.4/§7.4/B10 · second brain §7.7/§7.8/B11 · agent §9.4/B12 · A2UI §14.1 and device actions §9.5, B13). Requirement references look like **R7.4** (Requirement 7, criterion 4).
 
 ---
@@ -208,6 +208,8 @@ Time:   every Fact and Relation has valid_from / valid_to (null = true now)
 ```
 
 > **Update, 2026-11-28:** LadybugDB has been removed. The context graph is read straight from Room, and long-term memory lives in relate-memory on an embedded Relate file. The text below records the earlier design.
+>
+> **v2 (2026-11-29):** the context graph becomes a layer on top of agent memory in the same relate-memory graph: documents with chunks, typed records with fields from the ontology, and decision traces. See [agent-v2.md](agent-v2.md) §3.2 and §3.5.
 
 **Engine: LadybugDB** (the maintained successor of Kùzu; MIT; embedded, in-process, Cypher) compiled for Android arm64 with the NDK (`scripts/build-ladybug-android.sh`, JNI via its Java API without Arrow). The graph lives in its own database directory in app-private storage. **Room keeps app records** (notes, jobs, ledger, to-dos, audit log) and the FTS/vector search indexes; **LadybugDB owns the context graph**. Extraction writes to both in one pipeline step; graph questions (paths, subgraphs, current state, decision chains) are Cypher queries.
 
@@ -274,6 +276,8 @@ MATCH (d:Fact {type:'Decision'})-[:INVOLVES]->(:Place {name:'Leeds'}) MATCH (d)-
 ---
 
 ## 5. Processing pipeline and background execution
+
+> **v2 naming:** the `Job` table and `JobQueue` below process notes. The v2 agent jobs are a separate `AgentJob` table ([agent-v2.md](agent-v2.md) §3.3), and the refactor renames `JobQueue` to `ProcessingQueue` (§8 there).
 
 ### 5.1 Note state machine
 
@@ -548,6 +552,8 @@ request → QueryParser (intent=action?) → AiClient ONLY_ON_DEVICE → ToolCal
 Commitments with explicit due expressions found during extraction are turned into suggestions by `CommitmentParser` (deterministic date parsing; no model call) (R12.7).
 
 ### 9.4 Context-graph agent (R29)
+
+> **v2 (2026-11-29):** not built as written. It is replaced by durable jobs woken by Android events, autonomy levels set in code, and decision traces, with the agents on Google ADK. See [agent-v2.md](agent-v2.md) §3.1–§3.5.
 
 ```
           ┌──────────── observe (deterministic, any time) ─────────────┐
