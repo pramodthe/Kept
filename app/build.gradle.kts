@@ -24,8 +24,8 @@ android {
         targetSdk = 37
         // Kept needs a Gemini Nano phone, and its memory library ships Relate for arm64 only: no other ABIs.
         ndk { abiFilters += listOf("arm64-v8a") }
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -35,4 +35,12 @@ class BriefRulesTest {
         assertTrue(BriefRules.extras(now, emptyList(), setOf("lunch"), 3).isEmpty())
         assertTrue(BriefRules.extras(now, emptyList(), emptySet(), 1).isEmpty())
     }
+
+    @Test fun anAppointmentSaysWhichKindOfDocumentItCameFrom() {
+        assertEquals("from a medical document", BriefRules.from("medical"))
+        assertEquals("from a letter", BriefRules.from("letter"))
+        assertEquals("from a bill", BriefRules.from("invoice"))
+        assertEquals("from a document you kept", BriefRules.from(null))
+        assertEquals("from a document you kept", BriefRules.from("photo"))
+    }
 }

@@ -46,7 +46,7 @@ object MorningBrief {
             PeriodicWorkRequestBuilder<MorningBriefWorker>(24, TimeUnit.HOURS).setInitialDelay(Duration.between(now, next)).build())
     }
 
-    /** Builds and posts the notification now (also used to preview it from the You page). Returns how many items it had. */
+    /** Builds and posts the notification now, from the same suggestions as Home. Returns how many items it had. */
     suspend fun post(context: Context): Int {
         val items = Brief(AppGraph.get(context), context).items()
         if (items.isEmpty()) return 0
