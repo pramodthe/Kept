@@ -618,6 +618,7 @@ git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywh
 1. **On-device only (no Firebase project):** works out of the box.
    - Open Kept. Onboarding checks Gemini Nano (downloading it if needed) and downloads EmbeddingGemma (184 MB, from Google's MediaPipe model storage, SHA-256 verified).
    - Optionally, tap **Try it with Maya's notes** on the welcome screen (or You → The AI on this phone → **Load Maya's demo memory**).
+   - For documents and health records, add Maya's synthetic documents from [`testdata/maya/documents`](testdata/maya/documents) (a clinic letter, lab reports, prescriptions, receipts) in **Documents → Add document**.
    - Without the cloud, notes are organised by Gemini Nano alone.
 2. **With cloud features (cloud organising with names hidden, meal photos, web search, cloud fallback, Remote Config):**
    - Create a Firebase project and add an Android app with package `app.kept`.
