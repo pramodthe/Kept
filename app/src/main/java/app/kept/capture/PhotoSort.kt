@@ -1,11 +1,11 @@
 package app.kept.capture
 
 import android.util.Log
-import app.kept.ai.AiClient
+import app.kept.core.ai.AiClient
 import app.kept.pipeline.OcrWorker
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * One camera for everything. Gemini Nano looks at the photo on the phone first: a meal goes to the health agent (and

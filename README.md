@@ -435,7 +435,7 @@ Spec: [`spec/requirements.md`](spec/requirements.md) · [`spec/design.md`](spec/
 
 ## Design system
 
-The UI is native Jetpack Compose with one set of tokens (`ui/Theme.kt`), shared by the app screens and the generated-screen catalog:
+The UI is native Jetpack Compose with one set of tokens (`core/ui/Theme.kt`), shared by the app screens and the generated-screen catalog:
 
 | Token | Value | Used for |
 |---|---|---|
@@ -559,29 +559,39 @@ The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and Relate is
 ## Project layout
 
 ```
-app/src/main/java/app/kept/
+app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (CoreImportsTest checks it)
   AppGraph.kt            wiring: database, queue, models, memory
-  MainActivity.kt        navigation, bottom bar, launch shortcuts
-  ai/                    Firebase AI Logic client, prompts, @Generable schemas, FunctionGemma (LiteRT-LM)
-  pipeline/              durable job queue, foreground drainer, OCR and embedding workers
-  extract/               Chunker (pieces of a note), DocReader (document types), lab-report and prescription parsers
-  chat/                  the assistant: ChatViewModel (each message to the right agent), AskScreen (layout only),
-                         the turn cards, the saved conversation
+  MainActivity.kt        navigation, launch shortcuts
+  core/ai/               AiClient: Gemini Nano and cloud Gemini through Firebase AI Logic (building blocks only),
+                         ModelPolicy, fillPrompt, ModelDownloader
+  core/data/             the Room database: notes, to-dos, audit log, ledger, health log
+  core/privacy/          Redactor, PII scanner, CloudPayload.seal, CloudScope (the names to hide), HealthWords
+  core/time/             DateResolver, WorldClock
+  core/ui/               Theme (tokens), Pages, Components, Highlight
+  agent/                 Router (+ RouterModel), Reminders
+  agent/tasks/           the Kept-action agent: notes and to-dos (allowlist, dates, audit, undo)
+  agent/general/         GeneralAgent: the clock and web search
+  agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor,
+                         DeviceAgent, FunctionGemma (LiteRT-LM)
   memory/                relate-memory: the one memory file, KeptChatModel (Gemini Nano, or cloud Gemini with names
                          hidden), MemoryAgent (Ask's tool-calling agent), note ingestion, Cypher queries
+  chat/                  the assistant: ChatViewModel (each message to the right agent), AskScreen (layout only),
+                         the turn cards, the saved conversation
   retrieval/             hybrid ranker over note pieces, AskEngine, answer verifier, DocFinder (typed document retrieval)
-  genui/                 A2UI compile, health / lab / medicine screens, the brief's rules
-  agent/                 Router, GeneralAgent; Kept-action agent (allowlist, dates, audit, undo)
-  agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor, DeviceAgent
+  pipeline/              ProcessingQueue (durable), foreground drainer, OCR and embedding workers, Chunker, DocReader
+  capture/               the widget, the tile, the share target, voice, the capture sheet, photo sorting
+  notes/                 the notes list, a note's page, documents, photos
   health/                Health (meals, weight, answers), HealthMath (targets, energy), FoodCheck (estimate checks),
-                         HealthRules (health messages), HealthContext (the log for Nano), ActivitySource (Health Connect, step counter)
-  privacy/               Redactor, PII scanner, CloudPayload.seal, CloudScope (the names to hide), ledger metric
-  ui/                    Theme (tokens), KeptHome (Home, Notes, bottom bar, mascot),
-                         NoteDetailScreen, GraphExplorer (Neo4j-style explorer: nodes, expand, force layout, ring),
-                         MemoryScreens (the Cypher graph browser), SettingsScreens (You), PrivacyScreens
-  ui/a2ui/KeptA2ui.kt    the A2UI catalog and the surface host
-  ui/HealthScreens.kt    the Health screen, the meal card, the health answer card
-app/src/debug/           adb test hooks (DebugHooks), memory checks, the catalogue tour: debug builds only
+                         HealthRules, HealthContext (the log for Nano), lab-report and prescription parsers;
+                         ui/ (the Health screen, the meal card, the health answer card)
+  graph/                 the memory browser: MemoryScreens (Cypher), GraphExplorer (Neo4j-style explorer)
+  genui/                 A2UI: compile, the catalog and surface host (KeptA2ui), health / lab / medicine surfaces, the brief
+  home/                  Home, the bottom bar, the mascot
+  settings/              You: settings, privacy, the activity log
+  demo/                  Maya's demo memory
+  launcher/              Kept Home (the optional launcher)
+Each feature keeps its prompts, answer schema and model calls in one *Model.kt next to its code.
+app/src/debug/           adb test hooks (DebugHooks), memory checks, the catalogue tour, the benchmarks and model lab
 docs/                    how a note becomes memory, what memory may store, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks

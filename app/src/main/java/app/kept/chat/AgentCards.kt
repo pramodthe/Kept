@@ -80,18 +80,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import app.kept.agent.GeneralAgent
 import app.kept.agent.device.DevicePlan
 import app.kept.agent.device.DeviceResult
 import app.kept.agent.device.DeviceTool
 import app.kept.agent.device.Tier
 import app.kept.agent.device.Understanding
-import app.kept.ui.DocNames
-import app.kept.ui.IconDisc
-import app.kept.ui.KeptTokens
-import app.kept.ui.LocalTokens
-import app.kept.ui.Mascot
-import app.kept.ui.softCard
+import app.kept.agent.general.GeneralAgent
+import app.kept.core.ui.IconDisc
+import app.kept.core.ui.KeptTokens
+import app.kept.core.ui.LocalTokens
+import app.kept.core.ui.softCard
+import app.kept.home.Mascot
+import app.kept.notes.DocNames
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -142,7 +142,7 @@ private fun DocThumb(d: app.kept.retrieval.FoundDoc, size: androidx.compose.ui.u
     val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, d.mediaPath) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             d.mediaPath?.let { p -> runCatching {
-                if (d.kind == app.kept.data.Note.Kind.DOCUMENT) app.kept.capture.PdfPages.render(java.io.File(p), 0, 320)
+                if (d.kind == app.kept.core.data.Note.Kind.DOCUMENT) app.kept.capture.PdfPages.render(java.io.File(p), 0, 320)
                 else app.kept.pipeline.OcrWorker.loadBitmap(java.io.File(p), 320)
             }.getOrNull() }
         }
@@ -150,8 +150,8 @@ private fun DocThumb(d: app.kept.retrieval.FoundDoc, size: androidx.compose.ui.u
     Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(t.fill).border(1.dp, t.line, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
         val b = bmp
         if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            alignment = if (d.type == app.kept.data.NoteDoc.Type.PHOTO) Alignment.Center else Alignment.TopCenter, modifier = Modifier.size(size - 8.dp).clip(RoundedCornerShape(8.dp)))
-        else Icon(if (d.kind == app.kept.data.Note.Kind.VOICE) Icons.Outlined.MusicNote else Icons.Outlined.Description, null, tint = t.muted)
+            alignment = if (d.type == app.kept.core.data.NoteDoc.Type.PHOTO) Alignment.Center else Alignment.TopCenter, modifier = Modifier.size(size - 8.dp).clip(RoundedCornerShape(8.dp)))
+        else Icon(if (d.kind == app.kept.core.data.Note.Kind.VOICE) Icons.Outlined.MusicNote else Icons.Outlined.Description, null, tint = t.muted)
     }
 }
 

@@ -3,15 +3,15 @@ package app.kept
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.withTransaction
-import app.kept.ai.AiClient
 import app.kept.capture.Transcriber
 import app.kept.capture.VoiceRecorder
-import app.kept.data.KeptDatabase
-import app.kept.data.Note
+import app.kept.core.ai.AiClient
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.Note
 import app.kept.memory.scope
 import app.kept.pipeline.EmbedWorker
 import app.kept.pipeline.ForegroundDrainer
-import app.kept.pipeline.JobQueue
+import app.kept.pipeline.ProcessingQueue
 import app.kept.retrieval.AskEngine
 import app.kept.retrieval.GemmaEmbedder
 import app.kept.retrieval.HybridRanker
@@ -29,8 +29,8 @@ class AppGraph private constructor(val context: Context) {
     val db = KeptDatabase.create(context)
     val cloudConfigured = (context.applicationContext as? KeptApplication)?.cloudConfigured == true
     val policy = app.kept.config.PolicyRepository(cloudConfigured)
-    val ai = AiClient(cloudConfigured) { policy.current }
-    val queue = JobQueue(db)
+    val ai = AiClient(cloudConfigured) { policy.current.models }
+    val queue = ProcessingQueue(db)
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
@@ -44,13 +44,13 @@ class AppGraph private constructor(val context: Context) {
         AskEngine(db, ai, ranker, contextChars = { policy.current.askContextChars }, agent = memoryAgent)
     }
     val reminders = app.kept.agent.ReminderScheduler(context)
-    val agent = app.kept.agent.Agent(db, ai, ranker, reminders) { id ->
+    val agent = app.kept.agent.tasks.Agent(db, ai, ranker, reminders) { id ->
         db.notes().get(id)?.let { queue.enqueueExtract(it); queue.enqueueEmbed(it.id, it.text, embedder.modelId + ":capture"); queue.notifyEmbed() }
     }
     /** One front door, separate agents (spec/agent-architecture.md): the router picks device, Kept action, memory or general. */
     val router = app.kept.agent.Router(ai)
-    val general = app.kept.agent.GeneralAgent(db, ai)
-    val textTask = app.kept.agent.TextTaskAgent(db, ai)
+    val general = app.kept.agent.general.GeneralAgent(db, ai)
+    val textTask = app.kept.agent.tasks.TextTaskAgent(db, ai)
     val labs = app.kept.health.LabReports(db)
     val medicines = app.kept.health.Medicines(db)
     /** Memory's LLM: Gemini Nano on the phone unless the user chose cloud Gemini (names hidden first). */
@@ -73,11 +73,11 @@ class AppGraph private constructor(val context: Context) {
      * The names to hide before any cloud call: the people, places and organisations in memory, and every name found
      * in the user's notes. Throws if memory can't be read, so nothing is sent with names unhidden.
      */
-    suspend fun cloudScope(): List<app.kept.privacy.ScopeEntity> {
+    suspend fun cloudScope(): List<app.kept.core.privacy.ScopeEntity> {
         val entities = memory.use { m ->
             m.client.db.run("MATCH (e:Entity {user_id: \$user}) RETURN e.name AS name, e.type AS type, e.aliases AS aliases", "user" to app.kept.memory.KeptMemory.USER)
         }.map { row -> Triple(row["name"]?.toString().orEmpty(), row["type"]?.toString().orEmpty(), (row["aliases"] as? List<*>).orEmpty().map { it.toString() }) }
-        return app.kept.privacy.CloudScope.build(memoryNames.all(), entities)
+        return app.kept.core.privacy.CloudScope.build(memoryNames.all(), entities)
     }
 
     /** Saves notes and chat turns to memory; their facts are extracted by the foreground drainer. */
@@ -102,7 +102,7 @@ class AppGraph private constructor(val context: Context) {
     private fun start() {
         // The opt-in morning brief survives "Delete everything" (which cancels all scheduled work) and app updates.
         if (app.kept.genui.MorningBrief.enabled(context)) runCatching { app.kept.genui.MorningBrief.schedule(context) }
-        app.kept.privacy.CloudScope.source = { cloudScope() }
+        app.kept.core.privacy.CloudScope.source = { cloudScope() }
         // Allergies, diets and dislikes the user told Kept reach the health agent (which answers on the phone).
         health.aboutUser = { noteMemory.aboutMe() }
         queue.onNoteReady = { note -> toMemory("saving note ${note.id}") { noteReady(note) } }
@@ -193,7 +193,7 @@ class NoteRepository(private val g: AppGraph) {
     suspend fun addPhotoFile(file: java.io.File, noteDate: LocalDate): Long {
         val id = g.db.notes().insert(Note(createdAt = System.currentTimeMillis(), noteDate = noteDate.toString(),
             kind = Note.Kind.PHOTO, text = "", mediaPath = file.absolutePath, status = Note.Status.PROCESSING))
-        g.db.jobs().insert(app.kept.data.Job(noteId = id, kind = app.kept.data.Job.Kind.OCR,
+        g.db.jobs().insert(app.kept.core.data.Job(noteId = id, kind = app.kept.core.data.Job.Kind.OCR,
             dedupeKey = "ocr:$id:${file.name}", updatedAt = System.currentTimeMillis()))
         app.kept.pipeline.OcrWorker.kick(g.context)
         return id
@@ -212,7 +212,7 @@ class NoteRepository(private val g: AppGraph) {
     suspend fun addDocumentFile(file: java.io.File, noteDate: LocalDate): Long {
         val id = g.db.notes().insert(Note(createdAt = System.currentTimeMillis(), noteDate = noteDate.toString(),
             kind = Note.Kind.DOCUMENT, text = "", mediaPath = file.absolutePath, status = Note.Status.PROCESSING))
-        g.db.jobs().insert(app.kept.data.Job(noteId = id, kind = app.kept.data.Job.Kind.OCR,
+        g.db.jobs().insert(app.kept.core.data.Job(noteId = id, kind = app.kept.core.data.Job.Kind.OCR,
             dedupeKey = "ocr:$id:${file.name}", updatedAt = System.currentTimeMillis()))
         app.kept.pipeline.OcrWorker.kick(g.context)
         return id

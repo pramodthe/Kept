@@ -2,21 +2,21 @@ package app.kept.agent.device
 
 import android.content.Context
 import android.util.Log
-import app.kept.agent.Agent
-import app.kept.agent.AgentOutcome
-import app.kept.agent.PlanArgs
-import app.kept.agent.Tool
-import app.kept.ai.AiClient
-import app.kept.ai.AiException
-import app.kept.ai.DeviceIntent
-import app.kept.ai.FunctionGemma
-import app.kept.ai.Prompts
-import app.kept.data.AuditLog
-import app.kept.data.KeptDatabase
-import app.kept.data.LedgerItem
-import app.kept.privacy.CloudPayload
-import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Rehydrator
+import app.kept.agent.device.DeviceIntent
+import app.kept.agent.device.FunctionGemma
+import app.kept.agent.tasks.Agent
+import app.kept.agent.tasks.AgentOutcome
+import app.kept.agent.tasks.PlanArgs
+import app.kept.agent.tasks.Tool
+import app.kept.core.ai.AiClient
+import app.kept.core.ai.AiException
+import app.kept.core.data.AuditLog
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.LedgerItem
+import app.kept.core.privacy.CloudPayload
+import app.kept.core.privacy.ConsentLevel
+import app.kept.core.privacy.Rehydrator
+import com.google.ai.edge.litertlm.tool
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.Schema
 import java.time.LocalDateTime
@@ -70,7 +70,7 @@ class DeviceAgent(
 
     /** Cloud fallback, only on the user's tap: native function calling over the redacted request, logged in the ledger. */
     suspend fun understandInCloud(request: String, now: LocalDateTime = LocalDateTime.now()): Understanding {
-        val scope = app.kept.privacy.CloudScope.current()
+        val scope = app.kept.core.privacy.CloudScope.current()
         val outcome = CloudPayload.seal("Request: $request", scope, ConsentLevel.ONE_ITEM)
         val payload = (outcome as? CloudPayload.Outcome.Sealed)?.payload ?: run {
             val b = outcome as CloudPayload.Outcome.Blocked
@@ -81,7 +81,7 @@ class DeviceAgent(
         val ledgerId = db.ledger().insert(LedgerItem(at = System.currentTimeMillis(), feature = "device", consentLevel = "one_item", model = ai.cloudModel,
             payloadText = payload.text, payloadBytes = payload.text.length, responseBytes = 0, assertionReportJson = payload.report.toJson(), status = "pending"))
         return try {
-            val r = ai.deviceCloud(payload, declarations, Prompts.deviceCloudSystem(today(now)))
+            val r = ai.deviceCloud(payload, declarations, DevicePrompts.deviceCloudSystem(today(now)))
             db.ledger().finalize(ledgerId, "sent", payload.text, r.value?.toString()?.length ?: 0, ai.lastCloudModel)
             val (name, args) = r.value ?: return Understanding.NotUnderstood("Gemini in the cloud didn't find a phone action in that")
             val tool = DeviceTool.of(name) ?: return Understanding.NotUnderstood("Gemini in the cloud proposed an unknown action")

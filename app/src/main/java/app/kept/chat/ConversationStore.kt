@@ -3,12 +3,12 @@ package app.kept.chat
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.snapshotFlow
-import app.kept.agent.AgentOutcome
-import app.kept.agent.GeneralAgent
 import app.kept.agent.device.DeviceResult
 import app.kept.agent.device.Understanding
-import app.kept.ai.Source
-import app.kept.memory.HealthWords
+import app.kept.agent.general.GeneralAgent
+import app.kept.agent.tasks.AgentOutcome
+import app.kept.core.ai.Source
+import app.kept.core.privacy.HealthWords
 import app.kept.retrieval.AskOutcome
 import app.kept.retrieval.Citation
 import app.kept.retrieval.DocQuery
@@ -194,7 +194,7 @@ object ConversationStore {
             }
         }
         t.health?.let { h -> (h.text ?: h.logged)?.let { lines += it } }
-        (t.task?.result as? app.kept.agent.TextTaskAgent.Result.Done)?.let { lines += it.text }
+        (t.task?.result as? app.kept.agent.tasks.TextTaskAgent.Result.Done)?.let { lines += it.text }
         when (val a = t.agent) {
             is AgentOutcome.Preview -> lines += if (t.auditId != null) "Done: ${a.summary}" + if (t.undone) " (undone)" else "" else "Offered: ${a.summary} (not confirmed)"
             is AgentOutcome.Clarify -> lines += a.question
@@ -208,7 +208,7 @@ object ConversationStore {
     }
 
     private fun summaryFoot(t: Turn): String? = when {
-        t.task?.result is app.kept.agent.TextTaskAgent.Result.Done -> (t.task!!.result as app.kept.agent.TextTaskAgent.Result.Done).let {
+        t.task?.result is app.kept.agent.tasks.TextTaskAgent.Result.Done -> (t.task!!.result as app.kept.agent.tasks.TextTaskAgent.Result.Done).let {
             "${t.task!!.request.label}, " + if (it.cloud) "written by cloud Gemini with names hidden" else "written on this phone by Gemini Nano" }
         t.device != null -> "Phone command"
         t.general?.web is GeneralAgent.Reply.Web -> "Searched with Google by Gemini in the cloud"
@@ -224,7 +224,7 @@ object ConversationStore {
     private val TRACE = RetrievalTrace(emptyMap(), 0.0)
 
     private fun citation(c: Cite) = Citation(c.n, RankedResult(SourceRef(SourceRef.Kind.CHUNK, 0), c.noteId,
-        c.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, app.kept.data.ChunkSource(0, c.noteId, c.line, c.date.orEmpty()), TRACE), c.line)
+        c.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, app.kept.core.data.ChunkSource(0, c.noteId, c.line, c.date.orEmpty()), TRACE), c.line)
 
     /**
      * Tells whether a saved card can still be drawn.
@@ -256,7 +256,7 @@ object ConversationStore {
             else -> null
         }
         // A card saved by an earlier version may use a component that is gone: the turn then comes back without it.
-        screen = s.screen?.takeIf { drawable(it, app.kept.ui.a2ui.KeptCatalog.names) }?.let { app.kept.genui.GenUiEngine.Screen(it) }
+        screen = s.screen?.takeIf { drawable(it, app.kept.genui.KeptCatalog.names) }?.let { app.kept.genui.GenUiEngine.Screen(it) }
         saved = s.savedNoteId?.let { SavedTurn(it, s.savedText.orEmpty(), s.savedPhoto, reading = false).also { sv -> sv.undone = s.savedUndone } }
         pastReply = s.reply
         pastFoot = s.replyFoot

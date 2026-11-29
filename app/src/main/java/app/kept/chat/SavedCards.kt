@@ -34,12 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.kept.AppGraph
-import app.kept.data.Note
-import app.kept.ui.FactWords
-import app.kept.ui.LocalTokens
-import app.kept.ui.Mascot
-import app.kept.ui.TellChip
-import app.kept.ui.softCard
+import app.kept.core.data.Note
+import app.kept.core.ui.LocalTokens
+import app.kept.core.ui.softCard
+import app.kept.home.Mascot
+import app.kept.home.TellChip
+import app.kept.memory.FactWords
 import kotlinx.coroutines.launch
 
 @Composable

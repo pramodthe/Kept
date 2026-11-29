@@ -9,10 +9,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.kept.AppGraph
-import app.kept.data.Chunk
-import app.kept.data.Embedding
-import app.kept.data.Job
-import app.kept.extract.Chunker
+import app.kept.core.data.Chunk
+import app.kept.core.data.Embedding
+import app.kept.core.data.Job
+import app.kept.pipeline.Chunker
 import app.kept.retrieval.GemmaEmbedder
 
 /**
@@ -44,7 +44,7 @@ class EmbedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             } catch (e: Exception) {
                 Log.e(TAG, "embed failed for note ${job.noteId}", e)
                 if (job.attempts >= 3) g.queue.fail(job, "${e.javaClass.simpleName}: ${e.message}")
-                else g.queue.retryAt(job, JobQueue.now() + 30_000L * job.attempts, e.message)
+                else g.queue.retryAt(job, ProcessingQueue.now() + 30_000L * job.attempts, e.message)
             }
         }
         return Result.success()

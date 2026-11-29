@@ -1,11 +1,11 @@
 package app.kept.health
 
-import app.kept.data.KeptDatabase
-import app.kept.extract.LabParser
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.kept.core.data.KeptDatabase
+import app.kept.health.LabParser
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The blood-test reports among the user's documents, read on the phone. Nothing is stored apart from the documents:

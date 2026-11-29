@@ -83,13 +83,13 @@ import app.kept.AppGraph
 import app.kept.MainActivity
 import app.kept.capture.Everywhere
 import app.kept.chat.Attach
+import app.kept.core.ui.KeptTheme
+import app.kept.core.ui.LocalTokens
+import app.kept.core.ui.softCard
 import app.kept.health.HealthMath
-import app.kept.ui.KeptTheme
-import app.kept.ui.LocalTokens
-import app.kept.ui.Mascot
-import app.kept.ui.TellBox
-import app.kept.ui.rememberPhotoTaker
-import app.kept.ui.softCard
+import app.kept.home.Mascot
+import app.kept.home.TellBox
+import app.kept.home.rememberPhotoTaker
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -223,9 +223,9 @@ private fun Suggestions(graph: AppGraph, ctx: android.content.Context, resumes: 
     // Rebuilt each time Home comes back: something may have been confirmed in Kept meanwhile.
     var loaded by remember { mutableStateOf(false) }
     val msgs by produceState(emptyList<String>(), version, resumes) { value = runCatching { briefer.messages() }.getOrDefault(emptyList()); loaded = true }
-    if (msgs.isEmpty()) { if (loaded) app.kept.ui.CaughtUp(); return }
+    if (msgs.isEmpty()) { if (loaded) app.kept.home.CaughtUp(); return }
     key(msgs) {
-        app.kept.ui.a2ui.KeptSurfaceHost(msgs, onEvent = { e ->
+        app.kept.genui.KeptSurfaceHost(msgs, onEvent = { e ->
             val c = e.context
             when (e.type) {
                 "brief" -> { briefer.mark("${c["key"]}", "${c["action"]}"); version++ }

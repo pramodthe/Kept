@@ -1,21 +1,22 @@
 package app.kept.memory
 
 import android.util.Log
-import app.kept.ai.AiFailure
-import app.kept.data.Note
-import app.kept.extract.Chunker
-import app.kept.pipeline.JobQueue
+import app.kept.core.ai.AiFailure
+import app.kept.core.data.Note
+import app.kept.core.privacy.HealthWords
+import app.kept.pipeline.Chunker
+import app.kept.pipeline.ProcessingQueue
 import io.github.pramodthe.relatememory.ChatTurn
 import io.github.pramodthe.relatememory.ingestion.MemoryWriter
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Puts Kept's notes and chat turns into memory.
@@ -76,7 +77,7 @@ class MemoryIngest(
      */
     suspend fun noteReady(note: Note) = writing.withLock {
         val text = note.text.trim()
-        val hash = JobQueue.sha256(text)
+        val hash = ProcessingQueue.sha256(text)
         val old = index.forNote(note.id)
         if (old.isNotEmpty() && old.all { it.textHash == hash }) return@withLock
         if (old.isNotEmpty()) remove(note.id)
@@ -84,7 +85,7 @@ class MemoryIngest(
         if (pieces.isEmpty() || note.trashedAt != null) return@withLock
         // Every capitalised word inside a sentence is remembered as a name at once (a rule, no model), so it is hidden
         // in any cloud request from now on, whichever feature makes it and whether or not extraction has run.
-        names.add(app.kept.privacy.NameSpotter.capitalised(text))
+        names.add(app.kept.core.privacy.NameSpotter.capitalised(text))
         val session = sessionOf(note.id)
         val onDevice = HealthWords.matches(text, docType(note.id))
         val at = writtenAt(note)

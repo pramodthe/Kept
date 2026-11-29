@@ -1,7 +1,9 @@
 package app.kept.agent
 
 import app.kept.agent.device.DeviceRules
-import app.kept.ai.AiClient
+import app.kept.agent.tasks.Agent
+import app.kept.core.ai.AiClient
+import app.kept.core.time.WorldClock
 
 /**
  * Which agent handles a turn (spec/agent-architecture.md §3.1). SAVE: the user told Kept something to keep
@@ -98,7 +100,7 @@ object RouterRules {
 
     /** Names to look for: every alias, plus the distinctive parts of each ("Okafor" of "Dr. Okafor", "Carol" of "Aunt Carol"). */
     fun nameKeys(aliases: Collection<String>): List<String> =
-        (aliases + app.kept.privacy.Redactor.nameParts(aliases)).map { it.lowercase() }.distinct()
+        (aliases + app.kept.core.privacy.Redactor.nameParts(aliases)).map { it.lowercase() }.distinct()
 
     fun quick(text: String, names: Collection<String>): Intent? {
         val raw = text.lowercase().replace('’', '\'').trim()
@@ -143,7 +145,7 @@ class Router(private val ai: AiClient) {
     /** [allowSave] false: the user said "I was asking", so a statement goes to the model as a question. */
     suspend fun route(text: String, allowSave: Boolean = true): Decision {
         // The names Kept's memory knows: a question that mentions one is about the user's own life.
-        val names = RouterRules.nameKeys(runCatching { app.kept.privacy.CloudScope.current() }.getOrDefault(emptyList())
+        val names = RouterRules.nameKeys(runCatching { app.kept.core.privacy.CloudScope.current() }.getOrDefault(emptyList())
             .filter { it.type != "thing" }.flatMap { it.aliases })
         RouterRules.quick(text, names)?.takeIf { allowSave || it != Intent.SAVE }?.let { return Decision(it, "rules") }
         val r = runCatching { ai.route(text) }.getOrNull() ?: return Decision(Intent.MEMORY, "default")

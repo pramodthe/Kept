@@ -16,12 +16,29 @@ import kotlinx.coroutines.launch
  * - `--ez memory_backfill true`: save every note that is not in memory yet.
  */
 object DebugHooks {
+    /** This build has the model lab: benchmarks and model checks (Settings → Model lab, or adb `--es spike <name>`). */
+    const val HAS_LAB = true
+
+    /**
+     * The model lab screen.
+     *
+     * @param lines The log shown on the screen; [log] adds to it.
+     * @param autoSpike A benchmark to start at once, from adb (e.g. "b14"); null to wait for a tap.
+     * @param autoOption Which Gemini Nano build the benchmarks use.
+     */
+    @androidx.compose.runtime.Composable
+    fun Lab(context: android.content.Context, cloud: Boolean, lines: List<String>, log: (String) -> Unit, autoSpike: String?,
+            autoOption: com.google.firebase.ai.OnDeviceModelOption) {
+        app.kept.spike.SpikeLab(androidx.compose.runtime.remember { app.kept.spike.SpikeRunner(log) },
+            androidx.compose.runtime.remember { app.kept.spike.Day1Spikes(context, log) }, cloud, lines, autoSpike, autoOption)
+    }
+
     /** Runs the hooks named in [intent], removing their extras so they run once. */
     fun handle(activity: Activity, intent: Intent, graph: AppGraph) {
         // --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
         if (intent.getBooleanExtra("catalog_tour", false)) {
             intent.removeExtra("catalog_tour")
-            graph.scope.launch { app.kept.ui.CatalogTour.run(graph, activity.applicationContext) }
+            graph.scope.launch { app.kept.genui.CatalogTour.run(graph, activity.applicationContext) }
         }
         // For cleaning up after on-phone tests: --el purge_trashed <note id> deletes that note for good
         // with what was learned only from it. Refuses any note that isn't already in the trash.

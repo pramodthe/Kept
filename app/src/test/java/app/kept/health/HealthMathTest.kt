@@ -1,12 +1,12 @@
 package app.kept.health
 
-import app.kept.data.ActivityDay
-import app.kept.data.HealthProfile
+import app.kept.core.data.ActivityDay
+import app.kept.core.data.HealthProfile
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 class HealthMathTest {
     private val today = LocalDate.of(2026, 11, 23)

@@ -29,11 +29,10 @@ data class Policy(
     val ranker: RankerWeights = RankerWeights(),
     val source: String = "bundled defaults",
 ) {
-    fun modelOption(): OnDeviceModelOption = when (onDeviceModelOption.uppercase()) {
-        "PREVIEW" -> OnDeviceModelOption.PREVIEW
-        "PREVIEW_FAST" -> OnDeviceModelOption.PREVIEW_FAST
-        else -> OnDeviceModelOption.STABLE
-    }
+    /** The part of the policy [app.kept.core.ai.AiClient] reads. */
+    val models: app.kept.core.ai.ModelPolicy get() = app.kept.core.ai.ModelPolicy(cloudModelName, cloudFallbackModel, onDeviceModelOption)
+
+    fun modelOption(): OnDeviceModelOption = models.modelOption()
 
     fun asMap(): Map<String, String> = linkedMapOf(
         "cloud_model_name" to cloudModelName, "cloud_fallback_model" to cloudFallbackModel, "ondevice_model_option" to onDeviceModelOption,

@@ -1,13 +1,13 @@
 package app.kept.retrieval
 
-import app.kept.data.ChunkSource
-import app.kept.data.Embedding
-import app.kept.data.KeptDatabase
+import app.kept.core.data.ChunkSource
+import app.kept.core.data.Embedding
+import app.kept.core.data.KeptDatabase
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 /**
  * Exact brute-force vector index over one contiguous FloatArray (design.md §7.5; 10k×256 ≈ 2 ms on device).

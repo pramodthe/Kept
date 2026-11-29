@@ -5,9 +5,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import app.kept.AppGraph
-import app.kept.data.Note
-import kotlinx.coroutines.launch
+import app.kept.core.data.Note
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /** Receives shared text (a "shared" note with its source app, R1.4), images (photo notes) and PDFs (document notes). */
 class ShareActivity : Activity() {

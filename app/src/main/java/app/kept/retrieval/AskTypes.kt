@@ -1,6 +1,6 @@
 package app.kept.retrieval
 
-import app.kept.ai.Source
+import app.kept.core.ai.Source
 
 /** A numbered source shown under the answer and passed (redacted) to the model. */
 data class Citation(val n: Int, val result: RankedResult, val line: String)

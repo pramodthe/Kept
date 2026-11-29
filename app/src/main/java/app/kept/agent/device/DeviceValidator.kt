@@ -1,6 +1,6 @@
 package app.kept.agent.device
 
-import app.kept.agent.DateResolver
+import app.kept.core.time.DateResolver
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime

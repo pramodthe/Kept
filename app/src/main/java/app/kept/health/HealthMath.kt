@@ -1,8 +1,8 @@
 package app.kept.health
 
-import app.kept.data.ActivityDay
-import app.kept.data.FoodEntry
-import app.kept.data.HealthProfile
+import app.kept.core.data.ActivityDay
+import app.kept.core.data.FoodEntry
+import app.kept.core.data.HealthProfile
 import java.time.LocalDate
 import kotlin.math.roundToInt
 

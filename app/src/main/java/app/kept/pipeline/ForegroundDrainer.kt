@@ -3,11 +3,11 @@ package app.kept.pipeline
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import app.kept.ai.AiException
-import app.kept.ai.AiFailure
-import app.kept.data.Job
-import app.kept.data.KeptDatabase
-import app.kept.data.Note
+import app.kept.core.ai.AiException
+import app.kept.core.ai.AiFailure
+import app.kept.core.data.Job
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.Note
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -34,10 +34,10 @@ data class DrainerStatus(
  * extracts its facts one message at a time. One job at a time; backoff when Nano is busy.
  */
 class ForegroundDrainer(
-    private val ai: app.kept.ai.AiClient,
+    private val ai: app.kept.core.ai.AiClient,
     private val photoNoteChanged: suspend (Long, String) -> Unit,
     private val db: KeptDatabase,
-    private val queue: JobQueue,
+    private val queue: ProcessingQueue,
     private val embedModelId: () -> String,
     private val scope: CoroutineScope,
     /**
@@ -67,7 +67,7 @@ class ForegroundDrainer(
 
     private suspend fun drain() {
         while (scope.isActive) {
-            val pause = pausedUntil - JobQueue.now()
+            val pause = pausedUntil - ProcessingQueue.now()
             if (pause > 0) { kotlinx.coroutines.delay(pause); consecutiveBusy = 0; _status.value = DrainerStatus(); continue }
             val job = queue.next(Job.Kind.EXTRACT)
             if (job == null) {
@@ -76,8 +76,8 @@ class ForegroundDrainer(
                 }
                 if (memoryDue == 0L) continue
                 _status.value = _status.value.copy(running = false, currentNoteId = null)
-                val extractWait = queue.earliestPending(Job.Kind.EXTRACT)?.let { it - JobQueue.now() } ?: 60_000
-                val wait = minOf(extractWait, memoryDue - JobQueue.now()).coerceIn(500, 60_000)
+                val extractWait = queue.earliestPending(Job.Kind.EXTRACT)?.let { it - ProcessingQueue.now() } ?: 60_000
+                val wait = minOf(extractWait, memoryDue - ProcessingQueue.now()).coerceIn(500, 60_000)
                 withTimeoutOrNull(wait) { queue.wake.filter { it == Job.Kind.EXTRACT || it == MEMORY_WAKE }.first() }
                 continue
             }
@@ -103,7 +103,7 @@ class ForegroundDrainer(
         } catch (e: CancellationException) {
             // App went to background mid-call: put the job back untouched (no attempt penalty).
             withContext(NonCancellable) {
-                db.jobs().finish(job.id, Job.State.PENDING, "interrupted", 0, JobQueue.now())
+                db.jobs().finish(job.id, Job.State.PENDING, "interrupted", 0, ProcessingQueue.now())
                 db.notes().setStatus(note.id, Note.Status.QUEUED)
             }
             throw e
@@ -129,18 +129,18 @@ class ForegroundDrainer(
         val file = java.io.File(note.mediaPath)
         val pages = if (isDoc) runCatching { app.kept.capture.PdfPages.count(file) }.getOrDefault(1) else 1
         val bmp = if (isDoc) app.kept.capture.PdfPages.render(file, 0, 1024) else OcrWorker.loadBitmap(file, maxSide = 1024)
-        val guess = app.kept.extract.DocReader.guess(note.text)
+        val guess = app.kept.pipeline.DocReader.guess(note.text)
         // Nano can refuse a harmless document (ErrorCode 11): the rules still give a type, a date and any appointment.
-        val r = try { ai.docFields(note.text, bmp).value } catch (e: app.kept.ai.AiException) {
+        val r = try { ai.docFields(note.text, bmp).value } catch (e: app.kept.core.ai.AiException) {
             if (e.failure == AiFailure.POLICY || e.failure == AiFailure.OTHER) null else throw e
         }
         fun ok(v: String?) = v?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
-        val type = app.kept.extract.DocReader.decide(guess, r?.type, ok(r?.caption))
-        val docDate = ok(r?.date)?.takeIf { runCatching { java.time.LocalDate.parse(it) }.isSuccess } ?: app.kept.extract.DocReader.printedDate(note.text)
+        val type = app.kept.pipeline.DocReader.decide(guess, r?.type, ok(r?.caption))
+        val docDate = ok(r?.date)?.takeIf { runCatching { java.time.LocalDate.parse(it) }.isSuccess } ?: app.kept.pipeline.DocReader.printedDate(note.text)
         val base = docDate?.let { java.time.LocalDate.parse(it) } ?: java.time.LocalDate.parse(note.noteDate)
-        val appt = app.kept.extract.DocReader.appointment(note.text, base) ?: ok(r?.appointment)?.let { app.kept.extract.DocReader.appointment(it, base) }
-        val title = app.kept.extract.DocReader.title(type, ok(r?.caption), ok(r?.merchant), note.text)
-        db.docs().upsert(app.kept.data.NoteDoc(note.id, type, title, docDate, ok(r?.merchant), ok(r?.total),
+        val appt = app.kept.pipeline.DocReader.appointment(note.text, base) ?: ok(r?.appointment)?.let { app.kept.pipeline.DocReader.appointment(it, base) }
+        val title = app.kept.pipeline.DocReader.title(type, ok(r?.caption), ok(r?.merchant), note.text)
+        db.docs().upsert(app.kept.core.data.NoteDoc(note.id, type, title, docDate, ok(r?.merchant), ok(r?.total),
             appt?.at?.toString(), appt?.what, pages, System.currentTimeMillis()))
         val line = buildString {
             append(if (isDoc) DOC_MARK else PHOTO_MARK).append(title.trimEnd('.'))
@@ -155,10 +155,9 @@ class ForegroundDrainer(
         return Unit
     }
 
-    private fun receiptLog(id: Long, r: app.kept.ai.ReceiptFields) = Log.i(TAG, "note $id receipt: $r")
 
     private suspend fun handleFailure(job: Job, note: Note, failure: AiFailure, msg: String) {
-        val now = JobQueue.now()
+        val now = ProcessingQueue.now()
         Log.w(TAG, "note ${note.id} attempt ${job.attempts}: $failure $msg")
         when (failure) {
             AiFailure.BUSY, AiFailure.POLICY -> {
@@ -209,7 +208,7 @@ class ForegroundDrainer(
 
     companion object {
         const val TAG = "KeptPipeline"
-        /** The [JobQueue.wake] kind for new memory extraction work. */
+        /** The [ProcessingQueue.wake] kind for new memory extraction work. */
         const val MEMORY_WAKE = "memory"
         const val PHOTO_MARK = "📷 "
         const val DOC_MARK = "📄 "

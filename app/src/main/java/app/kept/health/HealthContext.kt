@@ -1,8 +1,8 @@
 package app.kept.health
 
-import app.kept.data.FoodEntry
-import app.kept.data.HealthProfile
-import app.kept.data.WeightEntry
+import app.kept.core.data.FoodEntry
+import app.kept.core.data.HealthProfile
+import app.kept.core.data.WeightEntry
 import app.kept.health.HealthAnswers.n
 import java.time.LocalDate
 import java.time.format.TextStyle

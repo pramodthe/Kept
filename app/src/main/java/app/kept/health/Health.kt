@@ -4,22 +4,21 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import app.kept.ai.AiClient
-import app.kept.ai.AiException
-import app.kept.ai.FoodAnalysis
-import app.kept.ai.Prompts
-import app.kept.data.FoodEntry
-import app.kept.data.HealthProfile
-import app.kept.data.KeptDatabase
-import app.kept.data.LedgerItem
-import app.kept.data.WeightEntry
-import app.kept.privacy.CloudPayload
-import app.kept.privacy.ConsentLevel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.kept.core.ai.AiClient
+import app.kept.core.ai.AiException
+import app.kept.core.data.FoodEntry
+import app.kept.core.data.HealthProfile
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.LedgerItem
+import app.kept.core.data.WeightEntry
+import app.kept.core.privacy.CloudPayload
+import app.kept.core.privacy.ConsentLevel
+import app.kept.health.FoodAnalysis
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The health agent (task 54). Profile, goals, food, weight and movement live on the phone. A meal photo goes to
@@ -74,7 +73,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
             }
         } else fallback = "No Firebase project, so Gemini Nano on this phone estimated it"
         return try {
-            val r = ai.foodOnDevice(bmp, Prompts.food(hint))
+            val r = ai.foodOnDevice(bmp, HealthPrompts.food(hint))
             outcome(r.value, "on_device", ai.onDeviceModelName(), file, r.latencyMs, mealNow, fallback)
         } catch (e: AiException) { Outcome.Failed("Couldn't estimate this meal right now (${e.failure.name.lowercase().replace('_', ' ')}). Try again in a moment.") }
     }
@@ -84,7 +83,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
         val mealNow = meal ?: FoodCheck.mealAt(LocalTime.now().hour)
         var fallback: String? = null
         if (cloudConfigured) {
-            when (val sealed = CloudPayload.seal(Prompts.foodText(description), app.kept.privacy.CloudScope.current(), ConsentLevel.ONE_ITEM)) {
+            when (val sealed = CloudPayload.seal(HealthPrompts.foodText(description), app.kept.core.privacy.CloudScope.current(), ConsentLevel.ONE_ITEM)) {
                 is CloudPayload.Outcome.Sealed -> {
                     val p = sealed.payload
                     val ledgerId = db.ledger().insert(LedgerItem(at = System.currentTimeMillis(), feature = "food_text", consentLevel = "one_item",
@@ -102,7 +101,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
             }
         }
         return try {
-            val r = ai.foodOnDevice(null, Prompts.foodText(description))
+            val r = ai.foodOnDevice(null, HealthPrompts.foodText(description))
             outcome(r.value, "on_device", ai.onDeviceModelName(), null, r.latencyMs, mealNow, fallback)
         } catch (e: AiException) { Outcome.Failed("Couldn't estimate that right now. Try again in a moment.") }
     }
@@ -174,7 +173,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
         return try {
             val told = runCatching { aboutUser() }.getOrDefault(emptyList())
             val log = context() + if (told.isEmpty()) "" else "\n\nWHAT THE USER TOLD KEPT ABOUT THEMSELVES\n" + told.joinToString("\n") { "- $it" }
-            ai.general(Prompts.healthChat(question, log, today, history)).value.ifBlank { "Gemini Nano didn't answer. Try again in a moment." }
+            ai.onDeviceText(HealthPrompts.healthChat(question, log, today, history)).value.ifBlank { "Gemini Nano didn't answer. Try again in a moment." }
         } catch (e: AiException) { "Gemini Nano is ${e.failure.name.lowercase().replace('_', ' ')} right now. Try again in a moment." }
     }
 
@@ -185,7 +184,7 @@ class Health(private val context: Context, private val db: KeptDatabase, private
     }
 
     private fun ledgerText(bmp: Bitmap, hint: String?) =
-        "[meal photo, ${bmp.width}×${bmp.height}, re-encoded: no location or camera data]\n" + Prompts.food(hint)
+        "[meal photo, ${bmp.width}×${bmp.height}, re-encoded: no location or camera data]\n" + HealthPrompts.food(hint)
 
     companion object {
         /** Decodes [file] at most [maxSide] px on its longest side, upright (camera photos carry their rotation in EXIF). */
