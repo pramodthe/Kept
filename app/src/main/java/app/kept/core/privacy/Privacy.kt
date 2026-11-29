@@ -80,23 +80,29 @@ object Redactor {
     internal fun partRegex(part: String) = Regex("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(part) + "(?:[’']s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
 
     fun redact(text: String, scope: List<ScopeEntity>, withRelationshipLabels: Boolean = true): Redacted {
+        // One token per entity, however the caller built the list: the same name in two lists is one entity, and two
+        // entities never share a token because each list numbered its own ids from -1 (which made "Hotel Avenida" come
+        // back as another name).
+        val entities = scope.groupBy { it.canonical.trim().lowercase() }.values
+            .map { same -> same.first().copy(aliases = same.flatMap { it.aliases }.distinct(), relationship = same.firstNotNullOfOrNull { it.relationship }) }
+            .mapIndexed { i, e -> e.copy(id = i.toLong()) }
         val counters = HashMap<String, Int>()
         val tokenOf = LinkedHashMap<Long, String>()
         val reverse = LinkedHashMap<String, String>()
-        scope.forEach { e ->
+        entities.forEach { e ->
             val p = prefix(e.type)
             val n = (counters[p] ?: 0) + 1; counters[p] = n
             val t = "[${p}_$n]"
             tokenOf[e.id] = t; reverse[t] = e.canonical
         }
-        val replacements = scope.flatMap { e ->
+        val replacements = entities.flatMap { e ->
             (e.aliases + e.canonical).map { it.trim() }.filter { it.length >= 2 }.distinct().map { it to e }
         }.sortedByDescending { it.first.length }
 
         val patterns = replacements.map { (alias, e) ->
             Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(alias) + "(?:[’']s)?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE) to tokenOf.getValue(e.id)
         }
-        val parts = scope.filter { it.type in PART_TYPES }.flatMap { e -> nameParts(e.aliases + e.canonical).map { it to e } }
+        val parts = entities.filter { it.type in PART_TYPES }.flatMap { e -> nameParts(e.aliases + e.canonical).map { it to e } }
             .filter { (p, _) -> replacements.none { it.first.equals(p, ignoreCase = true) } }
             .distinctBy { it.first.lowercase() }.sortedByDescending { it.first.length }
             .map { (p, e) -> partRegex(p) to tokenOf.getValue(e.id) }
@@ -116,7 +122,7 @@ object Redactor {
         }
         var out = replaceAliases(text)
         // Relationship label once, at the entity's first mention in the text (§8.1 step 3).
-        if (withRelationshipLabels) scope.filter { it.relationship != null }.forEach { e ->
+        if (withRelationshipLabels) entities.filter { it.relationship != null }.forEach { e ->
             val token = tokenOf.getValue(e.id)
             val i = out.indexOf(token)
             if (i >= 0) {

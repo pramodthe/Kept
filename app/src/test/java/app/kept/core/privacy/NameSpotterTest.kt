@@ -56,4 +56,9 @@ class NameSpotterTest {
         assertEquals(false, NameSpotter.canBeName("IN Japan"))
         assertEquals(true, NameSpotter.canBeName("Bank of England"))
     }
+
+    @Test fun aQuestionsOpeningWordsAreNeverAName() {
+        listOf("Which country", "What time", "Where", "How much").forEach { assertEquals(it, false, NameSpotter.canBeName(it)) }
+        assertEquals(true, NameSpotter.canBeName("Hotel Avenida"))
+    }
 }

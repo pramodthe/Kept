@@ -21,6 +21,7 @@ object NameSpotter {
         "christmas", "easter", "mr", "mrs", "ms", "dr", "prof",
     )
     /** Ordinary words, written in capitals or not ("IN", "OF", "The"): never a name on their own. */
+    private val QUESTION_WORDS = setOf("which", "what", "where", "who", "whom", "whose", "when", "why", "how")
     private val ORDINARY = setOf(
         "a", "an", "the", "and", "or", "but", "nor", "so", "yet", "of", "in", "on", "at", "to", "by", "for", "from", "with",
         "into", "onto", "over", "under", "about", "after", "before", "as", "is", "are", "was", "were", "be", "been", "it",
@@ -38,6 +39,8 @@ object NameSpotter {
     fun canBeName(text: String): Boolean {
         val t = text.trim()
         if (t.length < 2 || t.lowercase() in ORDINARY) return false
+        // "Which country", "What time": a question's opening words are never a name.
+        if (t.substringBefore(' ').lowercase() in QUESTION_WORDS) return false
         // "IN Japan": an ordinary word in capitals came from a label or a shouted word, not from a name.
         return t.split(Regex("\\s+")).none { w -> w.length >= 2 && w == w.uppercase() && w.lowercase() in ORDINARY }
     }
