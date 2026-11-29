@@ -23,6 +23,11 @@ class HealthGuardTest {
         assertEquals("Take a walk", guard.strip("Take a walk"))
     }
 
+    @Test fun aPreferenceUnderAHealthCategoryIsLeftOut() {
+        val prefs = "- [diet_health] takes Keppra in the evening, since 2026-09-09\n- [transport] prefers walking to work"
+        assertEquals("- [transport] prefers walking to work", guard.strip(prefs))
+    }
+
     @Test fun withoutHealthNotesOnlyHealthWordsAreLeftOut() {
         assertEquals("Anna lives in Lewes", HealthGuard.WORDS_ONLY.strip("Anna lives in Lewes\nMy GP is Dr Shah"))
     }

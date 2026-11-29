@@ -8,8 +8,9 @@ import io.github.pramodthe.relatememory.Memory
  *
  * A health note is organised on the phone only, but its words can still come back later: in memory's search results,
  * in the facts about an entity, or in the saved chat. Before such text goes to cloud Gemini, [strip] drops every
- * line that repeats a line of a health note, every line with a health word, and every line naming something that
- * only health notes mention.
+ * line that repeats a line of a health note, every line with a health word, every line naming something that only
+ * health notes mention, and every preference filed under a health category ("- [diet_health] takes Keppra in the
+ * evening", which a health note taught but which names no health word).
  *
  * @param healthLines The lines of the health notes, e.g. "Rx: Sertraline 50 mg". Compared ignoring case and spacing.
  * @param names Names that only health notes mention, e.g. "Sertraline". Matched as whole words, ignoring case.
@@ -28,7 +29,7 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
     fun strip(text: String): String = text.lines().filterNot(::isHealth).joinToString("\n")
 
     private fun isHealth(line: String): Boolean {
-        if (HealthWords.matches(line) || name?.containsMatchIn(line) == true) return true
+        if (HealthWords.matches(line) || name?.containsMatchIn(line) == true || HEALTH_CATEGORY.containsMatchIn(line)) return true
         val said = plain(line.replace(SPEAKER, ""))
         return said.length >= MIN_LINE && lines.any { it == said || it in said || (said.length >= MIN_PART && said in it) }
     }
@@ -41,6 +42,8 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
         private const val MIN_LINE = 8
         // A line that is only part of a health note's line still gives it away when it is this long.
         private const val MIN_PART = 20
+        // A preference's category, as memory writes it: "- [diet_health] takes ...", "- [medical] ...".
+        private val HEALTH_CATEGORY = Regex("(?i)^\\s*(?:- )?\\[[a-z_ ]*(?:health|medic|symptom|treatment|condition|diagnos)[a-z_ ]*]")
         // What comes before a message's words: "- [2026-11-29 | note-42 #0] user: ".
         private val SPEAKER = Regex("^\\s*(?:- )?(?:\\[[^\\]]*]\\s*)?(?:user|assistant):\\s*")
 
