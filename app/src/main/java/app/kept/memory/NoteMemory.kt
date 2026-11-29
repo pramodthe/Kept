@@ -3,6 +3,8 @@ package app.kept.memory
 import app.kept.memory.sources.NotesConnector
 import app.kept.memory.sources.SourceSync
 import io.github.pramodthe.relatememory.memory.sourceSessionOf
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * What long-term memory learned from one note: the facts its messages state, each with the words of the note that
@@ -70,6 +72,36 @@ class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync
         memory.use { m -> m.client.db.run("MATCH (:Entity {user_id: ${'$'}user})-[:SUBJECT_OF]->(f:Fact) WHERE f.valid_until IS NULL RETURN count(f) AS n", "user" to KeptMemory.USER) }
             .firstOrNull()?.get("n")?.let { (it as Number).toInt() } ?: 0
     }.getOrDefault(0)
+
+    /**
+     * Answers "Who is [name]?" from the graph: the person's current facts, each with its quote (see [WhoIs]).
+     *
+     * @param name As asked, e.g. "Priya".
+     * @return The answer; null if memory doesn't know that person or can't be read (then the memory agent answers).
+     */
+    suspend fun whoIs(name: String): String? = runCatching {
+        memory.use { m ->
+            // The graph viewer's data: people with their kind and aliases, and current facts with their quotes.
+            val g = m.graphData(KeptMemory.USER)
+            fun kotlinx.serialization.json.JsonObject.str(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            val entities = (g["entities"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            val you = entities.firstOrNull { (it["you"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull == true }?.str("id")
+            val names = entities.mapNotNull { e -> e.str("id")?.let { id -> id to WhoIs.display(e.str("name").orEmpty(), e.str("type")) } }.toMap()
+            val people = entities.filter { it.str("type") == "PERSON" && it.str("id") != you }.map { e ->
+                WhoIs.Person(names[e.str("id")].orEmpty(), (e["aliases"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull })
+            }
+            val who = WhoIs.matches(name, people).takeIf { it.isNotEmpty() } ?: return@use null
+            val facts = (g["facts"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                .filter { f -> f.str("ended").isNullOrBlank() && f.str("validUntil").isNullOrBlank() }
+                .mapNotNull { f ->
+                    fun side(id: String?) = if (id != null && id == you) "user" else names[id]
+                    val source = side(f.str("source")) ?: return@mapNotNull null
+                    val target = side(f.str("target")) ?: f.str("value") ?: return@mapNotNull null
+                    WhoIs.Fact(source, f.str("type").orEmpty(), target, f.str("quote"))
+                }
+            WhoIs.answer(name, who, facts)
+        }
+    }.getOrNull()
 
     /**
      * The people memory knows by name, most recently added first (for the home screen and Ask's suggestions). Names a
