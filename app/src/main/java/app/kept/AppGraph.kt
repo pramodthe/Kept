@@ -29,7 +29,7 @@ class AppGraph private constructor(val context: Context) {
     val db = KeptDatabase.create(context)
     val cloudConfigured = (context.applicationContext as? KeptApplication)?.cloudConfigured == true
     val policy = app.kept.config.PolicyRepository(cloudConfigured)
-    val ai = AiClient(cloudConfigured) { policy.current }
+    val ai = AiClient(cloudConfigured) { policy.current.models }
     val queue = JobQueue(db)
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)

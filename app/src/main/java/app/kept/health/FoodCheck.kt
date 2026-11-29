@@ -1,7 +1,7 @@
 package app.kept.health
 
-import app.kept.ai.FoodAnalysis
-import app.kept.ai.FoodItem
+import app.kept.health.FoodAnalysis
+import app.kept.health.FoodItem
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

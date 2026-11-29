@@ -155,7 +155,6 @@ class ForegroundDrainer(
         return Unit
     }
 
-    private fun receiptLog(id: Long, r: app.kept.ai.ReceiptFields) = Log.i(TAG, "note $id receipt: $r")
 
     private suspend fun handleFailure(job: Job, note: Note, failure: AiFailure, msg: String) {
         val now = JobQueue.now()

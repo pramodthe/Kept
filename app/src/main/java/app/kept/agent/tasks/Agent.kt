@@ -2,7 +2,7 @@ package app.kept.agent.tasks
 
 import androidx.room.withTransaction
 import app.kept.agent.ReminderScheduler
-import app.kept.ai.AgentCall
+import app.kept.agent.tasks.AgentCall
 import app.kept.core.ai.AiClient
 import app.kept.core.ai.AiException
 import app.kept.core.data.ActionItem

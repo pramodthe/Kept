@@ -176,7 +176,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
         explaining = true
         scope.launch {
             val text = app.kept.genui.LabScreen.explainPrompt(labs, key)?.let { p ->
-                runCatching { app.kept.agent.tasks.TextTask.clean(graph.ai.general(p).value) }.getOrNull()?.takeIf { it.isNotBlank() }
+                runCatching { app.kept.agent.tasks.TextTask.clean(graph.ai.onDeviceText(p).value) }.getOrNull()?.takeIf { it.isNotBlank() }
             }
             explanation = key to (text ?: app.kept.genui.LabScreen.plainFacts(labs, key).orEmpty())
             explaining = false

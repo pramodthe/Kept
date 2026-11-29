@@ -211,7 +211,7 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
                 turn.status = "Explaining on this phone with Gemini Nano"
                 // Only on the phone: a lab result never goes to the cloud. The facts in the prompt come from the report.
                 val text = LabScreen.explainPrompt(reports, ask.key)?.let { prompt ->
-                    runCatching { TextTask.clean(graph.ai.general(prompt).value) }.getOrNull()?.takeIf { it.isNotBlank() }
+                    runCatching { TextTask.clean(graph.ai.onDeviceText(prompt).value) }.getOrNull()?.takeIf { it.isNotBlank() }
                 }
                 turn.pastReply = text ?: LabScreen.plainFacts(reports, ask.key)
                 turn.pastFoot = if (text != null) "Explained on this phone by Gemini Nano. Nothing was sent. Kept doesn't diagnose."

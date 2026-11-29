@@ -25,7 +25,7 @@ class TextTaskAgent(private val db: KeptDatabase, private val ai: AiClient) {
     suspend fun onDevice(r: TextTask.Request, text: String): Result {
         if (text.length > TextTask.NANO_MAX_CHARS) return Result.NeedsCloud("This is too long for Gemini Nano on the phone.")
         return try {
-            val out = TextTask.clean(ai.general(TextTask.prompt(r, text)).value)
+            val out = TextTask.clean(ai.onDeviceText(TextTask.prompt(r, text)).value)
             if (out.isBlank()) Result.NeedsCloud("Gemini Nano didn't manage this on the phone.") else Result.Done(out, cloud = false)
         } catch (e: AiException) {
             Result.NeedsCloud("Gemini Nano couldn't do this on the phone just now.")

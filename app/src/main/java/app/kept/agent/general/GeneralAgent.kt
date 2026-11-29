@@ -1,10 +1,9 @@
 package app.kept.agent.general
 
 import app.kept.agent.RouterRules
-import app.kept.ai.Prompts
+import app.kept.agent.general.WebSource
 import app.kept.core.ai.AiClient
 import app.kept.core.ai.AiException
-import app.kept.core.ai.WebSource
 import app.kept.core.data.KeptDatabase
 import app.kept.core.data.LedgerItem
 import app.kept.core.privacy.CloudPayload
@@ -47,7 +46,7 @@ class GeneralAgent(private val db: KeptDatabase, private val ai: AiClient) {
         WorldClock.answer(message, now(), h24)?.let { return Reply.Text(it.text, cloud = false, by = "clock") }
         if (webAvailable && RouterRules.needsWeb(message)) return Reply.NeedsWeb
         return try {
-            val r = ai.general(Prompts.general(message, today(), history(recent)))
+            val r = ai.onDeviceText(GeneralPrompts.general(message, today(), history(recent)))
             if (r.value.isBlank()) Reply.Failed("Gemini Nano didn't answer") else Reply.Text(r.value, cloud = false)
         } catch (e: AiException) { Reply.Failed("Gemini Nano is ${e.failure.name.lowercase().replace('_', ' ')} right now") }
     }
@@ -60,7 +59,7 @@ class GeneralAgent(private val db: KeptDatabase, private val ai: AiClient) {
         val all = app.kept.core.privacy.CloudScope.current()
         val scope = all.filter { it.id !in include }
         val n = now()
-        val prompt = Prompts.webSearch(message, today(n), n.zone.id, history(recent))
+        val prompt = GeneralPrompts.webSearch(message, today(n), n.zone.id, history(recent))
         val outcome = CloudPayload.seal(prompt, scope, ConsentLevel.ONE_ITEM)
         val shown = Redactor.redact(message, scope).text
         val hidden = all.filter { e -> e.id !in include && (e.aliases + e.canonical).any { a ->

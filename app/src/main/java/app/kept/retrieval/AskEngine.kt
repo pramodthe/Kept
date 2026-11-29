@@ -1,7 +1,6 @@
 package app.kept.retrieval
 
 import android.util.Log
-import app.kept.ai.Prompts
 import app.kept.core.ai.AiClient
 import app.kept.core.ai.AiException
 import app.kept.core.ai.Source
@@ -98,7 +97,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
 
         val sources = citations.joinToString("\n") { it.line }
         val scope = app.kept.core.privacy.CloudScope.current()
-        val prompt = Prompts.answer(today.toString(), question, sources,
+        val prompt = AskPrompts.answer(today.toString(), question, sources,
             context = buildString {
                 focus?.let { f -> append("The user is asking about this note: ${f.label}. The first sources are from it.\n") }
                 if (history.isNotEmpty()) {
@@ -191,7 +190,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         internal fun declined(reply: String): Boolean {
             val r = reply.trim().lowercase()
             val first = r.split(Regex("(?<=[.!?])\\s")).first()
-            return r.isEmpty() || Prompts.NOT_FOUND.lowercase() in r || SOFT_REFUSAL.containsMatchIn(r) || DONT_KNOW.containsMatchIn(first)
+            return r.isEmpty() || AskPrompts.NOT_FOUND.lowercase() in r || SOFT_REFUSAL.containsMatchIn(r) || DONT_KNOW.containsMatchIn(first)
         }
         // A first sentence saying it doesn't have, know or remember it: "I don't have that in my memory."
         private val DONT_KNOW = Regex("^(?:(?:i'm |i am )?sorry,? )?(?:i (?:do not|don't|can't|cannot|couldn't|could not) (?:have|remember|recall|know|find|see)\\b" +

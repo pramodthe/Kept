@@ -96,7 +96,7 @@ class KeptChatModel(
 
     private suspend fun onDevice(system: String, text: String, extraction: Boolean): String = patiently {
         val out = if (extraction) JSON.encodeToString(MemExtraction.serializer(), ai.memoryExtract("$system\n\n## The message\n$text").value)
-            else ai.general(if (system.isEmpty()) text else "$system\n\n$text").value
+            else ai.onDeviceText(if (system.isEmpty()) text else "$system\n\n$text").value
         lastModel = ai.onDeviceModelName()
         out
     }

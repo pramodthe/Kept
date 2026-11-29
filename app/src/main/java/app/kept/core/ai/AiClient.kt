@@ -1,20 +1,7 @@
 package app.kept.core.ai
 
 import android.os.SystemClock
-import app.kept.ai.AgentCall
-import app.kept.ai.DeviceIntent
-import app.kept.ai.DocFields
-import app.kept.ai.FoodAnalysis
-import app.kept.ai.ParsedQuery
-import app.kept.ai.PhotoKind
-import app.kept.ai.Prompts
-import app.kept.ai.ReceiptFields
-import app.kept.ai.RouteDecision
-import app.kept.ai.firebaseAISchema
 import app.kept.core.privacy.CloudPayload
-import app.kept.memory.MemExtraction
-import app.kept.memory.SpottedNames
-import app.kept.memory.firebaseAISchema
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.InferenceMode
@@ -37,15 +24,20 @@ enum class AiFailure { BUSY, QUOTA, BACKGROUND_BLOCKED, MODEL_UNAVAILABLE, POLIC
 class AiException(val failure: AiFailure, cause: Throwable) : Exception("${failure.name}: ${cause.message}", cause)
 
 /**
- * Firebase AI Logic wrapper (design.md §6.2). Raw-text calls (extract, parse) are ONLY_ON_DEVICE and take
- * strings; every cloud-capable call (answer, reflect, deep look) takes a [CloudPayload], which can only be
- * produced by redaction + leak assertions — so raw notes cannot reach the cloud by construction.
+ * Kept's one door to Gemini, through Firebase AI Logic: Gemini Nano on the phone and Gemini in the cloud.
+ *
+ * It knows no feature. Each feature keeps its prompts, answer schemas and typed calls next to its own code, as
+ * extension functions built from the building blocks here: [onDevice] (Gemini Nano, one call at a time, with short
+ * retries), [cloud] (the policy's cloud model, with a lighter fallback when it is overloaded), [cloudWithFallback] (for
+ * calls that build their own model, e.g. with tools) and the plain-text calls [onDeviceText] and [cloudText].
+ * Raw text only goes to Gemini Nano; a cloud call takes a [CloudPayload], which only redaction can make, so raw notes
+ * cannot reach the cloud by construction (design.md §6.2).
  */
 class AiClient(
     /** False until google-services.json exists; cloud routes then fail fast instead of timing out. */
     private val cloudConfigured: Boolean = false,
     /** Read on every call, so a Remote Config change (model option, cloud model) applies without a restart. */
-    private val policy: () -> app.kept.config.Policy = { app.kept.config.Policy() },
+    private val policy: () -> ModelPolicy = { ModelPolicy() },
 ) {
     private val models = java.util.concurrent.ConcurrentHashMap<String, GenerativeModel>()
     private fun cached(mode: InferenceMode, cloudModel: String? = null): GenerativeModel {
@@ -90,7 +82,6 @@ class AiClient(
     }
     private val onDevice get() = cached(InferenceMode.ONLY_ON_DEVICE)
     private val preferOnDevice get() = cached(InferenceMode.PREFER_ON_DEVICE)
-    private val cloud get() = cached(InferenceMode.ONLY_IN_CLOUD)
     private val cloudModelName get() = policy().cloudModelName
 
     /** The on-device model is a shared, quota-limited resource: one call at a time from this app. */
@@ -107,133 +98,113 @@ class AiClient(
         ?: runCatching { onDevice.onDeviceExtension?.getModelName() }.getOrNull()?.also { cachedModelName = it }
         ?: "gemini-nano"
 
-    /** Question → ParsedQuery. Raw question text, so ONLY_ON_DEVICE (design.md §6.1). */
-    suspend fun parse(today: String, question: String): AiResult<ParsedQuery> = nano.withLock {
-        val t0 = SystemClock.elapsedRealtime()
+    /** Which Gemini Nano setup a call uses. */
+    enum class Nano {
+        /** On the phone only (ONLY_ON_DEVICE). */
+        STANDARD,
+        /** On the phone when it can, else the cloud (PREFER_ON_DEVICE): only for a sealed [CloudPayload]. */
+        PREFER_ON_DEVICE,
+        /** On the phone only, at temperature 0 with top-k 1 and a fixed seed, so the same input gives the same output. */
+        EXACT,
+    }
+
+    /** How a Gemini Nano call is retried while the user waits. */
+    enum class Retry {
+        /** Not retried. */
+        NONE,
+        /** Retried when Nano is busy (its burst rate limit, ErrorCode 9). */
+        BUSY,
+        /** Retried when Nano is busy or refuses (ErrorCode 11), which can be a passing blip. */
+        BUSY_OR_REFUSED,
+    }
+
+    /**
+     * Runs one call to Gemini Nano. Nano is a shared, quota-limited resource, so calls from Kept run one at a time.
+     *
+     * @param model Which setup, e.g. [Nano.EXACT] for extraction.
+     * @param retry What is retried: up to 3 tries in all, waiting [firstWaitMs] and then twice as long each time.
+     * @param firstWaitMs The wait before the second try, e.g. 1500.
+     * @param call The request, given the model.
+     * @return What [call] returned.
+     * @throws AiException If the call failed and won't be retried, with the kind of failure.
+     */
+    suspend fun <T> onDevice(model: Nano = Nano.STANDARD, retry: Retry = Retry.BUSY_OR_REFUSED, firstWaitMs: Long = 1_500,
+                             call: suspend (GenerativeModel) -> T): T = nano.withLock {
+        val m = when (model) { Nano.STANDARD -> onDevice; Nano.PREFER_ON_DEVICE -> preferOnDevice; Nano.EXACT -> onDeviceExact }
+        var wait = firstWaitMs
+        repeat(3) { attempt ->
+            try { return@withLock call(m) } catch (e: Exception) {
+                val f = classify(e)
+                val again = when (retry) {
+                    Retry.NONE -> false
+                    Retry.BUSY -> f == AiFailure.BUSY
+                    Retry.BUSY_OR_REFUSED -> f == AiFailure.BUSY || f == AiFailure.POLICY
+                }
+                if (!again || attempt == 2) throw AiException(f, e)
+                kotlinx.coroutines.delay(wait); wait *= 2
+            }
+        }
+        error("unreachable")
+    }
+
+    /**
+     * Runs one call to cloud Gemini: the policy's model, or the lighter fallback model if that one is overloaded or
+     * times out. The caller sends only a sealed [CloudPayload]'s text.
+     *
+     * @param model Another cloud model for this call, e.g. "gemini-3.8-flash"; null uses the policy's.
+     * @param quick Think as little as possible and answer the same way every time (for extraction).
+     * @param json Answer with JSON only.
+     * @param call The request, given the model.
+     * @return What [call] returned.
+     * @throws AiException If the cloud isn't configured or the call failed.
+     */
+    suspend fun <T> cloud(model: String? = null, quick: Boolean = false, json: Boolean = false,
+                          call: suspend (GenerativeModel) -> T): T {
+        requireCloud()
         try {
-            val r = onDevice.generateObject(ParsedQuery.firebaseAISchema(), Prompts.parse(today, question))
-            AiResult(r.getObject() ?: ParsedQuery(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+            return cloudCall(model, quick, json, call)
         } catch (e: Exception) { throw AiException(classify(e), e) }
     }
 
     /**
-     * Answer over numbered sources. The route can fall back to the cloud, so it only accepts a [CloudPayload]
-     * (redacted + leak-checked); there is no overload that takes raw text.
+     * For cloud calls that build their own model (with tools, e.g. Google Search or function declarations): runs
+     * [call] with the policy's model name, and again with the fallback model if [fallbackWhen] says so. Records which
+     * model answered in [lastCloudModel].
+     *
+     * @param fallbackWhen Whether a failure of the main model should be retried on the fallback, e.g. when overloaded.
+     * @param call The request, given the model name to use.
+     * @return What [call] returned.
+     * @throws AiException If the cloud isn't configured.
+     * @throws Exception What [call] threw, when there is no fallback for it: callers turn it into an [AiException].
      */
-    suspend fun answer(payload: CloudPayload): AiResult<String> = nano.withLock {
-        val t0 = SystemClock.elapsedRealtime()
-        var wait = 2_000L
-        repeat(3) { attempt ->
-            try {
-                val r = preferOnDevice.generateContent(payload.text)
-                return@withLock AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
-            } catch (e: Exception) {
-                val f = classify(e)
-                // The user is waiting: retry short BUSY/POLICY blips (ErrorCode 9 is a burst rate limit) before giving up.
-                if ((f != AiFailure.BUSY && f != AiFailure.POLICY) || attempt == 2) throw AiException(f, e)
-                kotlinx.coroutines.delay(wait); wait *= 2
-            }
-        }
-        error("unreachable")
-    }
-
-    /** Action request → AgentCall. Raw request text, so ONLY_ON_DEVICE (design.md §9.2). */
-    suspend fun agentCall(request: String): AiResult<AgentCall> = nano.withLock {
-        val t0 = SystemClock.elapsedRealtime()
-        var wait = 2_000L
-        repeat(3) { attempt ->
-            try {
-                val r = onDevice.generateObject(AgentCall.firebaseAISchema(), Prompts.action(request))
-                return@withLock AiResult(r.getObject() ?: AgentCall("none"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-            } catch (e: Exception) {
-                val f = classify(e)
-                if ((f != AiFailure.BUSY && f != AiFailure.POLICY) || attempt == 2) throw AiException(f, e)
-                kotlinx.coroutines.delay(wait); wait *= 2
-            }
-        }
-        error("unreachable")
-    }
-
-    /** Receipt/document structuring with OCR text + the bitmap (on-device multimodal, design.md §6.1). */
-    suspend fun receipt(ocrText: String, image: android.graphics.Bitmap): AiResult<ReceiptFields> = nano.withLock {
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val prompt = com.google.firebase.ai.type.content { image(image); text(Prompts.receipt(ocrText)) }
-            val r = onDevice.generateObject(ReceiptFields.firebaseAISchema(), prompt)
-            val f = r.getObject() ?: ReceiptFields()
-            // Dates are normalised on-device (design.md §9.2 principle): the model copies what is printed.
-            val fixed = f.copy(date = app.kept.core.time.DateResolver.normalizeDate(f.date) ?: f.date)
-            AiResult(fixed, sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /** Runs an on-device structured call with the shared Nano lock and short BUSY/POLICY retries (the user is waiting). */
-    private suspend fun <T> nanoRetry(retryPolicy: Boolean = true, block: suspend () -> T): T = nano.withLock {
-        var wait = 1_500L
-        repeat(3) { attempt ->
-            try { return@withLock block() } catch (e: Exception) {
-                val f = classify(e)
-                if ((f != AiFailure.BUSY && !(retryPolicy && f == AiFailure.POLICY)) || attempt == 2) throw AiException(f, e)
-                kotlinx.coroutines.delay(wait); wait *= 2
-            }
-        }
-        error("unreachable")
-    }
-
-    /** Document or photo structuring (raw text + one bitmap, ONLY_ON_DEVICE). */
-    suspend fun docFields(ocrText: String, image: android.graphics.Bitmap): AiResult<DocFields> {
-        val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry {
-            val prompt = com.google.firebase.ai.type.content { image(image); text(Prompts.doc(ocrText)) }
-            val r = onDevice.generateObject(DocFields.firebaseAISchema(), prompt)
-            val f = r.getObject() ?: DocFields()
-            AiResult(f.copy(date = app.kept.core.time.DateResolver.normalizeDate(f.date) ?: f.date), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        }
-    }
-
-    /** Router (raw message, so ONLY_ON_DEVICE): device | memory | general. */
-    suspend fun route(message: String, withSave: Boolean = true): AiResult<RouteDecision> {
-        val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry {
-            val r = onDevice.generateObject(RouteDecision.firebaseAISchema(), Prompts.route(message, withSave))
-            AiResult(r.getObject() ?: RouteDecision("memory"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
+    suspend fun <T> cloudWithFallback(fallbackWhen: (Exception) -> Boolean, call: suspend (modelName: String) -> T): T {
+        requireCloud()
+        val main = cloudModelName
+        return try { call(main).also { lastCloudModel = main } } catch (e: Exception) {
+            if (!fallbackWhen(e)) throw e
+            val fb = policy().cloudFallbackModel
+            call(fb).also { lastCloudModel = fb }
         }
     }
 
     /**
-     * What a photo shows, decided by Gemini Nano on the phone (ONLY_ON_DEVICE), so only meals go on to the cloud:
-     * receipts, letters and everything else never leave the phone.
+     * Plain text from Gemini Nano on the phone (raw text, ONLY_ON_DEVICE), retried while it is busy or refuses.
+     *
+     * @param prompt The whole prompt, e.g. the general agent's.
+     * @return The reply, trimmed; empty if Nano gave none.
+     * @throws AiException If Nano failed after the retries.
      */
-    suspend fun photoKind(photo: android.graphics.Bitmap): AiResult<PhotoKind> {
+    suspend fun onDeviceText(prompt: String): AiResult<String> {
         val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry {
-            val c = com.google.firebase.ai.type.content { image(photo); text(Prompts.photoKind()) }
-            val r = onDevice.generateObject(PhotoKind.firebaseAISchema(), c)
-            AiResult(r.getObject() ?: PhotoKind("other"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        }
-    }
-
-    /** Device action with Gemini Nano (raw request, ONLY_ON_DEVICE): structured output stands in for function calling. */
-    suspend fun deviceIntent(request: String, today: String): AiResult<DeviceIntent> {
-        val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry {
-            val r = onDevice.generateObject(DeviceIntent.firebaseAISchema(), Prompts.device(request, today))
-            AiResult(r.getObject() ?: DeviceIntent("none"), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        }
-    }
-
-    /** General agent on the phone (raw message, ONLY_ON_DEVICE). */
-    suspend fun general(prompt: String): AiResult<String> {
-        val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry {
-            val r = onDevice.generateContent(prompt)
+        return onDevice { m ->
+            val r = m.generateContent(prompt)
             AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
         }
     }
 
     /**
-     * The on-device model for memory extraction: temperature 0, top-k 1 and a fixed seed, so the same message gives the
-     * same facts every time (what is extracted is stored for good).
+     * The on-device model for exact calls (memory extraction, names): temperature 0, top-k 1 and a fixed seed, so the
+     * same message gives the same output every time (what is extracted is stored for good).
      */
     private val onDeviceExact: GenerativeModel
         get() {
@@ -248,140 +219,14 @@ class AiClient(
         }
 
     /**
-     * Memory extraction with Gemini Nano (raw message text, so ONLY_ON_DEVICE), as structured output.
-     *
-     * @param prompt The memory library's extraction prompt followed by the message.
-     * @return What Nano found, in the library's answer shape; empty lists if it found nothing.
-     * @throws AiException If Nano is busy, out of quota, unavailable or refuses, after short retries.
-     */
-    suspend fun memoryExtract(prompt: String): AiResult<MemExtraction> {
-        val t0 = SystemClock.elapsedRealtime()
-        // At temperature 0 a safety refusal (ErrorCode 11) comes back the same every time: retrying only spends quota.
-        return nanoRetry(retryPolicy = false) {
-            val r = onDeviceExact.generateObject(MemExtraction.firebaseAISchema(), prompt)
-            AiResult(r.getObject() ?: MemExtraction(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        }
-    }
-
-    /**
-     * Lists the names in a text with Gemini Nano (raw text, so ONLY_ON_DEVICE), before the text is redacted for the cloud.
-     *
-     * @param text The new text, e.g. "My sister Anna lives in Hove."
-     * @return The names Nano found with their kind (person, place, org, other); empty if it found none.
-     * @throws AiException If Nano is busy, out of quota, unavailable or refuses, after short retries.
-     */
-    suspend fun spotNames(text: String): AiResult<SpottedNames> {
-        val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry(retryPolicy = false) {
-            val r = onDeviceExact.generateObject(SpottedNames.firebaseAISchema(), Prompts.spotNames(text))
-            AiResult(r.getObject() ?: SpottedNames(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        }
-    }
-
-    /**
-     * Web search (Firebase AI Logic grounding with Google Search, ONLY_IN_CLOUD) over a sealed, redacted payload; the user
-     * tapped for it. Returns the answer with what Google requires an app to show: the sources, which sentence each one
-     * supports, and the Search suggestions widget.
-     */
-    suspend fun webSearch(payload: CloudPayload): AiResult<WebGrounded> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        suspend fun run(modelName: String) = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = modelName, tools = listOf(com.google.firebase.ai.type.Tool.googleSearch()),
-        ).generateContent(payload.text)
-        try {
-            // Search quota is per model on the Gemini API: when the main model's is used up (or it's busy), try the fallback.
-            val r = try { run(cloudModelName).also { lastCloudModel = cloudModelName } } catch (e: Exception) {
-                val m = e.message.orEmpty().lowercase()
-                android.util.Log.w("KeptWeb", "$cloudModelName: ${e.javaClass.simpleName}: ${m.take(200)}")
-                if (e is com.google.firebase.ai.type.QuotaExceededException || "quota" in m || "high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m)
-                    run(policy().cloudFallbackModel).also { lastCloudModel = policy().cloudFallbackModel }
-                else throw e
-            }
-            val g = r.candidates.firstOrNull()?.groundingMetadata
-            return AiResult(WebGrounded(
-                text = r.text?.trim().orEmpty(),
-                sources = g?.groundingChunks.orEmpty().map { c -> WebSource(c.web?.title ?: c.web?.domain ?: "Source", c.web?.uri, c.web?.domain) },
-                supports = g?.groundingSupports.orEmpty().mapNotNull { s -> s.segment.text.takeIf { it.isNotBlank() }?.let { it to s.groundingChunkIndices } },
-                queries = g?.webSearchQueries.orEmpty(),
-                widget = g?.searchEntryPoint?.renderedContent,
-            ), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { android.util.Log.w("KeptWeb", "web search failed: ${e.javaClass.simpleName}: ${e.message?.take(400)}"); throw AiException(classify(e), e) }
-    }
-
-    /**
-     * Cloud function calling (Firebase AI Logic, ONLY_IN_CLOUD): the redacted request plus the device tool declarations.
-     * Returns the first function call's name and string arguments (tokens like [PERSON_1] are restored by the caller).
-     */
-    suspend fun deviceCloud(payload: CloudPayload, declarations: List<com.google.firebase.ai.type.FunctionDeclaration>, system: String): AiResult<Pair<String, Map<String, String>>?> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        suspend fun run(modelName: String): com.google.firebase.ai.type.GenerateContentResponse =
-            Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-                modelName = modelName,
-                tools = listOf(com.google.firebase.ai.type.Tool.functionDeclarations(declarations)),
-                toolConfig = com.google.firebase.ai.type.ToolConfig(com.google.firebase.ai.type.FunctionCallingConfig.any()),
-                systemInstruction = com.google.firebase.ai.type.content { text(system) },
-            ).generateContent(payload.text)
-        try {
-            val r = try { run(cloudModelName).also { lastCloudModel = cloudModelName } } catch (e: Exception) {
-                val m = e.message.orEmpty().lowercase()
-                if ("high demand" in m || "overloaded" in m || "unavailable" in m || "503" in m) run(policy().cloudFallbackModel).also { lastCloudModel = policy().cloudFallbackModel }
-                else throw e
-            }
-            val call = r.functionCalls.firstOrNull()?.let { fc ->
-                fc.name to fc.args.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString() }
-            }
-            return AiResult(call, Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /**
-     * Meal photo → nutrition (task 54). The user chose to send food photos to the cloud: a plate identifies no one.
-     * Only the downscaled photo and a fixed prompt go; never the profile, weight, goals or food history.
-     */
-    suspend fun foodCloud(photo: android.graphics.Bitmap, hint: String?): AiResult<FoodAnalysis> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val prompt = com.google.firebase.ai.type.content { image(photo); text(Prompts.food(hint)) }
-            val r = cloudCall { it.generateObject(FoodAnalysis.firebaseAISchema(), prompt) }
-            return AiResult(r.getObject() ?: FoodAnalysis(isFood = false), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /** A typed meal in the cloud, over a sealed payload (names redacted, like every other cloud call). */
-    /**
      * Plain text from cloud Gemini over a sealed, redacted payload (a text task the user sent to the cloud).
      * [model] names another cloud model for this call, e.g. "gemini-3.8-flash"; null uses the policy's cloud model.
      * [quick] asks that model to think as little as it can and answer deterministically (for extraction).
      */
     suspend fun cloudText(payload: CloudPayload, model: String? = null, quick: Boolean = false, json: Boolean = false): AiResult<String> {
-        requireCloud()
         val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall(model, quick, json) { it.generateContent(payload.text) }
-            return AiResult(r.text?.trim().orEmpty(), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    suspend fun foodTextCloud(payload: CloudPayload): AiResult<FoodAnalysis> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateObject(FoodAnalysis.firebaseAISchema(), payload.text) }
-            return AiResult(r.getObject() ?: FoodAnalysis(isFood = false), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /** The fallback when the cloud is unavailable: Gemini Nano on the phone, with the photo when there is one. */
-    suspend fun foodOnDevice(photo: android.graphics.Bitmap?, prompt: String): AiResult<FoodAnalysis> {
-        val t0 = SystemClock.elapsedRealtime()
-        return nanoRetry {
-            val c = com.google.firebase.ai.type.content { if (photo != null) image(photo); text(prompt) }
-            val r = onDevice.generateObject(FoodAnalysis.firebaseAISchema(), c)
-            AiResult(r.getObject() ?: FoodAnalysis(isFood = false), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        }
+        val text = cloud(model, quick, json) { it.generateContent(payload.text).text }
+        return AiResult(text?.trim().orEmpty(), Source.IN_CLOUD, SystemClock.elapsedRealtime() - t0)
     }
 
     // ---- on-device model lifecycle (R11) ----
@@ -413,10 +258,3 @@ class AiClient(
         }
     }
 }
-
-/** One web page Google Search grounded an answer on. [uri] opens it (a Google redirect to the page). */
-data class WebSource(val title: String, val uri: String?, val domain: String?)
-
-/** A grounded answer: text, sources, which sentence each source supports (segment text → source indices), the widget. */
-data class WebGrounded(val text: String, val sources: List<WebSource>, val supports: List<Pair<String, List<Int>>>,
-                       val queries: List<String>, val widget: String?)
