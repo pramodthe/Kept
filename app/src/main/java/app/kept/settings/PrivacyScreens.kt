@@ -68,7 +68,12 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
     val leaked by produceState(0, items) {
         // Identifying names only: a later-learned "Thing" like "sofa" or "£950" is not a leak of who or where.
         val aliases = runCatching { graph.cloudScope() }.getOrDefault(emptyList()).filter { it.type in app.kept.core.privacy.IDENTIFYING_TYPES }.flatMap { it.aliases }
-        value = items.filter { it.status == "sent" }.sumOf { leakedChars(it.payloadText, aliases) }
+        // Every payload ever sent, checked against every name: seconds of work, never on the main thread (it froze the
+        // screen into an "app not responding" with a few hundred payloads).
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val parts = app.kept.core.privacy.Redactor.nameParts(aliases)
+            items.filter { it.status == "sent" }.sumOf { leakedChars(it.payloadText, aliases, parts) }
+        }
     }
     var open by remember { mutableStateOf<LedgerItem?>(null) }
     val onDevice = extractions + items.count { it.status == "on_device" }
@@ -129,7 +134,7 @@ fun LedgerScreen(graph: AppGraph, onBack: () -> Unit) {
                 Text(featureLabel(li.feature), style = MaterialTheme.typography.headlineSmall)
                 Text(statusLabel(li.status).replaceFirstChar { it.uppercase() } + " · " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(li.at)) +
                     (if (li.status == "sent") " · ${li.model}" else ""), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.muted)
-                Text("Checks: " + if (li.assertionReportJson == "[]") "all passed (no names, no contact details, size OK)" else li.assertionReportJson,
+                Text("Checks: " + checksText(li.assertionReportJson),
                     style = MaterialTheme.typography.bodySmall)
                 Text(when (li.status) {
                     "sent" -> "Exactly what was sent:"
@@ -166,3 +171,16 @@ private fun statusLabel(s: String) = when (s) {
 }
 
 // ====================================================================== Consent preview (shared)
+
+/**
+ * The leak checks of a ledger entry in words: "all passed (…)" or "12 of 12 parts passed (…)" when every part passed,
+ * otherwise the findings as recorded.
+ *
+ * @param json One report ("[]" when it passed) or one per part of a multi-part request ("[[],[],[]]").
+ */
+internal fun checksText(json: String): String {
+    val passed = "all passed (no names, no contact details, size OK)"
+    if (json == "[]") return passed
+    val parts = Regex("^\\[(\\[\\],?)+]$").takeIf { it.matches(json.replace(" ", "")) }?.let { json.split("[]").size - 1 }
+    return if (parts != null) "$parts of $parts parts passed (no names, no contact details, size OK)" else json
+}
