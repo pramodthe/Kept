@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
  *   `--el memory_drop_chat_since <epoch ms>`, `--el note_edit <id> --es note_text "<text>"`.
  * - `--es memory_gold nano|cloud [--es memory_model <name>]`: the extraction gold set.
  * - `--ez memory_backfill true`: save every note that is not in memory yet.
+ * - `--ez demo_fill true`: fills Kept with Maya, the demo persona (see [DemoFill]).
  */
 object DebugHooks {
     /** This build has the model lab: benchmarks and model checks (Settings → Model lab, or adb `--es spike <name>`). */
@@ -35,6 +36,11 @@ object DebugHooks {
 
     /** Runs the hooks named in [intent], removing their extras so they run once. */
     fun handle(activity: Activity, intent: Intent, graph: AppGraph) {
+        // --ez demo_fill true: Maya's notes and documents, for a demo.
+        if (intent.getBooleanExtra("demo_fill", false)) {
+            intent.removeExtra("demo_fill")
+            graph.scope.launch { DemoFill.run(activity.applicationContext, graph) }
+        }
         // --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
         if (intent.getBooleanExtra("catalog_tour", false)) {
             intent.removeExtra("catalog_tour")
