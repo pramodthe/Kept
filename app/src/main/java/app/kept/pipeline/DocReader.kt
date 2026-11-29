@@ -95,7 +95,7 @@ object DocReader {
     fun appointment(text: String, base: LocalDate, now: LocalDateTime = LocalDateTime.now()): Appointment? {
         val parts = text.split(Regex("\\n|(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
         for ((i, line) in parts.withIndex()) {
-            // The cue and the time may sit on adjacent lines ("Blood test:" / "Thursday 4 December 2026, 9:15").
+            // The cue and the time may sit on adjacent lines ("Blood test:" / "Friday 4 December 2026, 9:15").
             val window = listOfNotNull(line, parts.getOrNull(i + 1)).joinToString(" ")
             val cue = APPT_CUE.find(line) ?: continue
             if (!TIME_OF_DAY.containsMatchIn(window)) continue

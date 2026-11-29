@@ -12,7 +12,7 @@ import org.junit.Test
 class DocReaderTest {
     private val receipt = "ARGOS\nBrighton Churchill Square\nKettle 1.7L stainless   £32.00\nTOTAL £32.00\nVISA CONTACTLESS\nThank you for shopping with us\n22/11/2026"
     private val clinic = "Fernhill Neurology Clinic\nNHS Trust\n18 November 2026\nDear Ms Maya Hart,\nFollowing your review with Dr A. Okafor, please attend:\n" +
-        "Blood test: Thursday 4 December 2026 at 9:15\nContinue levetiracetam 500 mg twice daily.\nYours sincerely,\nOutpatients team"
+        "Blood test: Friday 4 December 2026 at 9:15\nContinue levetiracetam 500 mg twice daily.\nYours sincerely,\nOutpatients team"
 
     @Test fun typesFromCueWords() {
         assertEquals(Type.RECEIPT, DocReader.guess(receipt).type); assertTrue(DocReader.guess(receipt).confident)

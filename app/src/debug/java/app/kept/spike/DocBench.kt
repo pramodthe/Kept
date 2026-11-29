@@ -42,7 +42,7 @@ class DocBench(private val context: Context, private val log: (String) -> Unit) 
         Doc("clinic", Type.MEDICAL, true, LocalDate.of(2026, 11, 18), listOf(
             listOf("Fernhill Neurology Clinic", "Royal Sussex County Hospital · NHS Trust", "", "18 November 2026", "", "Dear Ms Maya Hart,",
                 "", "Thank you for attending your annual review with Dr A. Okafor.", "Your seizures have been well controlled since March.",
-                "", "Please attend:", "Blood test: Thursday 4 December 2026 at 9:15", "Outpatients, Level 2, Barry Building", "",
+                "", "Please attend:", "Blood test: Friday 4 December 2026 at 9:15", "Outpatients, Level 2, Barry Building", "",
                 "Please continue levetiracetam (Keppra) 500 mg twice daily."),
             listOf("Next review: 12 March 2027 at 10:30 with Dr A. Okafor.", "", "If you have a seizure lasting more than five minutes,",
                 "call 999.", "", "Yours sincerely,", "", "Outpatients team", "Fernhill Neurology Clinic")),

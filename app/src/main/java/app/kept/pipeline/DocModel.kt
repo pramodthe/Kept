@@ -38,7 +38,7 @@ data class DocFields(
     val date: String? = null,
     @Guide(description = "Total amount paid exactly as printed including currency symbol, e.g. '£24.00', or null")
     val total: String? = null,
-    @Guide(description = "An appointment, test, departure or deadline it mentions, copied exactly as printed with its date and time (e.g. 'Blood test: Thursday 4 December 2026 at 9:15'), or null")
+    @Guide(description = "An appointment, test, departure or deadline it mentions, copied exactly as printed with its date and time (e.g. 'Blood test: Friday 4 December 2026 at 9:15'), or null")
     val appointment: String? = null,
     @Guide(description = "One short sentence saying what this is, e.g. 'Receipt for a kettle from Argos' or 'Clinic letter about a blood test'")
     val caption: String = "",
