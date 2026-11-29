@@ -26,8 +26,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
@@ -249,6 +251,29 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
                     app.kept.memory.MemoryPrefs.setWhere(ctx, if (on) app.kept.memory.KeptChatModel.Where.CLOUD else app.kept.memory.KeptChatModel.Where.ON_DEVICE)
                     cloudFacts = on
                 }
+            }
+            // More sources for memory, each off until the user switches it on (and grants its permission).
+            var calendarOn by remember { mutableStateOf(app.kept.memory.MemoryPrefs.calendar(ctx)) }
+            var contactsOn by remember { mutableStateOf(app.kept.memory.MemoryPrefs.contacts(ctx)) }
+            val calendarAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+                if (ok) { app.kept.memory.MemoryPrefs.setCalendar(ctx, true); calendarOn = true; graph.syncSources() }
+            }
+            val contactsAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+                if (ok) { app.kept.memory.MemoryPrefs.setContacts(ctx, true); contactsOn = true; graph.syncSources() }
+            }
+            YouSwitch(Icons.Outlined.CalendarMonth, t.link, "Learn from my calendar",
+                "Events from the last month and the next two become part of memory. Names are hidden before anything goes to the cloud; health appointments stay on the phone. Off: memory forgets them.",
+                calendarOn) { on ->
+                if (on && ctx.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    calendarAsk.launch(android.Manifest.permission.READ_CALENDAR)
+                else { app.kept.memory.MemoryPrefs.setCalendar(ctx, on); calendarOn = on; graph.syncSources() }
+            }
+            YouSwitch(Icons.Outlined.Contacts, t.link, "Learn from starred contacts",
+                "Each starred contact's name, work and birthday becomes part of memory. Phone numbers and emails are not copied. Off: memory forgets them.",
+                contactsOn) { on ->
+                if (on && ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    contactsAsk.launch(android.Manifest.permission.READ_CONTACTS)
+                else { app.kept.memory.MemoryPrefs.setContacts(ctx, on); contactsOn = on; graph.syncSources() }
             }
             YouSwitch(Icons.Outlined.WbSunny, t.amber, "Morning brief", "At 8:00, a notification with what Kept suggests today. Made on this phone.", morning) { on ->
                 if (on && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)

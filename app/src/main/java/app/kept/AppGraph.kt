@@ -86,7 +86,16 @@ class AppGraph private constructor(val context: Context) {
      * Keeps memory's sources in step with the user's own things and learns from them, a part at a time (see
      * SourceSync). The context graph: one memory that learns from the chat and from these sources.
      */
-    val sources = app.kept.memory.sources.SourceSync(memory, memoryModel, memoryNames, connectors = listOf(notesConnector))
+    val sources = app.kept.memory.sources.SourceSync(memory, memoryModel, memoryNames,
+        connectors = listOf(notesConnector, app.kept.memory.sources.CalendarConnector(context), app.kept.memory.sources.ContactsConnector(context)),
+        // Notes always; the calendar and starred contacts only when the user switched them on in Settings.
+        enabled = { c ->
+            when (c) {
+                is app.kept.memory.sources.CalendarConnector -> app.kept.memory.MemoryPrefs.calendar(context)
+                is app.kept.memory.sources.ContactsConnector -> app.kept.memory.MemoryPrefs.contacts(context)
+                else -> true
+            }
+        })
 
     /** What memory learned from each note, for the note page. */
     val noteMemory = app.kept.memory.NoteMemory(memory, sources)
@@ -113,6 +122,13 @@ class AppGraph private constructor(val context: Context) {
     private fun learnSoon() {
         app.kept.memory.sources.SourceLearnWorker.kick(context)
         queue.notify(ForegroundDrainer.MEMORY_WAKE)
+    }
+
+    /** Brings memory's sources up to date (e.g. after a source was switched on or off in Settings), then learns. */
+    fun syncSources() {
+        scope.launch {
+            runCatching { sources.sync(); learnSoon() }.onFailure { android.util.Log.w(app.kept.memory.sources.SourceSync.TAG, "source sync failed", it) }
+        }
     }
 
     /** Empties memory and Kept's bookkeeping for it ("Delete everything"). Names found so far are forgotten too. */
