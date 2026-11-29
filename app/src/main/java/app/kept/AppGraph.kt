@@ -56,13 +56,13 @@ class AppGraph private constructor(val context: Context) {
     /** Memory's LLM: Gemini Nano on the phone unless the user chose cloud Gemini (names hidden first). */
     val memoryIndex = app.kept.memory.MemoryIndexDatabase.create(context).index()
     val memoryNames = app.kept.memory.StoredNameBook(memoryIndex)
-    val memoryModel = app.kept.memory.KeptChatModel(ai, db.ledger(),
+    val memoryModel = app.kept.memory.KeptChatModel(app.kept.memory.AiMemoryModels(ai), db.ledger(),
         scope = { cloudScope() }, names = memoryNames,
         // Without a Firebase project there is no cloud: everything is extracted on the phone.
         where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE },
         cloudModel = { policy.current.memoryModelName })
     /** The model behind the agent when it answers on the phone: Gemini Nano, no tools. */
-    private val phoneAgentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
+    private val phoneAgentModel = app.kept.memory.KeptChatModel(app.kept.memory.AiMemoryModels(ai), db.ledger(), scope = { cloudScope() }, names = memoryNames,
         where = { app.kept.memory.KeptChatModel.Where.ON_DEVICE })
     /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
     val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder))

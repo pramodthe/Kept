@@ -95,7 +95,7 @@ object MemoryDebug {
      *     the format the library's `evals/extractors.py` scores.
      * @param setup The name of this run in the results, e.g. "kept-nano" or "kept-cloud".
      * @param model Makes a fresh adapter for each conversation, with enough patience to wait out Nano's rate limit,
-     *     e.g. `{ KeptChatModel(ai, ledger, scope, patience = 6) }`.
+     *     e.g. `{ KeptChatModel(AiMemoryModels(ai), ledger, scope, patience = 6) }`.
      */
     suspend fun gold(gold: java.io.File, out: java.io.File, setup: String, model: () -> KeptChatModel) = report("gold") {
         val json = kotlinx.serialization.json.Json
