@@ -40,3 +40,6 @@ spec/strategy.md
 .claude/
 .qoder/
 skills-lock.json
+
+# Firebase Hosting deploy cache
+.firebase/
