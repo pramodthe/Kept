@@ -416,7 +416,7 @@ private fun YouStatus(name: String, role: String, value: String, ok: Boolean, la
 suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispatchers.IO) {
     WorkManager.getInstance(ctx).cancelAllWork()
     graph.db.clearAllTables()
-    runCatching { graph.memoryIngest.forgetAll() }.onFailure { android.util.Log.w("KeptMemory", "couldn't empty memory", it) }
+    runCatching { graph.forgetMemory() }.onFailure { android.util.Log.w("KeptMemory", "couldn't empty memory", it) }
     listOf("audio", "photos", "docs", "food").forEach { File(ctx.filesDir, it).deleteRecursively() }
     withContext(Dispatchers.Main) { ConversationStore.clear(ctx) }
     ctx.cacheDir.deleteRecursively()

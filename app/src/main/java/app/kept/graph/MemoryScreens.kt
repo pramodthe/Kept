@@ -166,7 +166,7 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
                     }
                     else -> GraphExplorer(view, hiddenKinds,
                         neighbours = { id -> MemoryMap.of(app.kept.memory.MemoryQuery.run(graph.memory, MemoryQueries.NEIGHBOURS, mapOf("id" to id))) },
-                        onOpenMessage = { messageId -> scope.launch { graph.memoryIndex.byIds(listOf(messageId)).firstOrNull()?.noteId?.let(onOpenNote) } },
+                        onOpenMessage = { messageId -> scope.launch { graph.noteMemory.noteOfMessage(messageId)?.let(onOpenNote) } },
                         onSummary = { ex ->
                             labelCounts = ex.nodes.values.groupBy { it.label }.map { (l, ns) -> Triple(l, ns.first().color, ns.size) }.sortedByDescending { it.third }
                             relCounts = ex.edges.values.groupingBy { it.label }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }

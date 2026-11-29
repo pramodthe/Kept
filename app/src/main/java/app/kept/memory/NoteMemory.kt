@@ -1,10 +1,14 @@
 package app.kept.memory
 
+import app.kept.memory.sources.NotesConnector
+import app.kept.memory.sources.SourceSync
+import io.github.pramodthe.relatememory.memory.sourceSessionOf
+
 /**
  * What long-term memory learned from one note: the facts its messages state, each with the words of the note that
  * say so.
  */
-class NoteMemory(private val memory: KeptMemory, private val index: MemoryIndexDao) {
+class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync) {
     /**
      * One fact a note states.
      *
@@ -23,9 +27,9 @@ class NoteMemory(private val memory: KeptMemory, private val index: MemoryIndexD
     /**
      * A note's facts and where its extraction stands.
      *
-     * @property state [WAITING] while facts are still to be extracted, [DONE], [FAILED], or [NONE] if the note is not
-     *     in memory (it is empty, or was saved before memory existed).
-     * @property model The model that extracted it, e.g. "gemini-3.8-flash"; null until done.
+     * @property state [WAITING] while parts of it are still to be learned, [DONE], or [NONE] if the note is not in
+     *     memory (it has no words, or is in the trash).
+     * @property model The model that learned from it; always null now (memory doesn't record it per source).
      * @property onPhoneOnly True if it was kept on the phone because it mentions health.
      */
     data class ForNote(val facts: List<Learned>, val state: String, val model: String?, val onPhoneOnly: Boolean)
@@ -37,20 +41,29 @@ class NoteMemory(private val memory: KeptMemory, private val index: MemoryIndexD
      * @return Its facts, current ones first, each once; empty if none were found or extraction has not run yet.
      */
     suspend fun forNote(noteId: Long): ForNote {
-        val rows = index.forNote(noteId)
-        if (rows.isEmpty()) return ForNote(emptyList(), NONE, null, false)
-        val state = when {
-            rows.any { it.state == MemoryMessage.PENDING } -> WAITING
-            rows.all { it.state == MemoryMessage.FAILED } -> FAILED
-            else -> DONE
+        val id = NotesConnector.idOf(noteId)
+        val source = sources.sources().firstOrNull { it.id == id } ?: return ForNote(emptyList(), NONE, null, false)
+        val found = memory.use { m ->
+            val parts = m.conversation(KeptMemory.USER, source.sessionId).map { it.id }
+            if (parts.isEmpty()) emptyList() else m.client.db.run(FACTS, "ids" to parts)
         }
-        val found = memory.use { m -> m.client.db.run(FACTS, "ids" to rows.map { it.messageId }) }
         val facts = found.map { r ->
             Learned(r["id"]?.toString().orEmpty(), r["source"]?.toString().orEmpty(), r["type"]?.toString().orEmpty(), r["target"]?.toString().orEmpty(),
                 r["evidence"]?.toString()?.takeIf { it.isNotBlank() }, r["until"] != null)
         }.distinctBy { it.id }.sortedBy { it.ended }
-        return ForNote(facts, state, rows.firstNotNullOfOrNull { it.model }, rows.any { it.onDevice })
+        return ForNote(facts, if (source.pending > 0) WAITING else DONE, null, source.metadata[SourceSync.ON_PHONE] == "true")
     }
+
+    /**
+     * Returns the note a memory message came from, e.g. to open it from the memory graph.
+     *
+     * @param messageId A message in memory, e.g. one a fact quotes.
+     * @return The note's id; null if the message is from the chat or another source, or isn't in memory.
+     */
+    suspend fun noteOfMessage(messageId: String): Long? = runCatching {
+        val session = memory.use { m -> m.client.db.run(SESSION_OF, "id" to messageId) }.firstOrNull()?.get("session")?.toString()
+        session?.removePrefix(sourceSessionOf(KeptMemory.USER, ""))?.takeIf { it != session }?.let(NotesConnector::noteOf)
+    }.getOrNull()
 
     /** How many facts memory holds as true now (for the home screen). 0 if none, or if memory can't be read. */
     suspend fun currentFacts(): Int = runCatching {
@@ -75,6 +88,10 @@ class NoteMemory(private val memory: KeptMemory, private val index: MemoryIndexD
 
     companion object {
         const val WAITING = "waiting"; const val DONE = "done"; const val FAILED = "failed"; const val NONE = "none"
+
+        private const val SESSION_OF = """
+            MATCH (c:Conversation)-[:HAS_MESSAGE]->(m:Message {id: ${'$'}id}) RETURN c.session_id AS session
+        """
 
         private const val FACTS = """
             MATCH (m:Message)-[st:STATES]->(f:Fact) WHERE m.id IN ${'$'}ids

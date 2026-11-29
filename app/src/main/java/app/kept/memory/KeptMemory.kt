@@ -75,5 +75,9 @@ class KeptMemory(private val file: File, private val llm: ChatModel, private val
     companion object {
         /** Kept has one user; the library keeps each user's memory apart by this id. */
         const val USER = "me"
+        /** Ask's conversation in memory: the questions the memory agent answered, and its answers. */
+        const val CHAT = "chat"
+        /** The log tag for memory's work. */
+        const val TAG = "KeptMemory"
     }
 }

@@ -92,6 +92,7 @@ interface MemoryIndexDao {
     /** The memory conversations of notes organised on the phone only (they mention health), e.g. ["note-12"]. */
     @Query("SELECT DISTINCT session_id FROM MemoryMessage WHERE on_device = 1") suspend fun onDeviceSessions(): List<String>
 
+    @Query("SELECT COUNT(*) FROM MemoryMessage WHERE source = 'note'") suspend fun noteRows(): Int
     @Query("DELETE FROM MemoryMessage") suspend fun clearMessages()
     @Query("DELETE FROM KnownName") suspend fun clearNames()
 }

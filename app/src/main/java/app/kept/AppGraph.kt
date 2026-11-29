@@ -35,7 +35,7 @@ class AppGraph private constructor(val context: Context) {
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)
     val drainer: ForegroundDrainer by lazy {
-        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, { embedder.modelId }, scope, memoryStep = { memoryIngest.step() })
+        ForegroundDrainer(ai, { id, text -> notes.updateText(id, text) }, db, queue, { embedder.modelId }, scope, memoryStep = { sources.step() })
     }
     val notes = NoteRepository(this)
     val vectorIndex = VectorIndex(db, embedder.modelId, embedder.dims)
@@ -80,20 +80,45 @@ class AppGraph private constructor(val context: Context) {
         return app.kept.core.privacy.CloudScope.build(memoryNames.all(), entities)
     }
 
-    /** Saves notes and chat turns to memory; their facts are extracted by the foreground drainer. */
-    val memoryIngest = app.kept.memory.MemoryIngest(memory, memoryModel, memoryIndex, memoryNames, docType = { db.docs().get(it)?.type },
-        onQueued = { queue.notify(ForegroundDrainer.MEMORY_WAKE) })
+    /** The user's notes and documents, as memory's sources. */
+    val notesConnector = app.kept.memory.sources.NotesConnector(db)
+    /**
+     * Keeps memory's sources in step with the user's own things and learns from them, a part at a time (see
+     * SourceSync). The context graph: one memory that learns from the chat and from these sources.
+     */
+    val sources = app.kept.memory.sources.SourceSync(memory, memoryModel, memoryNames, connectors = listOf(notesConnector))
 
     /** What memory learned from each note, for the note page. */
-    val noteMemory = app.kept.memory.NoteMemory(memory, memoryIndex)
+    val noteMemory = app.kept.memory.NoteMemory(memory, sources)
     /** Ask's memory agent: cloud Gemini (names hidden) picks memory tools itself; off when the user keeps organising on the phone. */
-    val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = agentModel, phone = phoneAgentModel, index = memoryIndex) {
+    val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = agentModel, phone = phoneAgentModel, healthSessions = { sources.healthSessions() }) {
         cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD
     }
 
-    /** Memory work that must not hold up the caller (saving embeds the text, about a second); failures are logged. */
-    fun toMemory(what: String, block: suspend app.kept.memory.MemoryIngest.() -> Unit) {
-        scope.launch { runCatching { memoryIngest.block() }.onFailure { android.util.Log.w(app.kept.memory.MemoryIngest.TAG, "$what failed", it) } }
+    /**
+     * Saves a note to memory as a source (searchable at once), or forgets it if it has no words or is in the trash, and
+     * starts learning from it. Runs in the background: saving embeds the text (about a second); failures are logged.
+     */
+    fun noteToMemory(noteId: Long) {
+        scope.launch {
+            runCatching {
+                val item = db.notes().get(noteId)?.let { notesConnector.item(it) }
+                if (item != null) sources.put(item) else sources.remove(app.kept.memory.sources.NotesConnector.idOf(noteId))
+                learnSoon()
+            }.onFailure { android.util.Log.w(app.kept.memory.sources.SourceSync.TAG, "memory for note $noteId failed", it) }
+        }
+    }
+
+    // Learning runs in the background job and, while Kept is open, in the foreground drainer (Gemini Nano works then).
+    private fun learnSoon() {
+        app.kept.memory.sources.SourceLearnWorker.kick(context)
+        queue.notify(ForegroundDrainer.MEMORY_WAKE)
+    }
+
+    /** Empties memory and Kept's bookkeeping for it ("Delete everything"). Names found so far are forgotten too. */
+    suspend fun forgetMemory() {
+        memory.use { it.forget(app.kept.memory.KeptMemory.USER) }
+        memoryIndex.clearMessages(); memoryIndex.clearNames()
     }
     /** Health (task 54): profile, food, weight and movement on the phone; meal photos analysed by Gemini in the cloud. */
     val health = app.kept.health.Health(context, db, ai, cloudConfigured)
@@ -105,8 +130,18 @@ class AppGraph private constructor(val context: Context) {
         app.kept.core.privacy.CloudScope.source = { cloudScope() }
         // Allergies, diets and dislikes the user told Kept reach the health agent (which answers on the phone).
         health.aboutUser = { noteMemory.aboutMe() }
-        queue.onNoteReady = { note -> toMemory("saving note ${note.id}") { noteReady(note) } }
+        queue.onNoteReady = { note -> noteToMemory(note.id) }
         scope.launch {
+            // Memory's sources: move from the first design once, then bring every source up to date and learn.
+            launch {
+                runCatching {
+                    app.kept.memory.sources.SourceMigration.run(memory, memoryIndex, app.kept.memory.MemoryPrefs.sourcesMigrated(context)) {
+                        app.kept.memory.MemoryPrefs.setSourcesMigrated(context)
+                    }
+                    sources.sync()
+                    learnSoon()
+                }.onFailure { android.util.Log.w(app.kept.memory.sources.SourceSync.TAG, "source sync failed", it) }
+            }
             queue.recover()
             launch(Dispatchers.Main) { policy.start() }
             launch { policy.policy.collect { ranker.weights = it.ranker } }
@@ -227,12 +262,12 @@ class NoteRepository(private val g: AppGraph) {
         g.db.notes().get(id)?.let { g.queue.enqueueExtract(it) }
     }
 
-    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.toMemory("removing note $id") { noteGone(id) } }
+    suspend fun trash(id: Long) { g.db.notes().trash(id, System.currentTimeMillis()); g.noteToMemory(id) }
 
     /** Bring a trashed note back (Undo straight after "Move to trash"), with what Kept learned from it. */
     suspend fun restore(id: Long) {
         g.db.noteEdits().restore(id)
-        g.db.notes().get(id)?.let { note -> g.toMemory("restoring note $id") { noteReady(note) } }
+        g.noteToMemory(id)
     }
 
     /**
@@ -246,6 +281,6 @@ class NoteRepository(private val g: AppGraph) {
             g.db.embeddings().deleteOrphans()
         }
         media?.let { kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { java.io.File(it).delete() } } }
-        g.toMemory("removing note $id") { noteGone(id) }
+        g.noteToMemory(id)
     }
 }

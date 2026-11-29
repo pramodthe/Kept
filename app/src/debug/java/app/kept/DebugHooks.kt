@@ -81,27 +81,27 @@ object DebugHooks {
                 intent.removeExtra("memory_drop_chat_since")
                 graph.scope.launch { app.kept.memory.MemoryDebug.dropChatSince(graph.memory, graph.memoryIndex, since) }
             }
-            // --ez memory_backfill true: saves every note that is not in memory yet, oldest first; their facts are then
-            // extracted in the foreground. Progress is logged as counts only.
+            // --ez memory_backfill true: brings memory's sources up to date with every connector (notes, documents…), then
+            // learns from them in the foreground. Progress is logged as counts only.
             if (intent.getBooleanExtra("memory_backfill", false)) {
                 intent.removeExtra("memory_backfill")
                 activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 graph.scope.launch {
-                    val saved = runCatching { graph.memoryIngest.backfill(graph.db.retrieval().liveNotes()) }
-                        .onFailure { android.util.Log.e("KeptMemory", "backfill failed", it) }.getOrDefault(0)
-                    android.util.Log.i("KeptMemory", "backfill: $saved note(s) saved to memory")
+                    val (saved, forgotten) = runCatching { graph.sources.sync() }
+                        .onFailure { android.util.Log.e("KeptMemory", "sync failed", it) }.getOrDefault(0 to 0)
+                    android.util.Log.i("KeptMemory", "backfill: $saved source(s) saved, $forgotten forgotten")
                     while (true) {
-                        val (waiting, done, failed) = graph.memoryIngest.progress()
-                        android.util.Log.i("KeptMemory", "backfill progress: $waiting waiting, $done done, $failed failed")
+                        val waiting = runCatching { graph.sources.pending() }.getOrDefault(0)
+                        android.util.Log.i("KeptMemory", "backfill progress: $waiting part(s) waiting")
                         if (waiting == 0) break
                         kotlinx.coroutines.delay(20_000)
                     }
                 }
             }
             if (add != null || dump || forget) graph.scope.launch {
-                if (forget) app.kept.memory.MemoryDebug.forget(graph.memoryIngest)
+                if (forget) app.kept.memory.MemoryDebug.forget { graph.forgetMemory() }
                 if (add != null) app.kept.memory.MemoryDebug.add(graph.memory, graph.memoryModel, add)
-                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, question)
+                if (dump) app.kept.memory.MemoryDebug.dump(graph.memory, graph.memoryIndex, graph.sources, question)
             }
         }
     }

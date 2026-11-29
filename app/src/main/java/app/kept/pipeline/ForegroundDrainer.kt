@@ -92,7 +92,7 @@ class ForegroundDrainer(
         db.notes().setStatus(note.id, Note.Status.PROCESSING)
         try {
             structurePhoto(note, job)?.let { return }   // photo text changed → a new extract job was queued for it
-            // Facts are no longer extracted here: memory extracts them from the saved note (see MemoryIngest), so this
+            // Facts are no longer extracted here: memory extracts them from the saved note (see SourceSync), so this
             // job only has to finish the note: make it searchable by meaning and mark it organised.
             queue.done(job)
             queue.enqueueEmbed(note.id, note.text, embedModelId())

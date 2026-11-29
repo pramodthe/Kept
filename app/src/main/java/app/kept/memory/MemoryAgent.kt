@@ -23,14 +23,14 @@ import kotlinx.coroutines.CancellationException
  *
  * @param cloud The model for the cloud agent: a [KeptChatModel] made with `agent = true`, used for nothing else.
  * @param phone The model for the phone agent: a [KeptChatModel] that always runs on the phone.
- * @param index Which memory conversations are health notes, whose words must not reach the cloud.
+ * @param healthSessions Returns the memory conversations of sources about health, whose words must not reach the cloud.
  * @param inCloud Read on every question: true if the user lets Kept use cloud Gemini with names hidden.
  */
 class MemoryAgent(
     private val memory: KeptMemory,
     private val cloud: KeptChatModel,
     private val phone: KeptChatModel,
-    private val index: MemoryIndexDao,
+    private val healthSessions: suspend () -> List<String>,
     private val inCloud: () -> Boolean,
 ) : AskAgent {
     /**
@@ -48,7 +48,7 @@ class MemoryAgent(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(MemoryIngest.TAG, "cloud agent failed; the phone's model answers instead", e)
+                Log.w(KeptMemory.TAG, "cloud agent failed; the phone's model answers instead", e)
                 null
             }
             if (reply != null && !AskEngine.declined(reply.text)) return reply
@@ -78,8 +78,8 @@ class MemoryAgent(
 
     private suspend fun inTheCloud(question: String): AskAgent.Reply {
         // Before anything is saved: what came from health notes is known, and the phone has checked the question's names.
-        val health = runCatching { memory.use { m -> HealthGuard.load(m, index.onDeviceSessions()) } }
-            .onFailure { Log.w(MemoryIngest.TAG, "couldn't read the health notes; leaving out health words only", it) }
+        val health = runCatching { memory.use { m -> HealthGuard.load(m, healthSessions()) } }
+            .onFailure { Log.w(KeptMemory.TAG, "couldn't read the health notes; leaving out health words only", it) }
             .getOrDefault(HealthGuard.WORDS_ONLY)
         cloud.prepare(question, health)
         return run(question, cloud, tools = true)
@@ -89,11 +89,11 @@ class MemoryAgent(
         val started = System.nanoTime()
         // Facts are learned from notes, not from chat turns, so the agent does not write long-term memory itself.
         val turn = Agent(m.client, llm, userId = KeptMemory.USER, useTools = tools, writeMemory = false)
-            .handleTurn(MemoryIngest.CHAT_SESSION, question)
+            .handleTurn(KeptMemory.CHAT, question)
         val seconds = (System.nanoTime() - started) / 1e9
-        val saved = m.client.shortTerm.getLast(KeptMemory.USER, MemoryIngest.CHAT_SESSION, 2)
+        val saved = m.client.shortTerm.getLast(KeptMemory.USER, KeptMemory.CHAT, 2)
             .filter { (it.role == "user" && it.content == question) || (it.role == "assistant" && it.content == turn.reply) }
-        Log.i(MemoryIngest.TAG, "agent (${if (tools) "cloud" else "phone"}, %.1f s): ${turn.toolCalls.size} tool call(s)".format(seconds) +
+        Log.i(KeptMemory.TAG, "agent (${if (tools) "cloud" else "phone"}, %.1f s): ${turn.toolCalls.size} tool call(s)".format(seconds) +
             turn.toolCalls.joinToString("") { "; ${it.name}(${it.arguments.take(60)}) -> ${if (it.found) "found" else "nothing"}" })
         AskAgent.Reply(turn.reply.trim(), turn.traceId, turn.toolCalls.map { ToolUse(it.step, it.name, it.arguments, it.result, it.found) },
             onPhone = !tools, seconds = seconds, savedIds = saved.map { it.id })
@@ -104,12 +104,12 @@ class MemoryAgent(
     private suspend fun discard(ids: List<String>) {
         if (ids.isEmpty()) return
         runCatching { memory.use { m -> ids.forEach { m.client.shortTerm.deleteMessage(KeptMemory.USER, it) } } }
-            .onFailure { Log.w(MemoryIngest.TAG, "couldn't remove an unanswered turn", it) }
+            .onFailure { Log.w(KeptMemory.TAG, "couldn't remove an unanswered turn", it) }
     }
 
     // After a failed turn: removes its question if nothing answered it (the library saves the question first).
     private suspend fun dropUnanswered(question: String) {
-        val last = runCatching { memory.use { m -> m.client.shortTerm.getLast(KeptMemory.USER, MemoryIngest.CHAT_SESSION, 1) } }.getOrNull()
+        val last = runCatching { memory.use { m -> m.client.shortTerm.getLast(KeptMemory.USER, KeptMemory.CHAT, 1) } }.getOrNull()
         last?.lastOrNull()?.takeIf { it.role == "user" && it.content == question }?.let { discard(listOf(it.id)) }
     }
 }
