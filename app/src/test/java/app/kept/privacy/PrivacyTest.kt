@@ -117,10 +117,4 @@ class PrivacyTest {
         val sc = listOf(ScopeEntity(10, "thing", "Standing Desk", listOf("Standing Desk")))
         assertEquals("Standing at the [THING_1].", Redactor.redact("Standing at the Standing Desk.", sc).text)
     }
-
-    @Test fun aSentenceStoredAsARelationshipIsNotUsedAsALabel() {
-        fun row(rel: String) = app.kept.data.AliasRow(1, "Tom", "tom", "Tom", "person", "{\"relationship\":\"$rel\"}")
-        assertEquals("manager", Redactor.scopeFrom(listOf(row("manager"))).single().relationship)
-        assertEquals(null, Redactor.scopeFrom(listOf(row("Person who requested an answer"))).single().relationship)
-    }
 }

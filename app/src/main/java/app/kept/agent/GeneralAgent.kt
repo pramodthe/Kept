@@ -55,7 +55,7 @@ class GeneralAgent(private val db: KeptDatabase, private val ai: AiClient) {
      * Nothing is sent here; the card shows [WebPlan.question] and the user taps Search.
      */
     suspend fun webPlan(message: String, recent: List<Pair<String, String>> = emptyList(), include: Set<Long> = emptySet()): WebPlan {
-        val all = Redactor.scopeFrom(db.retrieval().aliases())
+        val all = app.kept.privacy.CloudScope.current()
         val scope = all.filter { it.id !in include }
         val n = now()
         val prompt = Prompts.webSearch(message, today(n), n.zone.id, history(recent))

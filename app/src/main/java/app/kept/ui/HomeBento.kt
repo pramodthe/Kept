@@ -1,9 +1,7 @@
 package app.kept.ui
 
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -39,17 +37,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.material.icons.outlined.QuestionAnswer
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,11 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.kept.R
 import app.kept.data.DocTitle
 import app.kept.data.NoteRow
 import app.kept.health.HealthMath
@@ -87,7 +79,6 @@ data class AgendaItem(val time: String, val title: String, val todoId: Long? = n
 /** Everything the Home tiles show, computed from the database by the caller. */
 data class HomeSummary(
     val todos: List<TodoLine> = emptyList(), val openTodos: Int = 0, val dueToday: Int = 0,
-    val toCheck: Int = 0,
     val notes: Int = 0, val recent: List<Pair<NoteRow, DocTitle?>> = emptyList(),
     val documents: Int = 0, val nextAppointment: String? = null,
     val people: List<String> = emptyList(), val peopleCount: Int = 0,
@@ -111,7 +102,7 @@ const val MOVE_GOAL_KCAL = 300
  */
 @Composable
 fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (String) -> Unit, onListen: () -> Unit, photos: PhotoTaker, onPage: (String) -> Unit,
-               onOpenNote: (Long) -> Unit, onToggleTodo: (Long) -> Unit, showReflect: Boolean = false, brief: @Composable () -> Unit) {
+               onOpenNote: (Long) -> Unit, onToggleTodo: (Long) -> Unit, brief: @Composable () -> Unit) {
     val t = LocalTokens.current
     val now = LocalTime.now()
     val greet = when { now.hour < 12 -> "Good morning"; now.hour < 18 -> "Good afternoon"; else -> "Good evening" }
@@ -139,15 +130,6 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
         // One list of what's ahead (to-dos and appointments), ticks work here; then health; then the places to go.
         item { Spacer(Modifier.height(gap)); ComingUp(summary, onToggleTodo, onOpenNote) { onPage("actions") } }
         item { Spacer(Modifier.height(gap)); HealthTile(summary.health, summary.healthHint) { onPage("health") } }
-        if (summary.toCheck > 0) item {
-            Spacer(Modifier.height(gap))
-            Row(Modifier.fillMaxWidth().softCard(t).background(t.violet.copy(alpha = 0.08f)).clickable(role = Role.Button, onClickLabel = "Check what Kept learned") { onPage("review") }
-                .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                TileHead(Icons.Outlined.HelpOutline, t.violet, "${summary.toCheck} ${if (summary.toCheck == 1) "thing" else "things"} to check")
-                Spacer(Modifier.weight(1f))
-                Text("Kept wasn't sure it read ${if (summary.toCheck == 1) "it" else "them"} right", style = MaterialTheme.typography.bodySmall, color = t.muted)
-            }
-        }
         item {
             Spacer(Modifier.height(gap))
             BentoRow(gap, { m ->
@@ -173,12 +155,9 @@ fun HomeScreen(summary: HomeSummary, factCount: Int, outstanding: Int, onTell: (
                     Small(if (summary.peopleCount > 0) "${summary.peopleCount} people, and how they connect" else "Who's who, and how they connect", 2)
                 }
             }, { m ->
-                if (showReflect) Tile(m, { onPage("reflect") }) {
-                    TileHead(Icons.Outlined.Insights, t.violet, "Reflect")
-                    Small("See your weeks from above, with Gemini", 3)
-                } else Tile(m, { onPage("review") }) {
-                    TileHead(Icons.Outlined.HelpOutline, t.ok, "All checked")
-                    Small("Everything Kept learned is confirmed", 3)
+                Tile(m, { onPage("ledger") }) {
+                    TileHead(Icons.Outlined.Lock, t.ok, "Privacy")
+                    Small("See everything that left this phone", 3)
                 }
             })
         }

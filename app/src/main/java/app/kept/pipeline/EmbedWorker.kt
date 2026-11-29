@@ -33,17 +33,14 @@ class EmbedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 if (note == null || note.trashedAt != null) { g.queue.done(job); continue }
                 val pieces = Chunker.chunk(note.text, maxChars = 1_200)
                 val chunkVecs = pieces.map { g.embedder.embedDocument(it.text) }
-                val facts = db.graph().factsForNoteOnce(note.id)
-                val factVecs = facts.map { it.id to g.embedder.embedDocument(it.summary) }
                 db.withTransaction {
                     db.chunks().deleteForNote(note.id)
                     val ids = db.chunks().insertAll(pieces.map { Chunk(noteId = note.id, idx = it.idx, text = it.text, start = it.start, end = it.end) })
                     ids.zip(chunkVecs).forEach { (id, v) -> db.embeddings().upsert(emb(Embedding.Owner.CHUNK, id, g.embedder.modelId, v)) }
-                    factVecs.forEach { (id, v) -> db.embeddings().upsert(emb(Embedding.Owner.FACT, id, g.embedder.modelId, v)) }
-                    db.graph().deleteOrphanEmbeddings()
+                    db.embeddings().deleteOrphans()
                     g.queue.done(job)
                 }
-                Log.i(TAG, "note ${note.id}: ${pieces.size} chunks + ${facts.size} facts embedded")
+                Log.i(TAG, "note ${note.id}: ${pieces.size} pieces embedded")
             } catch (e: Exception) {
                 Log.e(TAG, "embed failed for note ${job.noteId}", e)
                 if (job.attempts >= 3) g.queue.fail(job, "${e.javaClass.simpleName}: ${e.message}")

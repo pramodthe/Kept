@@ -9,7 +9,6 @@ import app.kept.data.KeptDatabase
 import app.kept.data.LedgerItem
 import app.kept.privacy.CloudPayload
 import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Redactor
 import app.kept.privacy.Rehydrator
 import java.time.LocalDate
 
@@ -17,10 +16,10 @@ import java.time.LocalDate
 data class Citation(val n: Int, val result: RankedResult, val line: String)
 
 /**
- * What a conversation is about, pinned by the user: a note they were reading, or a Reflect insight. Its notes and facts
- * are always given to the model first, so "what should I do about this?" is answered from them.
+ * What a conversation is about, pinned by the user: a note they were reading. Its text is always given to the model
+ * first, so "what should I do about this?" is answered from it.
  */
-data class Focus(val label: String, val noteIds: List<Long> = emptyList(), val factIds: List<Long> = emptyList(), val insight: String? = null)
+data class Focus(val label: String, val noteIds: List<Long> = emptyList())
 
 /**
  * What long-term memory does for an Ask turn (implemented over the memory library; an interface so Ask can be tested
@@ -55,16 +54,14 @@ sealed interface AskOutcome {
 }
 
 /**
- * Ask pipeline (design.md §10.2): parse on-device → hybrid rank → numbered context → redact + leak-check →
- * answer PREFER_ON_DEVICE → rehydrate on-device → verify citations.
+ * Answers a question from the user's notes: parse on the phone, find the pieces of notes that bear on it, recall what
+ * long-term memory knows (facts, what changed, the recent chat), redact and leak-check, answer on the phone first,
+ * put names back, and keep only an answer that cites its sources.
  */
 class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val ranker: HybridRanker, private val contextChars: () -> Int = { 5_000 },
-                private val graph: app.kept.graph.ContextGraph? = null,
                 /** Long-term memory: recall before the answer, a trace after. Null answers from the last exchanges only. */
-                private val memory: AskMemory? = null,
-                /** More names to hide before a cloud call: the ones memory knows that Kept's own tables don't. */
-                private val moreScope: suspend () -> List<app.kept.privacy.ScopeEntity> = { emptyList() }) {
-    /** The on-device parse of the last question (intent + entities + time range) — reused as the A2UI surface plan. */
+                private val memory: AskMemory? = null) {
+    /** The on-device parse of the last question (intent + entities + time range). */
     @Volatile var lastQuery: Query? = null
 
     suspend fun parse(question: String, today: LocalDate): Query {
@@ -80,8 +77,8 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
     }
 
     /**
-     * [history]: the last exchanges (question, answer), so a follow-up ("and what about her?") is searched and answered
-     * with what came before. [focus]: a note or insight the user pinned; its sources come first.
+     * [history]: the last exchanges (question, answer), so a follow-up ("and what about her?") is searched with what came
+     * before. [focus]: a note the user pinned; its text comes first in the sources.
      */
     suspend fun ask(question: String, today: LocalDate = LocalDate.now(), onParsed: (Query) -> Unit = {},
                     history: List<Pair<String, String>> = emptyList(), focus: Focus? = null): AskOutcome =
@@ -90,7 +87,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
                 is AskOutcome.Answer -> "ANSWER[${o.source}] cited=${o.cited} ${o.text}"
                 is AskOutcome.NotFound -> "NOT_FOUND"; is AskOutcome.Found -> "FOUND"; is AskOutcome.Documents -> "DOCS ${o.query.types}${o.query.kinds} about=${o.query.about} ${o.query.from}..${o.query.to} → ${o.docs.map { it.noteId }}"; is AskOutcome.Blocked -> "BLOCKED ${o.reasons}"; is AskOutcome.Failed -> "FAILED ${o.message}"
             }
-            Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:${it.result.ref}/n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
+            Log.i(TAG, "Q: $question | $head | sources=${o.citations.map { "${it.n}:n${it.result.noteId}${it.result.trace.ranks}" }} | ${o.timings}")
         }
 
     private suspend fun askInternal(question: String, today: LocalDate, onParsed: (Query) -> Unit = {},
@@ -116,28 +113,14 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         t0 = System.currentTimeMillis()
         val pinnedRefs = pinned.map { it.ref }.toSet()
         val results = pinned + ranker.rank(q, k = 12, today = today).filterNot { it.ref in pinnedRefs }; t["retrieve"] = System.currentTimeMillis() - t0
-        // Context packet (§7.4): typed relationships (≤ 20% of the budget) as numbered sources, then the notes.
-        t0 = System.currentTimeMillis()
-        val packet = graph?.let { runCatching { ContextPacket(db, it).build(q, contextChars() / 5) }.onFailure { e -> Log.w(TAG, "context packet failed", e) }.getOrNull() }
-        t["graph"] = System.currentTimeMillis() - t0
-        val graphCites = packet?.citations.orEmpty()
-        val superseded = runCatching { db.graph().supersededFacts().associate { it.factId to it.changedOn.take(10) } }.getOrDefault(emptyMap())
-        val noteCites = assemble(results, budgetChars = contextChars() - graphCites.sumOf { it.line.length }, peopleFirst = q.isPeople || pinned.isNotEmpty(),
-            startAt = graphCites.size + 1, superseded = superseded)
-        if (noteCites.isEmpty() && graphCites.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
-        val (changeCites, changeHeader) = changes(graphCites + noteCites, startAt = graphCites.size + noteCites.size + 1)
-        val citations = graphCites + noteCites + changeCites
+        val citations = assemble(results, budgetChars = contextChars())
+        if (citations.isEmpty()) return AskOutcome.NotFound(emptyList(), t)
         if (FIND.containsMatchIn(question)) {
             // One result per note, best first: the user wants the note itself (e.g. the receipt photo).
-            return AskOutcome.Found(noteCites.distinctBy { it.result.noteId }.take(5), t)
+            return AskOutcome.Found(citations.distinctBy { it.result.noteId }.take(5), t)
         }
 
-        // A connection is a graph fact: answer it from the cited path directly — exact, instant, no model call.
-        packet?.pathAnswer?.let { a ->
-            return AskOutcome.Answer(a, Source.ON_DEVICE, citations, packet.pathCites.toSet(), t, 0)
-        }
-        val sources = packet?.header.orEmpty() + changeHeader + citations.joinToString("\n") { it.line }
-        // Memory: what it knows about the question (facts, past messages from any conversation, the recent chat).
+        // Memory: what it knows about the question (facts, what changed, past messages from any conversation, the recent chat).
         t0 = System.currentTimeMillis()
         val recall = memory?.let { m -> runCatching { m.recall(question) }.onFailure { e -> Log.w(TAG, "memory recall failed", e) }.getOrNull() }
         t["memory"] = System.currentTimeMillis() - t0
@@ -145,14 +128,16 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
             if (recall != null) runCatching { memory?.record(recall, "", answered = false) }.onFailure { e -> Log.w(TAG, "memory record failed", e) }
             return o
         }
-        val scope = Redactor.scopeFrom(db.retrieval().aliases()) + moreScope()
+        // A note that was later corrected says so in its own numbered source, so the model can't quote it as true.
+        val corrected = outOfDate(recall?.block.orEmpty())
+        val sources = citations.joinToString("\n") { c ->
+            val now = corrected.firstOrNull { (said, _) -> sameWords(said, c.result.chunk.text) }?.second
+            if (now == null) c.line else "${c.line} (No longer true: $now)"
+        }
+        val scope = app.kept.privacy.CloudScope.current()
         val prompt = Prompts.answer(today.toString(), question, sources,
             context = buildString {
-                focus?.let { f ->
-                    append("The user is asking about ${if (f.insight != null) "this observation about their weeks" else "this note"}: ${f.label}.")
-                    f.insight?.let { append(" The observation: $it") }
-                    append(" The first sources are from it.\n")
-                }
+                focus?.let { f -> append("The user is asking about this note: ${f.label}. The first sources are from it.\n") }
                 if (!recall?.block.isNullOrBlank()) {
                     append("From Kept's memory (to understand the question and what is true now; cite only the numbered sources):\n")
                     append(recall!!.block).append('\n')
@@ -187,141 +172,41 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         val raw = r.value.trim()
         if (raw.isEmpty() || raw.contains(Prompts.NOT_FOUND) || SOFT_REFUSAL.containsMatchIn(raw.lowercase())) return unanswered(AskOutcome.NotFound(citations, t))
         // Normalise "[1, 7]" / "[1,7]" → "[1][7]" so every citation is parsed and tappable.
-        val text = Rehydrator.apply(raw, sealed.map)
-            // Small models sometimes cite the CONNECTION line itself; it is built from the step sources, so cite those.
-            .replace(Regex("\\[CONNECTION]", RegexOption.IGNORE_CASE), packet?.pathCites.orEmpty().joinToString("") { "[$it]" })
+        // Memory's own marker for a corrected message must never reach the user, whatever the model copied.
+        val text = Rehydrator.apply(raw, sealed.map).replace(OUT_OF_DATE, "")
             .replace(Regex("\\[(\\d{1,2}(?:\\s*,\\s*\\d{1,2})+)]")) { m -> m.groupValues[1].split(',').joinToString("") { "[${it.trim()}]" } }
         val valid = citations.map { it.n }.toSet()
         val cited = CITE.findAll(text).map { it.groupValues[1].toInt() }.filter { it in valid }.toSet()
         // An answer without a single valid citation is not grounded in the notes (R7.3): show the refusal instead.
         if (cited.isEmpty()) return unanswered(AskOutcome.NotFound(citations, t))
-        var clean = CITE.replace(text) { m -> if (m.groupValues[1].toInt() in valid) m.value else "" }.replace(Regex("\\s{2,}"), " ").trim()
-        // Kept-promise check (R25.6): a sentence that presents something as still to do, citing only sources that show it
-        // was done ("Paid Priya back £40"), is dropped — small models misread completions as open tasks.
-        val doneCites = citations.filter { c -> c.result.fact?.let { f -> db.graph().linksFrom(app.kept.extract.Traces.FULFILS, f.id).isNotEmpty() } == true }.map { it.n }.toSet()
-        if (doneCites.isNotEmpty()) {
-            val sentences = clean.split(Regex("(?<=[.!?])\\s+"))
-            val kept = sentences.filterNot { sent ->
-                val cs = CITE.findAll(sent).map { it.groupValues[1].toInt() }.toSet()
-                cs.isNotEmpty() && cs.all { it in doneCites } && TODO.containsMatchIn(sent)
-            }
-            if (kept.size < sentences.size) { Log.i(TAG, "dropped ${sentences.size - kept.size} sentence(s) listing a kept promise as open"); clean = kept.joinToString(" ").replaceFirst(Regex("^(You|you) also "), "You ") }
-            if (clean.isBlank()) return unanswered(AskOutcome.NotFound(citations, t))
-        }
-        val evidence = citations.associate { c -> c.n to (c.result.fact?.let { "${it.factDate ?: it.noteDate} ${it.summary} ${it.quote}" } ?: c.line) }
+        val clean = BRACKET.replace(text) { m ->
+            // Keep "[n]" for a real source; drop anything else in brackets, including stray prompt tags such as
+            // "[known_facts]" that the model echoed, and citations to sources that were not given.
+            val n = m.groupValues[1].trim().toIntOrNull()
+            if (n != null && n in valid) "[$n]" else ""
+        }.replace(Regex("\\s{2,}"), " ").trim()
+        if (clean.isBlank()) return unanswered(AskOutcome.NotFound(citations, t))
+        val evidence = citations.associate { c -> c.n to c.line }
         val traceId = recall?.let { rc -> runCatching { memory?.record(rc, CITE.replace(clean, "").replace(Regex("\\s{2,}"), " ").trim(), answered = true) }
             .onFailure { e -> Log.w(TAG, "memory record failed", e) }.getOrNull() }
         return AskOutcome.Answer(clean, r.source, citations, cited, t, sealed.map.size, Verifier.check(clean, evidence), traceId)
     }
 
-    /**
-     * CHANGED section of the context packet (design.md §7.4, R26.2): for every replaced fact that a cited source touches
-     * (the fact itself, or a chunk of its note), state what replaced it and when. A replacing fact that retrieval missed
-     * is added as a numbered source, so the answer can cite what is true now.
-     */
-    private suspend fun changes(cites: List<Citation>, startAt: Int): Pair<List<Citation>, String> {
-        val pairs = runCatching { db.graph().supersedePairs() }.getOrDefault(emptyList())
-        val citedFacts = cites.mapNotNull { it.result.fact?.id }.toSet()
-        val traceLines = traceLines(cites, citedFacts)
-        if (pairs.isEmpty()) return emptyList<Citation>() to traceLines
-        val citedNotes = cites.map { it.result.noteId }.toSet()
-        val relevant = pairs.filter { it.olderId in citedFacts || it.newerId in citedFacts || it.olderNote in citedNotes || it.newerNote in citedNotes }
-        if (relevant.isEmpty()) return emptyList<Citation>() to traceLines
-        val extra = mutableListOf<Citation>()
-        fun citeFor(f: app.kept.data.FactSource): Int {
-            cites.firstOrNull { it.result.fact?.id == f.id }?.let { return it.n }
-            extra.firstOrNull { it.result.fact?.id == f.id }?.let { return it.n }
-            val n = startAt + extra.size
-            extra += Citation(n, RankedResult(SourceRef(SourceRef.Kind.FACT, f.id), f.noteId, runCatching { LocalDate.parse((f.factDate ?: f.noteDate).take(10)) }.getOrNull(),
-                f, null, RetrievalTrace(mapOf("supersedes" to 0), 0, emptyList(), 1.0)),
-                "[$n] (${f.factDate ?: f.noteDate}, ${f.type}) ${f.summary} — \"${f.quote}\"")
-            return n
-        }
-        val lines = relevant.take(4).mapNotNull { p ->
-            val older = db.retrieval().facts(listOf(p.olderId)).firstOrNull() ?: return@mapNotNull null
-            val newer = db.retrieval().facts(listOf(p.newerId)).firstOrNull() ?: return@mapNotNull null
-            val od = (older.factDate ?: older.noteDate).take(10); val nd = (newer.factDate ?: newer.noteDate).take(10)
-            "- On $od: ${older.summary.trimEnd('.')} [${citeFor(older)}]. CHANGED on $nd to: ${newer.summary.trimEnd('.')} [${citeFor(newer)}] — this is what is true now."
-        }
-        if (lines.isEmpty()) return emptyList<Citation>() to traceLines
-        return extra to "CHANGES (from the user's notes; the newer statement replaces the older one):\n" + lines.joinToString("\n") + "\n" + traceLines
-    }
-
-    /** WHY (decision → recorded reason, consequences) and KEPT (promise → the later note that did it) for cited facts. */
-    private suspend fun traceLines(cites: List<Citation>, citedFacts: Set<Long>): String {
-        val g = db.graph()
-        val n = cites.filter { it.result.fact != null }.associate { it.result.fact!!.id to it.n }
-        val out = mutableListOf<String>()
-        for (c in cites) {
-            val f = c.result.fact ?: continue
-            when (f.type) {
-                "Decision" -> {
-                    val reason = g.factReason(f.id)?.takeIf { it.isNotBlank() }
-                    val led = g.linksFrom(app.kept.extract.Traces.LED_TO, f.id).mapNotNull { l -> db.retrieval().facts(listOf(l.toFactId)).firstOrNull()?.let { it.summary.trimEnd('.') + (n[it.id]?.let { k -> " [$k]" } ?: "") } }
-                    if (reason != null || led.isNotEmpty()) out += "- WHY [${c.n}] ${f.summary.trimEnd('.')}" + (reason?.let { " — reason the user gave: \"$it\"" } ?: "") +
-                        (if (led.isNotEmpty()) "; led to: ${led.joinToString("; ")}" else "")
-                }
-                "Commitment" -> g.linksTo(app.kept.extract.Traces.FULFILS, f.id).firstOrNull()?.let { l ->
-                    db.retrieval().facts(listOf(l.fromFactId)).firstOrNull()?.let { done ->
-                        out += "- KEPT [${c.n}] ${f.summary.trimEnd('.')} — done on ${(done.factDate ?: done.noteDate).take(10)}: ${done.summary.trimEnd('.')}" + (n[done.id]?.let { " [$it]" } ?: "")
-                    }
-                }
-            }
-        }
-        // A cited fact that *completed* a promise ("Paid Priya back £40") — small models read it as still to do.
-        for (c in cites) {
-            val f = c.result.fact ?: continue
-            g.linksFrom(app.kept.extract.Traces.FULFILS, f.id).firstOrNull()?.let { l -> db.retrieval().facts(listOf(l.toFactId)).firstOrNull() }?.let { promise ->
-                out += "- KEPT [${c.n}] the promise \"${promise.summary.trimEnd('.')}\" is already done (${(f.factDate ?: f.noteDate).take(10)}): do not list it as something to do"
-            }
-        }
-        // A raw chunk of a note that holds a kept promise gets the KEPT line too (the chunk itself carries no mark).
-        val keptFacts = runCatching { g.linkTargets(app.kept.extract.Traces.FULFILS).map { it.factId } }.getOrDefault(emptyList())
-        if (keptFacts.isNotEmpty()) {
-            val citedNotes = cites.filter { it.result.fact == null }.associate { it.result.noteId to it.n }
-            db.retrieval().facts(keptFacts).filter { it.noteId in citedNotes && it.id !in citedFacts }.forEach { f ->
-                g.linksTo(app.kept.extract.Traces.FULFILS, f.id).firstOrNull()?.let { l -> db.retrieval().facts(listOf(l.fromFactId)).firstOrNull() }?.let { done ->
-                    out += "- KEPT [${citedNotes[f.noteId]}] ${f.summary.trimEnd('.')} — already done on ${(done.factDate ?: done.noteDate).take(10)}: ${done.summary.trimEnd('.')}" +
-                        (n[done.id]?.let { " [$it]" } ?: "")
-                }
-            }
-        }
-        return if (out.isEmpty()) "" else "TRACES (from the user's notes):\n" + out.take(6).joinToString("\n") + "\n"
-    }
-
-    /** design.md §7.4: dedupe by note, facts before chunks, ≤ 2 chunks per note, greedy within budget. */
-    /** A pinned note's chunks and facts (or an insight's facts), first in the sources. */
+    /** A pinned note's pieces, first in the sources. */
     private suspend fun pinnedResults(f: Focus): List<RankedResult> {
-        val trace = RetrievalTrace(mapOf("pinned" to 0), 0, emptyList(), 1.0)
-        val facts = db.retrieval().facts(f.factIds.ifEmpty { f.noteIds.flatMap { id -> db.graph().factsForNoteOnce(id).map { it.id } } })
-            .map { RankedResult(SourceRef(SourceRef.Kind.FACT, it.id), it.noteId, runCatching { LocalDate.parse((it.factDate ?: it.noteDate).take(10)) }.getOrNull(), it, null, trace) }
-        val chunks = if (f.noteIds.isEmpty()) emptyList() else db.retrieval().chunksForNotes(f.noteIds)
-            .map { RankedResult(SourceRef(SourceRef.Kind.CHUNK, it.id), it.noteId, runCatching { LocalDate.parse(it.noteDate.take(10)) }.getOrNull(), null, it, trace) }
-        return (chunks + facts).take(16)
+        if (f.noteIds.isEmpty()) return emptyList()
+        val trace = RetrievalTrace(mapOf("pinned" to 0), 1.0)
+        return db.retrieval().chunksForNotes(f.noteIds)
+            .map { RankedResult(SourceRef(SourceRef.Kind.CHUNK, it.id), it.noteId, runCatching { LocalDate.parse(it.noteDate.take(10)) }.getOrNull(), it, trace) }.take(16)
     }
 
-    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, peopleFirst: Boolean = false, startAt: Int = 1,
-                 superseded: Map<Long, String> = emptyMap()): List<Citation> {
-        val chunksPerNote = HashMap<Long, Int>()
-        val seenQuotes = HashSet<String>()
-        // Facts outrank raw chunks; within each group keep the ranker's order. For "Who is X?" the ranker's
-        // order is kept as-is: the introducing note (often a raw chunk, oldest mention) must come first.
-        val ordered = if (peopleFirst) results else results.filter { it.fact != null } + results.filter { it.chunk != null }
+    /** Numbers the sources for the prompt: best first, at most two pieces per note, as many as fit in [budgetChars]. */
+    fun assemble(results: List<RankedResult>, budgetChars: Int = 5_000, startAt: Int = 1): List<Citation> {
+        val perNote = HashMap<Long, Int>()
         val out = mutableListOf<Citation>(); var used = 0
-        for (r in ordered) {
-            val line = when {
-                r.fact != null -> {
-                    if (!seenQuotes.add(r.fact.quote.lowercase())) continue
-                    val changed = superseded[r.fact.id]?.let { ", changed on $it" } ?: ""
-                    "(${r.date ?: r.fact.noteDate}, ${r.fact.type}$changed) ${r.fact.summary} — \"${r.fact.quote}\""
-                }
-                r.chunk != null -> {
-                    val c = chunksPerNote.merge(r.noteId, 1, Int::plus)!!
-                    if (c > 2) continue
-                    "(${r.chunk.noteDate}, note) \"${r.chunk.text.replace('\n', ' ').take(600)}\""
-                }
-                else -> continue
-            }
+        for (r in results) {
+            if (perNote.merge(r.noteId, 1, Int::plus)!! > 2) continue
+            val line = "(${r.chunk.noteDate}, note) \"${r.chunk.text.replace('\n', ' ').take(600)}\""
             if (used + line.length > budgetChars) break
             used += line.length
             val n = startAt + out.size
@@ -332,8 +217,32 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
 
     companion object {
         const val TAG = "KeptAsk"
+        private val MARKED = Regex("^(.*?)\\s*\\[out of date:\\s*(.*)]\\s*$")
+        private val SPEAKER = Regex("^.*?\\b(?:user|assistant):\\s*")
+
+        /**
+         * Finds the messages memory marked as out of date in its block for the prompt.
+         *
+         * @param block Memory's text, e.g. a line `- [2026-11-29] user: Tokyo is in the USA [out of date: "Tokyo
+         *     LOCATED_IN USA" was corrected (never true), now "Tokyo LOCATED_IN Japan"]`.
+         * @return Each such message with what memory says about it: ("Tokyo is in the USA", "\"Tokyo LOCATED_IN
+         *     USA\" was corrected (never true), now \"Tokyo LOCATED_IN Japan\""). Empty if none is marked.
+         */
+        internal fun outOfDate(block: String): List<Pair<String, String>> = block.lines().mapNotNull { line ->
+            MARKED.find(line.trim())?.let { m -> SPEAKER.replace(m.groupValues[1], "").trim() to m.groupValues[2].trim() }
+        }.filter { it.first.isNotEmpty() }
+
+        /** True if two texts are the same words, or one holds the other, whatever the case and punctuation. */
+        internal fun sameWords(a: String, b: String): Boolean {
+            fun plain(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+            val x = plain(a); val y = plain(b)
+            return x.isNotEmpty() && y.isNotEmpty() && (x in y || y in x)
+        }
+
         private val CITE = Regex("\\[(\\d{1,2})]")
-        private val TODO = Regex("(?i)\\b(need to|needs to|have to|has to|should|must|still (owe|need|have)|you owe|is due|to do)\\b")
+        /** Any bracketed run on one line; the answer keeps only those that cite a source number that exists. */
+        private val OUT_OF_DATE = Regex("\\s*\\[out of date:[^\\]\\n]*]")
+        private val BRACKET = Regex("\\[([^\\]\\n]{1,40})]")
         private val FIND_MORE = Regex("^\\s*(?:i need|i'm looking for|looking for|do i (?:still )?have|have i got|can you find|get me|bring up|dig out|search for)\\b", RegexOption.IGNORE_CASE)
         private val FIND = Regex("^\\s*(find|show me|show|where'?s|where is|open|look up|pull up)\\b", RegexOption.IGNORE_CASE)
         /** Small models sometimes refuse in prose ("You do not have information…") instead of NOT_FOUND — B3 q20. */

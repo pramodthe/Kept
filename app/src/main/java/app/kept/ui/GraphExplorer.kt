@@ -16,7 +16,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
@@ -80,13 +80,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.kept.AppGraph
-import app.kept.data.EntityStat
-import app.kept.data.FactSource
-import app.kept.data.Relation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -132,7 +129,7 @@ internal class Explorer(val density: Float) {
     var alpha = 0f
     /** Node labels the user switched off ("Place"): those nodes and their lines are not drawn. */
     var hidden: Set<String> = emptySet()
-    private val link = 105f * density
+    private val link = 100f * density
     var autoFit = false
     /** A node the camera is gliding to (after expand or a breadcrumb tap). */
     var follow: String? = null
@@ -152,9 +149,10 @@ internal class Explorer(val density: Float) {
     fun clear() { nodes.clear(); edges.clear(); pos.clear(); vel.clear(); pinned.clear(); expanded.clear(); more.clear(); selected = null; version++ }
 
     fun radius(n: XNode) = when (n.kind) {
-        XNode.Kind.ENTITY -> (20f + 2.2f * sqrt(n.weight.coerceAtMost(30).toFloat())) * density
-        XNode.Kind.FACT -> 25f * density
-        XNode.Kind.NOTE -> 19f * density
+        // Small dots, as Obsidian and Bloom draw a whole memory: size says how connected a node is, not how loud.
+        XNode.Kind.ENTITY -> (7f + 1.3f * sqrt(n.weight.coerceAtMost(40).toFloat())) * density
+        XNode.Kind.FACT -> 9f * density
+        XNode.Kind.NOTE -> 7f * density
     }
 
     fun add(n: XNode, near: String?) {
@@ -195,11 +193,11 @@ internal class Explorer(val density: Float) {
             val a = keys[i]; val b = keys[j]
             val d = pos.getValue(a) - pos.getValue(b)
             val dist = max(d.getDistance(), 1f)
-            if (dist > link * 3.5f) continue
-            val minD = radius(nodes.getValue(a)) + radius(nodes.getValue(b)) + 16f * density
+            if (dist > link * 4f) continue
+            val minD = radius(nodes.getValue(a)) + radius(nodes.getValue(b)) + 14f * density
             // Short-range charge (falls off with distance squared) plus hard collision.
-            var push = link * link * link * 0.09f / (dist * dist)
-            if (dist < minD) push += (minD - dist) * 2.5f
+            var push = link * link * link * 0.12f / (dist * dist)
+            if (dist < minD) push += (minD - dist) * 3f
             val u = d / dist
             f[a] = f.getValue(a) + u * push; f[b] = f.getValue(b) - u * push
         }
@@ -213,18 +211,41 @@ internal class Explorer(val density: Float) {
         }
         keys.forEach { k ->
             if (k in pinned) { vel[k] = Offset.Zero; return@forEach }
-            val g = -pos.getValue(k) * 0.02f
+            val g = -pos.getValue(k) * 0.035f
             var v = (vel.getValue(k) + (f.getValue(k) + g) * 0.08f * alpha) * 0.6f
             val sp = v.getDistance(); val cap = 40f * density
             if (sp > cap) v = v / sp * cap
             vel[k] = v; pos[k] = pos.getValue(k) + v
         }
-        alpha *= 0.975f
+        alpha *= 0.985f
         frame++
     }
 
-    fun nodeAt(world: Offset, visible: Set<String>): String? =
-        nodes.values.filter { it.key in visible }.lastOrNull { (pos.getValue(it.key) - world).getDistance() <= radius(it) + 6f * density }?.key
+    /** Pushes apart any dots still touching after the layout cools, so the end state has no overlap. */
+    fun separate(visible: Set<String>, iterations: Int = 16) {
+        val keys = nodes.keys.filter { it in visible }
+        repeat(iterations) {
+            for (i in keys.indices) for (j in i + 1 until keys.size) {
+                val a = keys[i]; val b = keys[j]
+                val pa = pos.getValue(a); val pb = pos.getValue(b)
+                val d = pb - pa
+                val dist = max(d.getDistance(), 0.01f)
+                val minD = radius(nodes.getValue(a)) + radius(nodes.getValue(b)) + 12f * density
+                if (dist >= minD) continue
+                val u = if (dist > 0.5f) d / dist else Offset(1f, 0f)
+                val shift = (minD - dist) / 2f
+                if (a !in pinned) pos[a] = pa - u * shift
+                if (b !in pinned) pos[b] = pb + u * shift
+            }
+        }
+        frame++
+    }
+
+    fun nodeAt(world: Offset, visible: Set<String>): String? {
+        // Dots are tiny at fit scale; keep the tap target at least ~14 dp on screen.
+        val reach = 14f * density / scale.coerceAtLeast(0.3f)
+        return nodes.values.filter { it.key in visible }.lastOrNull { (pos.getValue(it.key) - world).getDistance() <= max(radius(it), reach) }?.key
+    }
 
     /**
      * Keeps the graph in reach while dragging: its centre can move at most about half a screen past each edge, so a
@@ -248,6 +269,57 @@ internal class Explorer(val density: Float) {
         scale = min(size.width / (maxX - minX + padding), (size.height - inset) / (maxY - minY + padding)).coerceIn(0.3f, 1.4f)
         pan = -Offset((minX + maxX) / 2f, (minY + maxY) / 2f) * scale - Offset(0f, inset / 2f)
         follow = null; frame++
+    }
+
+    /**
+     * Bloom's hierarchical arrangement: each connected group is laid out as bands by distance from its most
+     * connected node, each band a compact block of dots in breadth-first order (so parents sit near their children),
+     * and disconnected groups and loose dots sit apart below. Stops the force layout, because the bands are the
+     * layout now.
+     */
+    fun levels(visible: Set<String>) {
+        val keys = nodes.keys.filter { it in visible }.toSet()
+        if (keys.isEmpty()) return
+        val level = HashMap<String, Int>()
+        val groups = ArrayList<List<String>>()
+        for (start in keys.sortedByDescending { degree(it) }) {
+            if (start in level) continue
+            val group = ArrayList<String>()
+            val queue = ArrayDeque<String>(); queue.add(start); level[start] = 0
+            while (queue.isNotEmpty()) {
+                val k = queue.removeFirst(); group += k
+                neighbours(k).filter { it in keys }.sortedByDescending { degree(it) }.forEach { nb ->
+                    if (nb !in level) { level[nb] = level.getValue(k) + 1; queue.add(nb) }
+                }
+            }
+            groups += group
+        }
+        val cell = 39f * density       // a dot's cell in the overview; captions only appear once zoomed
+        val loose = ArrayList<String>()
+        var y = 0f
+        for (g in groups.filter { it.size > 1 }.sortedByDescending { it.size }) {
+            var bandY = y
+            // One column width for the whole group, so a child sits below its parent's column and edges stay short.
+            val perRow = ceil(sqrt(g.size * 1.15f)).toInt().coerceAtLeast(2)
+            g.groupBy { level[it] ?: 0 }.toSortedMap().values.forEach { band ->
+                band.chunked(perRow).forEachIndexed { r, line ->
+                    val x0 = -(line.size - 1) * cell / 2f + if (r % 2 == 1) cell / 2f else 0f
+                    line.forEachIndexed { i, k -> pos[k] = Offset(x0 + i * cell, bandY + r * cell) }
+                }
+                bandY += ceil(band.size.toFloat() / perRow).toInt() * cell + cell * 0.35f
+            }
+            y = bandY + cell * 0.6f
+        }
+        groups.filter { it.size == 1 }.forEach { loose += it }
+        if (loose.isNotEmpty()) {
+            val perRow = 8
+            loose.chunked(perRow).forEachIndexed { r, line ->
+                val x0 = -(line.size - 1) * cell / 2f
+                line.forEachIndexed { i, k -> pos[k] = Offset(x0 + i * cell, y + r * cell) }
+            }
+        }
+        alpha = 0f; follow = null
+        frame++
     }
 }
 
@@ -337,7 +409,12 @@ internal fun GraphExplorer(
             withFrameNanos { }
             if (ex.alpha > 0.01f) ex.step(visibleKeys(ex))
             ex.followStep(size)
-            if (ex.autoFit && ex.alpha < 0.12f) { ex.fit(size, visibleKeys(ex)); ex.autoFit = false }
+            if (ex.autoFit && ex.alpha < 0.12f) ex.fit(size, visibleKeys(ex))   // show it settling, and again once it is still
+        }
+        if (ex.alpha <= 0.01f) {
+            ex.separate(visibleKeys(ex))   // no two dots left touching
+            // Separation nudges the outermost dots, so frame the settled layout once more.
+            if (ex.autoFit) { ex.fit(size, visibleKeys(ex)); ex.autoFit = false }
         }
     }
     LaunchedEffect(ex.version) { onSummary(ex) }
@@ -436,7 +513,14 @@ internal fun GraphExplorer(
             val visible = visibleKeys(ex)
             val sel = ex.selected?.takeIf { it in visible }
             val focus = sel?.let { ex.neighbours(it) + it }.orEmpty()
-            val edgeGrey = Color(0xFFA5ABB6)
+            // Sixty labels round a hub are a wall of repeated type names; name the lines only when the node has
+            // few enough neighbours to read them.
+            val nameEdges = sel != null && focus.size <= 12
+            val edgeGrey = Color(0xFFAFB5BF)
+            // Obsidian's graph is dot-first: hairlines at overview zoom, and no arrowheads until there is room
+            // to read a relationship. Both are noise when a whole memory is on screen.
+            val lineAlpha = 0.16f + 0.55f * (ex.scale.coerceIn(0f, 1.2f) / 1.2f)
+            val arrows = ex.scale >= 0.9f
             ex.edges.values.forEach { e ->
                 if (e.from !in visible || e.to !in visible) return@forEach
                 val na = ex.nodes.getValue(e.from); val nb = ex.nodes.getValue(e.to)
@@ -447,17 +531,25 @@ internal fun GraphExplorer(
                 val hot = sel != null && (e.from == sel || e.to == sel)
                 val faded = sel != null && !hot
                 val isPicked = picked?.key == e.key
-                val col = when { isPicked -> Color(0xFF3D6BFF); hot -> Color(0xFF4B5361); faded -> edgeGrey.copy(alpha = 0.35f); e.ended -> edgeGrey.copy(alpha = 0.7f); else -> edgeGrey }
-                drawLine(col, start, end, strokeWidth = (if (hot || isPicked) 2.4f else 1.6f) * density,
+                val col = when {
+                    isPicked -> Color(0xFF3D6BFF)
+                    hot -> Color(0xFF4B5361)
+                    faded -> edgeGrey.copy(alpha = 0.2f)
+                    e.ended -> edgeGrey.copy(alpha = 0.6f)
+                    else -> edgeGrey.copy(alpha = lineAlpha)
+                }
+                drawLine(col, start, end, strokeWidth = (if (hot || isPicked) 2f else 1f) * density,
                     pathEffect = if (e.ended) PathEffect.dashPathEffect(floatArrayOf(6f * density, 5f * density)) else null)
-                if (e.directed) {
-                    val nrm = Offset(-u.y, u.x); val al = 9f * density; val aw = 4.5f * density
+                if (e.directed && (arrows || hot || isPicked)) {
+                    val nrm = Offset(-u.y, u.x); val al = 4.5f * density; val aw = 1.8f * density
                     drawPath(Path().apply {
                         moveTo(end.x, end.y); lineTo(end.x - u.x * al + nrm.x * aw, end.y - u.y * al + nrm.y * aw)
                         lineTo(end.x - u.x * al - nrm.x * aw, end.y - u.y * al - nrm.y * aw); close()
                     }, col)
                 }
-                if ((end - start).getDistance() > 56f * density && ex.scale > 0.55f) {
+                // A label on every line at fit view is a wall of repeated type names; label the one in focus, or
+                // every relationship only once there is room to read them.
+                if (isPicked || (hot && nameEdges) || (sel == null && ex.scale >= 1f && (end - start).getDistance() > 80f * density)) {
                     val lab = measurer.measure(e.label, TextStyle(color = if (faded) col else if (hot) col else Color(0xFF6B7078), fontSize = 9.5.sp, fontFamily = Inter, fontWeight = FontWeight.Medium))
                     var deg = Math.toDegrees(atan2(d.y, d.x).toDouble()).toFloat()
                     if (deg > 90f) deg -= 180f; if (deg < -90f) deg += 180f
@@ -475,24 +567,46 @@ internal fun GraphExplorer(
                 val faded = sel != null && n.key !in focus
                 val a = if (faded) 0.3f else 1f
                 if (n.key == sel) {
-                    // Neo4j's ring: a grey donut with the actions on it.
-                    drawCircle(Color(0xFFE6E8EC), r + 24f * density, p, style = Stroke(36f * density))
+                    // Neo4j's ring: a soft grey halo with the actions on it.
+                    drawCircle(Color(0xFFDFE3E8), r + 18f * density, p, style = Stroke(14f * density))
                 }
                 if (n.kind == XNode.Kind.NOTE) {
                     drawRoundRect(n.color.copy(alpha = a), p - Offset(r, r), Size(r * 2, r * 2), CornerRadius(r * 0.35f))
                 } else {
                     drawCircle(n.color.copy(alpha = a), r, p)
-                    drawCircle(Color(n.color.red * 0.75f, n.color.green * 0.75f, n.color.blue * 0.75f, a), r, p, style = Stroke(1.5f * density))
+                    drawCircle(Color(n.color.red * 0.75f, n.color.green * 0.75f, n.color.blue * 0.75f, a), r, p, style = Stroke(1f * density))
                 }
                 if (n.key in ex.expanded) drawCircle(Color.White.copy(alpha = 0.9f * a), 3f * density, p + Offset(0f, r - 6f * density))
                 if (n.key in ex.pinned) drawCircle(Color(0xFF16181D).copy(alpha = a), 3.5f * density, p + Offset(r * 0.7f, -r * 0.7f))
-                val text = if (n.kind == XNode.Kind.FACT) n.caption.split(' ').take(4).joinToString(" ") else n.caption
-                val one = ' ' !in text.trim()
-                val cap = measurer.measure(text, TextStyle(color = Color.White.copy(alpha = if (faded) 0.6f else 1f), fontSize = (if (n.kind == XNode.Kind.ENTITY) 10f else 8.5f).sp * ex.scale.coerceIn(0.7f, 1.6f),
-                    fontFamily = Inter, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-                    overflow = TextOverflow.Ellipsis, maxLines = if (one) 1 else if (n.kind == XNode.Kind.FACT) 3 else 2, softWrap = !one,
-                    constraints = Constraints(maxWidth = (r * 1.75f).toInt().coerceAtLeast(1)))
-                drawText(cap, topLeft = p - Offset(cap.size.width / 2f, cap.size.height / 2f))
+            }
+            // Captions last, on top of every circle: drawn per node, a later circle would bury the pills before it.
+            // Bloom-style: the node's label (Entity, Fact, Message) sits above the dot as small grey text, its
+            // property caption in a pill below, so a name is never squeezed inside the dot. Labels appear when the
+            // graph is small or zoomed in, and always for the selected node and its neighbours; at fit view of a
+            // large graph the colours and the counts above say what is here.
+            val labelled = visible.size <= 28 || ex.scale >= 1.15f
+            ex.nodes.values.forEach { n ->
+                if (n.key !in visible) return@forEach
+                val p = screen(ex.pos.getValue(n.key)); val rScreen = ex.radius(n) * ex.scale
+                val faded = sel != null && n.key !in focus
+                if (if (sel != null) n.key in focus else labelled) {
+                    val type = measurer.measure(n.label, TextStyle(color = Color(0xFF8A919C).copy(alpha = if (faded) 0.5f else 1f),
+                        fontSize = 7.5f.sp, fontFamily = Inter, fontWeight = FontWeight.Medium), maxLines = 1,
+                        constraints = Constraints(maxWidth = (120f * density).toInt()))
+                    drawText(type, topLeft = Offset(p.x - type.size.width / 2f, p.y - rScreen - 4f * density - type.size.height))
+                    val words = n.caption.split(' ').filter { it.isNotBlank() }
+                    val text = if (words.size > 5) words.take(5).joinToString(" ") + "…" else n.caption
+                    val cap = measurer.measure(text,
+                        TextStyle(color = if (faded) Color(0xFF9AA0A8) else Color(0xFF3C4149),
+                            fontSize = (if (n.key == sel) 11f else 9.5f).sp,
+                            fontFamily = Inter, fontWeight = FontWeight.Medium),
+                        overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (84f * density).toInt()))
+                    val gap = (if (n.key == sel) 46f else 3f) * density   // clear of the selected node's action ring
+                    val tl = Offset(p.x - cap.size.width / 2f, p.y + rScreen + gap)
+                    drawRoundRect(Color.White.copy(alpha = if (faded) 0.5f else 0.88f), topLeft = tl - Offset(4f * density, 1f * density),
+                        size = Size(cap.size.width + 8f * density, cap.size.height + 2f * density), cornerRadius = CornerRadius(5f * density))
+                    drawText(cap, topLeft = tl)
+                }
             }
             sel?.let { s ->
                 val p = screen(ex.pos.getValue(s))
@@ -527,6 +641,11 @@ internal fun GraphExplorer(
             CanvasButton(Icons.Outlined.Add, "Zoom in") { ex.scale = (ex.scale * 1.25f).coerceAtMost(3f); ex.pan = ex.pan * 1.25f }
             CanvasButton(Icons.Outlined.Remove, "Zoom out") { ex.scale = (ex.scale / 1.25f).coerceAtLeast(0.3f); ex.pan = ex.pan / 1.25f }
             CanvasButton(Icons.Outlined.CenterFocusStrong, "Fit to screen") { ex.fit(size, visibleKeys(ex)) }
+            CanvasButton(Icons.Outlined.AccountTree, "Arrange in levels") {
+                ex.levels(visibleKeys(ex))
+                ex.separate(visibleKeys(ex), iterations = 40)
+                ex.fit(size, visibleKeys(ex))
+            }
         }
 
         // Details of the selected node (with the same actions as the ring), or of the tapped relationship.
@@ -536,7 +655,7 @@ internal fun GraphExplorer(
             onExpand = { expandOrCollapse(sel.key) }, onOpen = { open(sel.key) }, onHide = { ex.remove(sel.key) }, onClose = { ex.selected = null })
         else if (line != null) RelationshipPanel(line, ex.nodes[line.from]?.caption.orEmpty(), ex.nodes[line.to]?.caption.orEmpty(),
             Modifier.align(Alignment.BottomCenter).padding(10.dp), onClose = { picked = null })
-        else if (!loading) Text("Tap a node or a relationship to see its details. Double-tap a node to expand it.", style = MaterialTheme.typography.labelMedium, color = t.muted,
+        else if (!loading) Text("Tap a node or a relationship to see its details. Zoom in to read labels; double-tap a node to expand it.", style = MaterialTheme.typography.labelMedium, color = t.muted,
             textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(18.dp)).background(t.card)
                 .padding(horizontal = 14.dp, vertical = 8.dp))
     }

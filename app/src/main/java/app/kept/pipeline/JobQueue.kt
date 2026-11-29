@@ -1,6 +1,5 @@
 package app.kept.pipeline
 
-import app.kept.ai.Prompts
 import app.kept.data.Job
 import app.kept.data.KeptDatabase
 import app.kept.data.Note
@@ -27,7 +26,7 @@ class JobQueue(private val db: KeptDatabase) {
 
     /** Queues extraction for a note whose text is ready (text/shared, or voice after transcription). */
     suspend fun enqueueExtract(note: Note) {
-        val key = "${Job.Kind.EXTRACT}:${note.id}:${sha256(note.text)}:${Prompts.EXTRACT_VERSION}"
+        val key = "${Job.Kind.EXTRACT}:${note.id}:${sha256(note.text)}"
         db.jobs().insert(Job(noteId = note.id, kind = Job.Kind.EXTRACT, dedupeKey = key, updatedAt = now()))
         db.notes().setStatus(note.id, Note.Status.QUEUED)
         _wake.tryEmit(Job.Kind.EXTRACT)

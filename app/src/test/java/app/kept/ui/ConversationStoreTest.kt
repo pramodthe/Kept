@@ -9,6 +9,7 @@ import app.kept.retrieval.SourceRef
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.time.LocalDate
 
@@ -22,8 +23,8 @@ class ConversationStoreTest {
     }
 
     @Test fun anAnswerComesBackWithItsCitations() {
-        val cite = Citation(2, RankedResult(SourceRef(SourceRef.Kind.FACT, 9), 41, LocalDate.of(2026, 11, 2), null, null,
-            RetrievalTrace(emptyMap(), null, emptyList(), 1.0)), "[2] paid Theo back")
+        val cite = Citation(2, RankedResult(SourceRef(SourceRef.Kind.CHUNK, 9), 41, LocalDate.of(2026, 11, 2),
+            app.kept.data.ChunkSource(9, 41, "Paid Theo back the £40", "2026-11-02"), RetrievalTrace(emptyMap(), 1.0)), "[2] paid Theo back")
         val t = Turn("Did I pay Theo back?", at = 1_000L).apply {
             busy = false; outcome = AskOutcome.Answer("Yes, £40 on 2 Nov [2].", Source.ON_DEVICE, listOf(cite), setOf(2), emptyMap(), 0)
         }
@@ -48,5 +49,15 @@ class ConversationStoreTest {
             agent = app.kept.agent.AgentOutcome.Preview("p", app.kept.agent.Tool.ADD_ACTION, app.kept.agent.PlanArgs(text = "Call Ines"), "Add to-do: Call Ines", null, "rules")
         }
         assertEquals("Offered: Add to-do: Call Ines (not confirmed)", roundTrip(t).pastReply)
+    }
+
+    @Test fun aSavedCardIsDrawnOnlyIfItsComponentsStillExist() {
+        fun card(component: String) = listOf(
+            """{"version":"v0.9","createSurface":{"surfaceId":"s","catalogId":"c"}}""",
+            """{"version":"v0.9","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Column","children":["p0"]},{"id":"p0","component":"$component"}]}}""")
+        val names = setOf("Column", "LabReport")
+        assertTrue(ConversationStore.drawable(card("LabReport"), names))
+        assertFalse(ConversationStore.drawable(card("PersonCard"), names))
+        assertFalse(ConversationStore.drawable(listOf("not json"), names))
     }
 }

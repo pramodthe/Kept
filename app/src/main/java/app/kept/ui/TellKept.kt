@@ -5,9 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -28,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.AlarmAdd
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
@@ -73,7 +69,6 @@ import androidx.core.content.FileProvider
 import app.kept.AppGraph
 import app.kept.data.Note
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -223,13 +218,19 @@ class PhotoChoice(val file: File) { var picked by mutableStateOf(false) }
 fun SavedCard(s: SavedTurn, graph: AppGraph, onOpenNote: (Long) -> Unit, onAskInstead: (() -> Unit)?, onAsk: (String) -> Unit) {
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
-    val facts by remember(s.noteId) { graph.db.graph().observeFactsForNote(s.noteId).map { fs -> fs.filterNot { app.kept.extract.FactText.isEmpty(it.summary) } } }
-        .collectAsState(initial = emptyList())
-    val links by remember(s.noteId) { graph.db.graph().observeEntitiesForNote(s.noteId) }.collectAsState(initial = emptyList())
-    val self by produceState<Long?>(null) { value = graph.db.graph().selfEntity()?.id }
+    // What long-term memory learned from it; extraction runs in the background, so look again while it is waiting.
+    val learned by produceState(app.kept.memory.NoteMemory.ForNote(emptyList(), app.kept.memory.NoteMemory.NONE, null, false), s.noteId) {
+        repeat(25) {
+            value = runCatching { graph.noteMemory.forNote(s.noteId) }.getOrDefault(value)
+            if (value.state == app.kept.memory.NoteMemory.DONE || value.state == app.kept.memory.NoteMemory.FAILED) return@produceState
+            kotlinx.coroutines.delay(3_000)
+        }
+    }
+    val facts = learned.facts
     val note by remember(s.noteId) { graph.db.notes().observe(s.noteId) }.collectAsState(initial = null)
     val doc by remember(s.noteId) { graph.db.docs().observe(s.noteId) }.collectAsState(initial = null)
-    val working = note != null && note?.status != Note.Status.PROCESSED && note?.status != Note.Status.FAILED
+    val working = (note != null && note?.status != Note.Status.PROCESSED && note?.status != Note.Status.FAILED) ||
+        learned.state == app.kept.memory.NoteMemory.WAITING || learned.state == app.kept.memory.NoteMemory.NONE
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 2.dp).size(30.dp).clip(CircleShape).background(t.card), contentAlignment = Alignment.Center) { Mascot(30.dp, glow = false) }
         Spacer(Modifier.width(8.dp))
@@ -257,28 +258,12 @@ fun SavedCard(s: SavedTurn, graph: AppGraph, onOpenNote: (Long) -> Unit, onAskIn
                     }
                 }
                 facts.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // What the on-device model did with it: the people and things it's now linked to in memory, and any
-                    // promise in it. Nano's one-line summaries only when there's neither (the user's own words are above).
-                    val names = links.filter { it.entityId != self }.distinctBy { it.entityId }
-                        .sortedBy { if (it.type == "person") 0 else 1 }.take(5)
-                    val promise = facts.firstOrNull { it.type == "Commitment" }
-                    if (names.isNotEmpty()) {
-                        Text("Linked in your memory to", style = MaterialTheme.typography.labelMedium, color = t.muted)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            names.forEach { e ->
-                                Text(e.name.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelLarge, color = t.link,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(t.link.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 4.dp))
-                            }
-                        }
-                    }
-                    promise?.let { Text("To do: " + app.kept.genui.BriefRules.tidy(it.summary), style = MaterialTheme.typography.bodyMedium) }
-                    if (names.isEmpty() && promise == null) {
-                        Text("What Kept learned", style = MaterialTheme.typography.labelMedium, color = t.muted)
-                        facts.take(3).forEach { f ->
-                            Row(verticalAlignment = Alignment.Top) {
-                                Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(t.link)); Spacer(Modifier.width(8.dp))
-                                Text(app.kept.extract.FactText.clean(f.summary), style = MaterialTheme.typography.bodyMedium)
-                            }
+                    // What memory took from it, in plain words.
+                    Text("What Kept learned", style = MaterialTheme.typography.labelMedium, color = t.muted)
+                    facts.filterNot { it.ended }.take(4).forEach { f ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(t.link)); Spacer(Modifier.width(8.dp))
+                            Text(FactWords.plain(f.triple), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -289,17 +274,16 @@ fun SavedCard(s: SavedTurn, graph: AppGraph, onOpenNote: (Long) -> Unit, onAskIn
                 else -> Text("Saved in your notes.", style = MaterialTheme.typography.bodySmall, color = t.muted)
             }
             if (!s.undone) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // A promise or plan in what was said: one tap turns it into a reminder.
-                facts.firstOrNull { it.type == "Commitment" }?.let { f ->
-                    TellChip(Icons.Outlined.AlarmAdd, "Remind me") { onAsk("Remind me to " + app.kept.genui.BriefRules.tidy(f.summary).replaceFirstChar { it.lowercase() }) }
-                }
                 TellChip(Icons.Outlined.OpenInNew, "Open") { onOpenNote(s.noteId) }
                 TellChip(Icons.AutoMirrored.Outlined.Undo, "Undo") { scope.launch { graph.notes.discard(s.noteId); s.undone = true } }
                 onAskInstead?.let { TellChip(Icons.Outlined.Search, "I was asking") { scope.launch { graph.notes.discard(s.noteId); s.undone = true; it() } } }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.PhoneAndroid, null, tint = t.faint, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(6.dp))
-                Text(s.sortedBy ?: "Kept on this phone. Nothing left it.", style = MaterialTheme.typography.labelSmall, color = t.faint)
+                Text(s.sortedBy ?: when {
+                    learned.onPhoneOnly || learned.model == null -> "Kept on this phone."
+                    else -> "Kept on this phone. Organised by ${learned.model}, with names hidden."
+                }, style = MaterialTheme.typography.labelSmall, color = t.faint)
             }
         }
     }

@@ -2,7 +2,6 @@ package app.kept.agent
 
 import app.kept.agent.device.DeviceRules
 import app.kept.ai.AiClient
-import app.kept.data.KeptDatabase
 
 /**
  * Which agent handles a turn (spec/agent-architecture.md §3.1). SAVE: the user told Kept something to keep
@@ -30,13 +29,26 @@ object RouterRules {
     /** What a fact usually contains: a verb of being, having, doing or saying, or a possessive. A number alone isn't one ("tomorrow at 1pm"). */
     private val FACT = Regex("\\b(?:is|are|was|were|has|have|had|will|won't|isn't|aren't|wasn't|likes?|loves?|hates?|prefers?|lives?|works?|moved|bought|paid|got|met|saw|went|said|says|told|promised|agreed|decided|lent|borrowed|owes?|parked|left|put|started|finished|booked|ordered|called|gave|sent|took|starts|ends|costs?|due|born|allergic|expires?|expired|renews?|arrives?|arrived|lands|leaves|opens|closes|lost|found|broke|broken|changed|fixed)\\b|'s\\b")
 
+    /** A lasting fact about the user that starts like chit-chat: "I'm allergic to peanuts", "I am vegetarian", "I'm from Leeds". */
+    private val ABOUT_ME = Regex("^(?:i'?m|i am) (?:also |really |severely |very |mildly )?(?:allergic|intolerant|vegetarian|vegan|pescatarian|coeliac|celiac|diabetic|asthmatic|from|born|married|engaged|divorced)\\b")
+
+    /** True for a lasting fact about the user, e.g. "I'm allergic to peanuts"; false for a question or a passing remark ("I'm tired"). */
+    fun isAboutMe(text: String) = !text.trim().endsWith("?") && ABOUT_ME.containsMatchIn(DeviceRules.norm(text))
+
+    /** A regular past-tense verb ("recommended", "visited"); short words that only end in -ed ("need", "bed") don't count. */
+    private val PAST = Regex("\\b[a-z]{3,}ed\\b")
+
     /** A plain statement worth keeping: no question, no request, no chit-chat, at least three words, and fact-shaped. */
     fun isStatement(text: String): Boolean {
         val raw = text.lowercase().replace('’', '\'').trim()
         val n = DeviceRules.norm(text)
         if (asksOrRequests(text) || CHAT.containsMatchIn(n)) return false
-        if (n.split(Regex("\\s+")).size < 3) return false
-        return FACT.containsMatchIn(raw)
+        val words = n.split(Regex("\\s+")).size
+        if (words < 3) return false
+        if (FACT.containsMatchIn(raw)) return true
+        // The verb list can't name every verb: a past-tense sentence about the user's own life is a statement too
+        // ("My sister Anna recommended Hotel Granvia in Kyoto").
+        return words >= 4 && PAST.containsMatchIn(raw) && FIRST_PERSON.containsMatchIn(n.replace(HELPER_ME, " "))
     }
 
     /** A question, or a request ("Book a haircut…", "Can you…", "I need to…"): never something to keep as a note. */
@@ -92,7 +104,7 @@ object RouterRules {
         val raw = text.lowercase().replace('’', '\'').trim()
         if (GREETING.containsMatchIn(raw) && raw.split(Regex("\\s+")).size <= 6) return Intent.GENERAL
         // "Remember that…", "Note: …", "Add a note to call my parents": the user said to keep it, so it's a note.
-        if (isSave(text)) return Intent.SAVE
+        if (isSave(text) || isAboutMe(text)) return Intent.SAVE
         // "What time is it in San Francisco?": the phone's clock answers, in the general agent.
         if (WorldClock.asks(text)) return Intent.GENERAL
         // Food, weight and questions about calories or steps: the health agent answers from the user's own logs.
@@ -125,12 +137,14 @@ object RouterRules {
 }
 
 /** Rules first; Gemini Nano (on the phone) only for what the rules can't place. Defaults to the memory agent. */
-class Router(private val db: KeptDatabase, private val ai: AiClient) {
+class Router(private val ai: AiClient) {
     data class Decision(val intent: Intent, val by: String)
 
     /** [allowSave] false: the user said "I was asking", so a statement goes to the model as a question. */
     suspend fun route(text: String, allowSave: Boolean = true): Decision {
-        val names = RouterRules.nameKeys(db.retrieval().aliases().filter { it.type != "thing" }.map { it.alias })
+        // The names Kept's memory knows: a question that mentions one is about the user's own life.
+        val names = RouterRules.nameKeys(runCatching { app.kept.privacy.CloudScope.current() }.getOrDefault(emptyList())
+            .filter { it.type != "thing" }.flatMap { it.aliases })
         RouterRules.quick(text, names)?.takeIf { allowSave || it != Intent.SAVE }?.let { return Decision(it, "rules") }
         val r = runCatching { ai.route(text) }.getOrNull() ?: return Decision(Intent.MEMORY, "default")
         var choice = r.value.intent.trim().lowercase()

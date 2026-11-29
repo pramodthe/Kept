@@ -50,6 +50,7 @@ internal object MemoryMap {
         "ToolCall" to listOf("tool_name", "name"), "ReasoningTrace" to listOf("task"), "ReasoningStep" to listOf("step_number"),
     )
     private val FALLBACK_KEYS = listOf("name", "title", "type", "id")
+    private const val CAPTION_CHARS = 44
 
     /**
      * The caption of a node: a property value, e.g. "Tom" for an Entity whose `name` is "Tom", "RESIDES_AT" for a
@@ -59,7 +60,10 @@ internal object MemoryMap {
         val byKey = props.toMap()
         val keys = labels.firstNotNullOfOrNull { CAPTION_KEYS[it] }.orEmpty() + FALLBACK_KEYS
         val value = keys.firstNotNullOfOrNull { byKey[it]?.takeIf { v -> v.isNotBlank() } } ?: return labels.firstOrNull() ?: "Node"
-        return if (value.length > 40) value.take(39) + "…" else value
+        if (value.length <= CAPTION_CHARS) return value
+        // Cut at a word end, not mid-word: "Priya bought a kettle at…" rather than "Priya bought a ke…".
+        val cut = value.take(CAPTION_CHARS)
+        return (cut.substringBeforeLast(' ').takeIf { it.length >= CAPTION_CHARS / 2 } ?: cut).trimEnd() + "…"
     }
 
     private val LABEL_COLORS = mapOf(

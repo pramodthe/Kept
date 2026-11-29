@@ -38,8 +38,9 @@ class ChatMemory(private val memory: KeptMemory, private val index: MemoryIndexD
         )
         val conversation = m.client.getContext(KeptMemory.USER, MemoryIngest.CHAT_SESSION, question, maxTokens = CHAT_TOKENS)
         val block = buildString {
-            calls[0].takeIf { it.found }?.let { append("<known_facts>\n").append(it.result.take(FACTS_CHARS)).append("\n</known_facts>\n") }
-            calls[1].takeIf { it.found }?.let { append("<past_messages>\n").append(it.result.take(MESSAGES_CHARS)).append("\n</past_messages>\n") }
+            // Plain headings, not XML-style tags: the model tends to echo tags such as [known_facts] in its answer.
+            calls[0].takeIf { it.found }?.let { append("Facts Kept knows:\n").append(it.result.take(FACTS_CHARS)).append('\n') }
+            calls[1].takeIf { it.found }?.let { append("Earlier messages:\n").append(it.result.take(MESSAGES_CHARS)).append('\n') }
             append(conversation.take(CHAT_CHARS))
         }.trim()
         Recalled(block, saved, calls, startedAt)

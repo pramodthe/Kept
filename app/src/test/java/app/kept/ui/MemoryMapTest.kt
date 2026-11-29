@@ -33,7 +33,7 @@ class MemoryMapTest {
         assertEquals("Tom", tom.caption)                                   // the name is a property, shown as the caption
         assertEquals("PERSON", tom.props.toMap()["type"])
         assertEquals("RESIDES_AT", v.nodes.single { it.id == "n2" }.caption)   // a fact is captioned by its type
-        assertEquals("Tom moved to Lewes last week and says t…", v.nodes.single { it.id == "n4" }.caption)
+        assertEquals("Tom moved to Lewes last week and says the…", v.nodes.single { it.id == "n4" }.caption)
     }
 
     @Test fun aNodeWithoutAKnownCaptionPropertyShowsItsLabel() {

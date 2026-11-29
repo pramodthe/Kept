@@ -30,13 +30,17 @@ class KeptMemory(private val file: File, private val llm: ChatModel, private val
      * Runs [block] with the open memory, opening the file first if needed.
      *
      * The file stays open at least until [block] returns, so do all the reads and writes of one task inside it.
+     * Safe to cancel at any point, also while the file is being opened.
      *
      * @return What [block] returns.
      * @throws IllegalArgumentException If the file was made with a different embedder.
      */
     suspend fun <T> use(block: suspend (Memory) -> T): T {
         val m = gate.withLock {
-            val opened = memory ?: Memory.open(file.path, llm = llm, embedder = embedder).also { memory = it }
+            // Opening must not be cancelled half way: a cancelled caller (a screen that went away) would drop the
+            // opened memory without closing it, and the file would stay locked for the rest of the process, so every
+            // later open would fail ("internal error").
+            val opened = memory ?: withContext(NonCancellable) { Memory.open(file.path, llm = llm, embedder = embedder) }.also { memory = it }
             users++
             opened
         }

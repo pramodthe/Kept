@@ -24,6 +24,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -58,7 +61,7 @@ object ConversationStore {
         val answer: String? = null, val source: String? = null, val cites: List<Cite> = emptyList(), val cited: List<Int> = emptyList(),
         val notFound: Boolean = false, val found: Boolean = false,
         val docs: List<Doc>? = null, val docLabel: String? = null, val docNewest: Boolean = false, val docAbout: List<String> = emptyList(),
-        val screen: List<String>? = null, val screenSource: String? = null,
+        val screen: List<String>? = null,
         val savedNoteId: Long? = null, val savedText: String? = null, val savedPhoto: String? = null, val savedUndone: Boolean = false,
         /** Anything else, as one line: a phone command's result, a health answer, a general answer, an offered reminder. */
         val reply: String? = null, val replyFoot: String? = null,
@@ -133,7 +136,7 @@ object ConversationStore {
     internal fun store(t: Turn): Stored {
         val o = t.outcome
         val docs = (o as? AskOutcome.Documents)
-        val screen = t.screen?.takeIf { !it.hasForm }
+        val screen = t.screen
         return Stored(
             question = t.question, at = t.at, photo = t.photo, marker = t.marker,
             answer = (o as? AskOutcome.Answer)?.text, source = (o as? AskOutcome.Answer)?.source?.name,
@@ -143,7 +146,7 @@ object ConversationStore {
             docs = docs?.docs?.map { d -> Doc(d.noteId, d.kind, d.type, d.title, d.date, d.mediaPath, d.merchant, d.total, d.appointmentAt?.toString(),
                 d.appointmentWhat, d.matched, d.snippet, d.why) },
             docLabel = docs?.query?.label, docNewest = docs?.query?.newest ?: false, docAbout = docs?.query?.about.orEmpty(),
-            screen = screen?.messages, screenSource = screen?.source,
+            screen = screen?.messages,
             savedNoteId = t.saved?.noteId, savedText = t.saved?.text, savedPhoto = t.saved?.photoPath, savedUndone = t.saved?.undone ?: false,
             reply = t.pastReply ?: summary(t), replyFoot = t.pastFoot ?: summaryFoot(t),
             trace = (o as? AskOutcome.Answer)?.traceId, feedback = t.feedback,
@@ -204,10 +207,24 @@ object ConversationStore {
 
     // ---------------------------------------------------------------- stored → turn
 
-    private val TRACE = RetrievalTrace(emptyMap(), null, emptyList(), 0.0)
+    private val TRACE = RetrievalTrace(emptyMap(), 0.0)
 
     private fun citation(c: Cite) = Citation(c.n, RankedResult(SourceRef(SourceRef.Kind.CHUNK, 0), c.noteId,
-        c.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, null, null, TRACE), c.line)
+        c.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, app.kept.data.ChunkSource(0, c.noteId, c.line, c.date.orEmpty()), TRACE), c.line)
+
+    /**
+     * Tells whether a saved card can still be drawn.
+     *
+     * @param messages The card's A2UI messages, as saved.
+     * @param names The component names the catalogue has now, e.g. setOf("Column", "LabReport").
+     * @return True if every component the card uses is in [names]. False for an unknown component or unreadable JSON.
+     */
+    internal fun drawable(messages: List<String>, names: Set<String>): Boolean = runCatching {
+        messages.all { m ->
+            val components = Json.parseToJsonElement(m).jsonObject["updateComponents"]?.jsonObject?.get("components")?.jsonArray.orEmpty()
+            components.all { c -> c.jsonObject["component"]?.jsonPrimitive?.content in names }
+        }
+    }.getOrDefault(false)
 
     internal fun restore(s: Stored): Turn = Turn(s.question, s.photo, s.at).apply {
         busy = false
@@ -224,7 +241,8 @@ object ConversationStore {
             s.notFound -> AskOutcome.NotFound(emptyList(), emptyMap())
             else -> null
         }
-        screen = s.screen?.let { app.kept.genui.GenUiEngine.Screen(it, emptyList(), s.screenSource ?: "device", 0L, false, emptyList(), "") }
+        // A card saved by an earlier version may use a component that is gone: the turn then comes back without it.
+        screen = s.screen?.takeIf { drawable(it, app.kept.ui.a2ui.KeptCatalog.names) }?.let { app.kept.genui.GenUiEngine.Screen(it) }
         saved = s.savedNoteId?.let { SavedTurn(it, s.savedText.orEmpty(), s.savedPhoto, reading = false).also { sv -> sv.undone = s.savedUndone } }
         pastReply = s.reply
         pastFoot = s.replyFoot

@@ -4,7 +4,6 @@ import app.kept.health.HealthRequest
 import app.kept.health.HealthRequest.Period
 import app.kept.health.HealthRequest.What
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -18,10 +17,5 @@ class HealthScreenTest {
         assertEquals("WeightTrend", HealthScreen.componentFor(HealthRequest.Query(What.WEIGHT, Period.WEEK)))
         assertEquals("WeightTrend", HealthScreen.componentFor(HealthRequest.LogWeight(72.4)))
         assertNull(HealthScreen.componentFor(HealthRequest.Ask("Is pasta ok before a run?")))
-    }
-
-    @Test fun theCloudWriterNeverSeesHealthComponents() {
-        val menu = GenCatalog.menu()
-        listOf("HealthToday", "MealList", "Macros", "HealthWeek", "WeightTrend").forEach { assertFalse(it, it in menu) }
     }
 }

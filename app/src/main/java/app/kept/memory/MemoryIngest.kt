@@ -29,6 +29,7 @@ import java.time.ZoneOffset
  * Limit: when a note is edited or removed, its messages go, and so does anything no other message mentions; a fact
  * between two things other notes still mention stays (the memory library can't yet delete facts with their message).
  *
+ * @param names Remembers the names found in notes, so every cloud feature hides them.
  * @param docType Returns a note's document type, e.g. "prescription", or null for a plain note.
  * @param onQueued Called when there is new extraction work, to wake the queue's driver.
  */
@@ -36,6 +37,7 @@ class MemoryIngest(
     private val memory: KeptMemory,
     private val model: KeptChatModel,
     private val index: MemoryIndexDao,
+    private val names: NameBook,
     private val docType: suspend (Long) -> String?,
     private val onQueued: () -> Unit = {},
 ) {
@@ -80,6 +82,9 @@ class MemoryIngest(
         if (old.isNotEmpty()) remove(note.id)
         val pieces = Chunker.chunk(text, PIECE_CHARS).map { it.text.trim() }.filter { it.length >= 3 && it != NO_SPEECH }
         if (pieces.isEmpty() || note.trashedAt != null) return@withLock
+        // Every capitalised word inside a sentence is remembered as a name at once (a rule, no model), so it is hidden
+        // in any cloud request from now on, whichever feature makes it and whether or not extraction has run.
+        names.add(app.kept.privacy.NameSpotter.capitalised(text))
         val session = sessionOf(note.id)
         val onDevice = HealthWords.matches(text, docType(note.id))
         val at = writtenAt(note)

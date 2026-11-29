@@ -16,7 +16,6 @@ import app.kept.data.KeptDatabase
 import app.kept.data.LedgerItem
 import app.kept.privacy.CloudPayload
 import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Redactor
 import app.kept.privacy.Rehydrator
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.Schema
@@ -71,7 +70,7 @@ class DeviceAgent(
 
     /** Cloud fallback, only on the user's tap: native function calling over the redacted request, logged in the ledger. */
     suspend fun understandInCloud(request: String, now: LocalDateTime = LocalDateTime.now()): Understanding {
-        val scope = Redactor.scopeFrom(db.retrieval().aliases())
+        val scope = app.kept.privacy.CloudScope.current()
         val outcome = CloudPayload.seal("Request: $request", scope, ConsentLevel.ONE_ITEM)
         val payload = (outcome as? CloudPayload.Outcome.Sealed)?.payload ?: run {
             val b = outcome as CloudPayload.Outcome.Blocked

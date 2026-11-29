@@ -8,8 +8,6 @@ import app.kept.ai.AiFailure
 import app.kept.data.Job
 import app.kept.data.KeptDatabase
 import app.kept.data.Note
-import app.kept.extract.ExtractionWriter
-import app.kept.extract.Extractor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -30,21 +28,18 @@ data class DrainerStatus(
 )
 
 /**
- * Runs Gemini Nano extraction jobs only while the app is in the foreground (design.md §5.3): AICore
- * rejects background use (BACKGROUND_USE_BLOCKED), even from WorkManager or a foreground service.
- * One job at a time; exponential backoff on BUSY; 15-minute pause on battery quota.
+ * Finishes each new note and drives memory's fact extraction, only while the app is in the foreground: AICore
+ * rejects background use of Gemini Nano (BACKGROUND_USE_BLOCKED), even from WorkManager or a foreground service.
+ * A photo or document is typed and captioned here; then the note is embedded and marked organised, and memory
+ * extracts its facts one message at a time. One job at a time; backoff when Nano is busy.
  */
 class ForegroundDrainer(
     private val ai: app.kept.ai.AiClient,
     private val photoNoteChanged: suspend (Long, String) -> Unit,
     private val db: KeptDatabase,
     private val queue: JobQueue,
-    private val extractor: Extractor,
-    private val writer: ExtractionWriter,
     private val embedModelId: () -> String,
     private val scope: CoroutineScope,
-    /** Mirrors a freshly written note into the context graph. */
-    private val onNoteWritten: suspend (Long) -> Unit = {},
     /**
      * Memory's extraction, one message per call, run when no note is waiting for Kept's own extraction. Returns 0 if
      * it handled a message, else when the next one is due (epoch ms; Long.MAX_VALUE if none).
@@ -97,16 +92,13 @@ class ForegroundDrainer(
         db.notes().setStatus(note.id, Note.Status.PROCESSING)
         try {
             structurePhoto(note, job)?.let { return }   // photo text changed → a new extract job was queued for it
-            val out = extractor.run(note.noteDate, note.text)
-            val s = writer.write(note.id, note.noteDate, out, note.text) {
-                queue.done(job)
-                queue.enqueueEmbed(note.id, note.text, embedModelId())
-                db.notes().setStatus(note.id, Note.Status.PROCESSED)
-            }
+            // Facts are no longer extracted here: memory extracts them from the saved note (see MemoryIngest), so this
+            // job only has to finish the note: make it searchable by meaning and mark it organised.
+            queue.done(job)
+            queue.enqueueEmbed(note.id, note.text, embedModelId())
+            db.notes().setStatus(note.id, Note.Status.PROCESSED)
             queue.notifyEmbed()
-            onNoteWritten(note.id)
             consecutiveBusy = 0; pauses = 0
-            Log.i(TAG, "note ${note.id}: ${s.facts} facts (${s.review} review), +${s.newEntities} entities, ${out.latencyMs} ms ${out.source}")
             _status.value = DrainerStatus()
         } catch (e: CancellationException) {
             // App went to background mid-call: put the job back untouched (no attempt penalty).

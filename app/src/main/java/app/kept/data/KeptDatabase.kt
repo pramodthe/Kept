@@ -8,22 +8,21 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [
         Note::class, NoteFts::class, Chunk::class, Embedding::class,
-        GraphEntity::class, EntityAlias::class, MergeDecision::class,
-        Fact::class, FactEntity::class, FactLink::class, Evidence::class, FeedbackRule::class,
-        ActionItem::class, Reminder::class, AuditLog::class, Job::class, LedgerItem::class, Relation::class, NoteDoc::class,
+        ActionItem::class, Reminder::class, AuditLog::class, Job::class, LedgerItem::class, NoteDoc::class,
         HealthProfile::class, FoodEntry::class, WeightEntry::class, ActivityDay::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         androidx.room.AutoMigration(from = 1, to = 2),  // v2: Relation table (context graph) — keeps user data
         androidx.room.AutoMigration(from = 2, to = 3),  // v3: NoteDoc (document types and details) — keeps user data
         androidx.room.AutoMigration(from = 3, to = 4),  // v4: health profile, food, weight, activity — keeps user data
+        // v5: Kept's own fact tables are gone (long-term memory holds entities and facts now) — keeps notes and the rest
+        androidx.room.AutoMigration(from = 4, to = 5, spec = KeptDatabase.DropOwnFacts::class),
     ],
 )
 abstract class KeptDatabase : RoomDatabase() {
     abstract fun notes(): NoteDao
-    abstract fun graph(): GraphDao
     abstract fun chunks(): ChunkDao
     abstract fun embeddings(): EmbeddingDao
     abstract fun jobs(): JobDao
@@ -32,9 +31,22 @@ abstract class KeptDatabase : RoomDatabase() {
     abstract fun actions(): ActionDao
     abstract fun audit(): AuditDao
     abstract fun noteEdits(): NoteEditDao
-    abstract fun memory(): MemoryDao
     abstract fun docs(): DocDao
     abstract fun health(): HealthDao
+
+    /** v4 to v5: drops the tables Kept's own extraction wrote, and the vectors of those facts. Notes stay. */
+    @androidx.room.DeleteTable.Entries(
+        androidx.room.DeleteTable(tableName = "Entity"), androidx.room.DeleteTable(tableName = "EntityAlias"),
+        androidx.room.DeleteTable(tableName = "MergeDecision"), androidx.room.DeleteTable(tableName = "Fact"),
+        androidx.room.DeleteTable(tableName = "FactEntity"), androidx.room.DeleteTable(tableName = "FactLink"),
+        androidx.room.DeleteTable(tableName = "Evidence"), androidx.room.DeleteTable(tableName = "FeedbackRule"),
+        androidx.room.DeleteTable(tableName = "Relation"),
+    )
+    class DropOwnFacts : androidx.room.migration.AutoMigrationSpec {
+        override fun onPostMigrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("DELETE FROM Embedding WHERE owner_kind = 'fact'")
+        }
+    }
 
     companion object {
         fun create(context: Context): KeptDatabase =

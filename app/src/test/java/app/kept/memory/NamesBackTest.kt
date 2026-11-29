@@ -19,4 +19,22 @@ class NamesBackTest {
         assertEquals("""{"type": "SIBLING_OF", "x": "[ORG_3]", "y": "PERSON_10"}""",
             KeptChatModel.namesBack("""{"type": "SIBLING_OF", "x": "[ORG_3]", "y": "PERSON_10"}""", tokens))
     }
+
+    @Test fun aQuoteGetsTheMessagesOwnSpellingOfAName() {
+        val message = "Tom Reed is my new climbing partner. Tom works at Acme Bakery and Tom’s birthday is on 14 March."
+        val sealed = "[NAME_1] is my new climbing partner. [NAME_1] works at [NAME_2] and [NAME_1]'s birthday is on 14 March."
+        val tokens = mapOf("[NAME_1]" to "Tom Reed", "[NAME_2]" to "Acme Bakery")
+        assertEquals(listOf("Tom Reed", "Tom", "Acme Bakery", "Tom"), KeptChatModel.spellings(sealed, message))
+        assertEquals("""{"subject": "Tom Reed", "object": "Acme Bakery", "evidence": "Tom works at Acme Bakery"}""",
+            KeptChatModel.namesBack("""{"subject": "[NAME_1]", "object": "[NAME_2]", "evidence": "[NAME_1] works at [NAME_2]"}""", tokens, sealed, message))
+    }
+
+    @Test fun aStringThatIsNotAQuoteGetsTheFullName() {
+        val tokens = mapOf("[NAME_1]" to "Tom Reed")
+        assertEquals("""{"evidence": "Tom Reed is nice"}""",
+            KeptChatModel.namesBack("""{"evidence": "[NAME_1] is nice"}""", tokens, "Met [NAME_1] today.", "Met Tom today."))
+        // Texts that can't be lined up fall back to the table.
+        assertEquals("""{"evidence": "Met Tom Reed"}""",
+            KeptChatModel.namesBack("""{"evidence": "Met [NAME_1]"}""", tokens, "Met [NAME_1] today.", "Something else entirely"))
+    }
 }

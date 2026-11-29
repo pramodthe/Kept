@@ -12,12 +12,10 @@ import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
@@ -26,7 +24,6 @@ import android.content.Context
 import android.speech.SpeechRecognizer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,8 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,31 +43,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -86,11 +65,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.room.withTransaction
 import androidx.work.WorkManager
 import app.kept.AppGraph
-import app.kept.data.Fact
 import app.kept.demo.DemoMemoryLoader
 import app.kept.retrieval.ModelDownloader
 import com.google.firebase.ai.DownloadStatus
@@ -198,8 +174,8 @@ private fun SetupRow(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}, onHealth: () -> Unit = {},
-                   onReflect: (() -> Unit)? = null, onDemo: () -> Unit = {}, onLab: () -> Unit = {}, onGraph: () -> Unit = {}, toCheck: Int = 0) {
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, onLedger: () -> Unit = {}, onActions: () -> Unit = {}, onHealth: () -> Unit = {},
+                   onDemo: () -> Unit = {}, onLab: () -> Unit = {}, onGraph: () -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -228,9 +204,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onReview: () -> Unit, on
         }
         Text("Your memory", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         YouGroup {
-            YouRow(Icons.Outlined.Hub, t.violet, "People, places and things", "Everything in your notes, and how it connects", onGraph)
-            YouRow(Icons.Outlined.HelpOutline, t.amber, "Check what Kept learned",
-                if (toCheck > 0) "$toCheck facts Kept wasn't sure it read right" else "Everything Kept learned is confirmed", onReview, last = true)
+            YouRow(Icons.Outlined.Hub, t.violet, "Memory graph", "Everything Kept learned, as a graph you can query", onGraph, last = true)
         }
         // Kept beyond the app: each row hands the choice to Android or the launcher; the user confirms there.
         Text("Kept everywhere", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
@@ -435,51 +409,5 @@ suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispat
     withContext(Dispatchers.Main) { ConversationStore.clear(ctx) }
     ctx.cacheDir.deleteRecursively()
 }
-
-// ====================================================================== Review (R5.4, R14.3, task 24.1)
-
-/**
- * Check what Kept learned (R5.4): facts Gemini Nano extracted but wasn't sure about — vague wording, a guessed date, or a
- * name that might be someone already known. They are left out of answers until the user keeps or forgets them.
- */
-@Composable
-fun ReviewScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
-    val t = LocalTokens.current
-    val scope = rememberCoroutineScope()
-    val items by graph.db.graph().observeReview().collectAsState(initial = emptyList())
-    LazyColumn(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            PageHeader("Check what Kept learned", if (items.isEmpty()) "All checked" else "${items.size} to check", onBack = onBack)
-            Text("When Kept reads a note it pulls out facts: who, what, when. If it isn't sure it read one right, it asks you here. " +
-                "Until you choose, the fact isn't used in answers. Keep it if it's right; forget it if it's wrong.",
-                style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
-        }
-        if (items.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().flatCard(t).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Nothing to check", style = MaterialTheme.typography.titleMedium)
-                Text("Everything Kept learned from your notes is confirmed.", style = MaterialTheme.typography.bodyMedium, color = t.muted)
-            }
-        }
-        items(items, key = { it.id }) { f ->
-            Column(Modifier.fillMaxWidth().softCard(t).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(f.type, style = MaterialTheme.typography.labelMedium, color = factColor(f.type, false))
-                Text(f.summary, style = MaterialTheme.typography.titleMedium)
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.fill).clickable(role = Role.Button) { onOpenNote(f.noteId) }.padding(12.dp)) {
-                    Text("From your note · ${dayLabel(f.noteDate)}", style = MaterialTheme.typography.labelSmall, color = t.muted)
-                    Text("“${f.quote}”", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Keep", style = MaterialTheme.typography.labelLarge, color = t.inkLabel, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.ink)
-                        .clickable(role = Role.Button) { scope.launch { graph.notes.setFactState(f.id, Fact.State.ACCEPTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
-                    Text("Forget", style = MaterialTheme.typography.labelLarge, color = t.text, modifier = Modifier.clip(RoundedCornerShape(50)).background(t.fill)
-                        .clickable(role = Role.Button) { scope.launch { graph.notes.setFactState(f.id, Fact.State.REJECTED) } }.padding(horizontal = 20.dp, vertical = 10.dp))
-                }
-            }
-        }
-    }
-}
-
-/** When the phone won't show Android's "Add tile?" prompt: the same thing, by hand. */
 private const val TILE_BY_HAND = "Your phone didn't show the prompt, so add it by hand: swipe down twice from the top, tap the pencil (Edit), " +
     "find Ask Kept with Kept's mic, and drag it up into your tiles."

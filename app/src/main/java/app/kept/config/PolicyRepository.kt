@@ -25,9 +25,6 @@ data class Policy(
     val memoryModelName: String = "gemini-3.8-flash",
     /** Design default was PREVIEW_FAST; on the reference device STABLE already is Nano 4 Fast and PREVIEW_* return 606. */
     val onDeviceModelOption: String = "STABLE",
-    val reflectEnabled: Boolean = true,
-    val deeplookEnabled: Boolean = true,
-    val reflectIncludeRelationshipLabels: Boolean = true,
     val askContextChars: Int = 5_000,
     val ranker: RankerWeights = RankerWeights(),
     val source: String = "bundled defaults",
@@ -40,10 +37,8 @@ data class Policy(
 
     fun asMap(): Map<String, String> = linkedMapOf(
         "cloud_model_name" to cloudModelName, "cloud_fallback_model" to cloudFallbackModel, "ondevice_model_option" to onDeviceModelOption,
-        "reflect_enabled" to "$reflectEnabled", "deeplook_enabled" to "$deeplookEnabled",
-        "reflect_include_relationship_labels" to "$reflectIncludeRelationshipLabels",
         "ask_context_chars" to "$askContextChars",
-        "ranker_weights" to """{"vector":${ranker.vector},"lexical":${ranker.lexical},"graph":${ranker.graph},"tau_days":${ranker.tauDays},"recency_floor":${ranker.recencyFloor}}""",
+        "ranker_weights" to """{"vector":${ranker.vector},"lexical":${ranker.lexical},"tau_days":${ranker.tauDays},"recency_floor":${ranker.recencyFloor}}""",
     )
 }
 
@@ -76,12 +71,9 @@ class PolicyRepository(private val cloudConfigured: Boolean) {
             cloudFallbackModel = str("cloud_fallback_model", defaults.cloudFallbackModel),
             memoryModelName = str("memory_cloud_model", defaults.memoryModelName),
             onDeviceModelOption = str("ondevice_model_option", defaults.onDeviceModelOption),
-            reflectEnabled = rc.getBoolean("reflect_enabled"),
-            deeplookEnabled = rc.getBoolean("deeplook_enabled"),
-            reflectIncludeRelationshipLabels = rc.getBoolean("reflect_include_relationship_labels"),
             askContextChars = rc.getLong("ask_context_chars").toInt().takeIf { it > 0 } ?: defaults.askContextChars,
             ranker = w?.let {
-                RankerWeights(it.optDouble("vector", 1.0), it.optDouble("lexical", 1.0), it.optDouble("graph", 1.2),
+                RankerWeights(it.optDouble("vector", 1.0), it.optDouble("lexical", 1.0),
                     it.optDouble("tau_days", 365.0), it.optDouble("recency_floor", 0.5))
             } ?: defaults.ranker,
             source = source,

@@ -91,17 +91,6 @@ class AiClient(
         ?: runCatching { onDevice.onDeviceExtension?.getModelName() }.getOrNull()?.also { cachedModelName = it }
         ?: "gemini-nano"
 
-    suspend fun extract(noteDate: String, text: String): AiResult<Extraction> = nano.withLock {
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = onDevice.generateObject(Extraction.firebaseAISchema(), Prompts.extract(noteDate, text))
-            val obj = r.getObject() ?: throw IllegalStateException("model returned no object")
-            AiResult(obj, sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: AiException) { throw e } catch (e: Exception) {
-            throw AiException(classify(e), e)
-        }
-    }
-
     /** Question → ParsedQuery. Raw question text, so ONLY_ON_DEVICE (design.md §6.1). */
     suspend fun parse(today: String, question: String): AiResult<ParsedQuery> = nano.withLock {
         val t0 = SystemClock.elapsedRealtime()
@@ -386,40 +375,6 @@ class AiClient(
     suspend fun warmUp(): Long { val t0 = SystemClock.elapsedRealtime(); onDevice.onDeviceExtension?.warmUp(); return SystemClock.elapsedRealtime() - t0 }
 
     val cloudModel get() = cloudModelName
-    val isCloudConfigured get() = cloudConfigured
-
-    /** Reflect: ONLY_IN_CLOUD over a sealed, quote-free structure payload (design.md §6.1). */
-    suspend fun reflect(payload: CloudPayload): AiResult<Reflection> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateObject(Reflection.firebaseAISchema(), payload.text) }
-            return AiResult(r.getObject() ?: Reflection(), sourceOf(r.response.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /**
-     * GenUI writer (R30): ONLY_IN_CLOUD over a sealed payload that holds the redacted request and the *shape* of the
-     * gathered data (paths, kinds, counts) — never note text or values. Returns screen statements as plain text.
-     */
-    suspend fun genui(payload: CloudPayload): AiResult<String> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateContent(payload.text) }
-            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
-
-    /** Deep look: ONLY_IN_CLOUD over one sealed, redacted item. */
-    suspend fun deepLook(payload: CloudPayload): AiResult<String> {
-        requireCloud()
-        val t0 = SystemClock.elapsedRealtime()
-        try {
-            val r = cloudCall { it.generateContent(payload.text) }
-            return AiResult(r.text?.trim().orEmpty(), sourceOf(r.inferenceSource), SystemClock.elapsedRealtime() - t0)
-        } catch (e: Exception) { throw AiException(classify(e), e) }
-    }
 
     private fun requireCloud() {
         if (!cloudConfigured) throw AiException(AiFailure.CLOUD_UNAVAILABLE, IllegalStateException("Firebase project not configured"))
