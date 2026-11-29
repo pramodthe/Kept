@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
  * - `--es memory_gold nano|cloud [--es memory_model <name>]`: the extraction gold set.
  * - `--ez memory_backfill true`: save every note that is not in memory yet.
  * - `--ez demo_fill true`: fills Kept with Maya, the demo persona (see [DemoFill]).
+ * - `--ez graph_export true`: writes the memory graph page and its data to the app's external files folder.
  */
 object DebugHooks {
     /** This build has the model lab: benchmarks and model checks (Settings → Model lab, or adb `--es spike <name>`). */
@@ -36,6 +37,21 @@ object DebugHooks {
 
     /** Runs the hooks named in [intent], removing their extras so they run once. */
     fun handle(activity: Activity, intent: Intent, graph: AppGraph) {
+        // --ez graph_export true: the memory graph viewer page (Kept's look) and its data, to <external files>/graph-export.*,
+        // for publishing the demo graph.
+        if (intent.getBooleanExtra("graph_export", false)) {
+            intent.removeExtra("graph_export")
+            graph.scope.launch {
+                val dir = activity.getExternalFilesDir(null)
+                val (html, data) = graph.memory.use { m ->
+                    m.graphHtml(app.kept.memory.KeptMemory.USER, title = "Maya's memory", theme = "light", embedded = true) to
+                        m.graphData(app.kept.memory.KeptMemory.USER).toString()
+                }
+                java.io.File(dir, "graph-export.html").writeText(app.kept.graph.GraphSkin.apply(html))
+                java.io.File(dir, "graph-export.json").writeText(data)
+                android.util.Log.i("KeptDebug", "graph exported: ${html.length} + ${data.length} chars")
+            }
+        }
         // --ez demo_fill true: Maya's notes and documents, for a demo.
         if (intent.getBooleanExtra("demo_fill", false)) {
             intent.removeExtra("demo_fill")
