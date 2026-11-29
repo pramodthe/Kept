@@ -10,15 +10,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.kept.AppGraph
-import app.kept.data.Job
-import app.kept.data.Note
+import app.kept.core.data.Job
+import app.kept.core.data.Note
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Photo notes (R13): ML Kit Text Recognition v2 (bundled, in-process) runs in WorkManager — no AICore
@@ -102,7 +102,7 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                         .addOnSuccessListener { r ->
                             if (rows != null) {
                                 val lines = r.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { it to l.text } }
-                                rows.append(app.kept.extract.LabParser.rows(lines.map { (b, t) -> app.kept.extract.LabParser.Box(b.left, b.top, b.right, b.bottom, t) }))
+                                rows.append(app.kept.health.LabParser.rows(lines.map { (b, t) -> app.kept.health.LabParser.Box(b.left, b.top, b.right, b.bottom, t) }))
                                 rows.append("\n")
                             }
                             cont.resume(r.text)

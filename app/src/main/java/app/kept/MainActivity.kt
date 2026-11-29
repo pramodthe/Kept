@@ -20,18 +20,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.kept.capture.VoiceScreen
+import app.kept.capture.WriteScreen
 import app.kept.chat.AskScreen
 import app.kept.chat.Attach
+import app.kept.core.ui.KeptTheme
 import app.kept.demo.DemoMemoryLoader
+import app.kept.home.TABS_MAIN
+import app.kept.notes.NoteDetailScreen
+import app.kept.settings.ActionsScreen
+import app.kept.settings.LedgerScreen
 import app.kept.spike.Day1Spikes
 import app.kept.spike.SpikeRunner
-import app.kept.ui.ActionsScreen
-import app.kept.ui.KeptTheme
-import app.kept.ui.LedgerScreen
-import app.kept.ui.NoteDetailScreen
 import app.kept.ui.SpikeLab
-import app.kept.ui.VoiceScreen
-import app.kept.ui.WriteScreen
 import com.google.firebase.ai.OnDeviceModelOption
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
                         mutableStateOf(when {
                             autoSpike != null -> "lab"
                             intent.getStringExtra("screen") != null -> intent.getStringExtra("screen")!!
-                            !app.kept.ui.Onboarding.done(this@MainActivity) -> "onboarding"
+                            !app.kept.settings.Onboarding.done(this@MainActivity) -> "onboarding"
                             else -> "timeline"
                         })
                     }
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.runtime.LaunchedEffect(pendingAttach, pendingListen, pendingType) {
                         if ((pendingAttach != null || pendingListen || pendingType) && screen != "onboarding") screen = "ask"
                     }
-                    val homePhotos = app.kept.ui.rememberPhotoTaker(onPhoto = { attachRequest.value = app.kept.chat.Attach.Photo(it.absolutePath) },
+                    val homePhotos = app.kept.home.rememberPhotoTaker(onPhoto = { attachRequest.value = app.kept.chat.Attach.Photo(it.absolutePath) },
                         onFile = { u, m -> attachRequest.value = app.kept.chat.Attach.Doc(u, m) })
                     val cameraAsk by cameraRequest
                     androidx.compose.runtime.LaunchedEffect(cameraAsk) { if (cameraAsk > 0 && screen != "onboarding") homePhotos.camera() }
@@ -126,14 +127,14 @@ class MainActivity : ComponentActivity() {
                             else -> screen = o
                         }
                     }
-                    val tabbed = screen in app.kept.ui.TABS_MAIN || screen == "detail"
+                    val tabbed = screen in app.kept.home.TABS_MAIN || screen == "detail"
                     // A note keeps the tab you opened it from lit (Home, or Notes), not always Notes.
                     var lastTab by rememberSaveable { mutableStateOf("timeline") }
-                    if (screen in app.kept.ui.TABS_MAIN) lastTab = screen
+                    if (screen in app.kept.home.TABS_MAIN) lastTab = screen
                     // A note just moved to the trash: offered back for a few seconds.
                     var trashed by remember { mutableStateOf<Long?>(null) }
                     androidx.compose.runtime.LaunchedEffect(trashed) { if (trashed != null) { kotlinx.coroutines.delay(7000); trashed = null } }
-                    if (capture) app.kept.ui.CaptureSheet(graph, onDismiss = { capture = false }, onSpeak = { screen = "voice" }, onWrite = { screen = "write" },
+                    if (capture) app.kept.capture.CaptureSheet(graph, onDismiss = { capture = false }, onSpeak = { screen = "voice" }, onWrite = { screen = "write" },
                         onPhoto = { id -> capture = false; noteId = id; screen = "detail" },
                         onMeal = { capture = false; healthStart = "camera"; screen = "health" })
                     androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -146,17 +147,17 @@ class MainActivity : ComponentActivity() {
                         "detail" -> NoteDetailScreen(graph, noteId, onAskAbout = { f -> attachRequest.value = app.kept.chat.Attach.About(f) }, onTrashed = { trashed = it }) { back() }
                         "ledger" -> LedgerScreen(graph) { back() }
                         "health" -> androidx.compose.runtime.key(healthStart) {
-                            app.kept.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart,
+                            app.kept.health.ui.HealthScreen(graph, onBack = null, onLedger = { screen = "ledger" }, startWith = healthStart,
                                 onAsk = { q -> askRequest.value = q; screen = "ask" })
                         }
                         "actions" -> ActionsScreen(graph, onOpenNote = { noteId = it; screen = "detail" }) { back() }
-                        "documents" -> app.kept.ui.DocumentsScreen(graph, onBack = { back() }, onOpen = { noteId = it; screen = "detail" })
-                        "onboarding" -> app.kept.ui.OnboardingScreen(graph) { screen = "timeline" }
-                        "settings" -> app.kept.ui.SettingsScreen(graph, onBack = { screen = "timeline" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
+                        "documents" -> app.kept.notes.DocumentsScreen(graph, onBack = { back() }, onOpen = { noteId = it; screen = "detail" })
+                        "onboarding" -> app.kept.settings.OnboardingScreen(graph) { screen = "timeline" }
+                        "settings" -> app.kept.settings.SettingsScreen(graph, onBack = { screen = "timeline" }, onLedger = { screen = "ledger" }, onActions = { screen = "actions" },
                             onDeleted = { screen = "timeline" }, onHealth = { healthStart = null; screen = "health" },
                             onDemo = { scope.launch { DemoMemoryLoader.load(applicationContext, graph) } }, onLab = { screen = "lab" },
                             onGraph = { screen = "memory" })
-                        "memory" -> app.kept.ui.MemoryScreen(graph, onBack = { back() }, onOpenNote = { noteId = it; screen = "detail" })
+                        "memory" -> app.kept.graph.MemoryScreen(graph, onBack = { back() }, onOpenNote = { noteId = it; screen = "detail" })
                         "ask" -> androidx.compose.runtime.key(pendingAsk) {
                             AskScreen(graph, pendingAsk, onBack = { askRequest.value = null; back() },
                                 onOpenNote = { noteId = it; screen = "detail" }, onOpenActions = { screen = "actions" },
@@ -175,8 +176,8 @@ class MainActivity : ComponentActivity() {
                             val facts by androidx.compose.runtime.produceState(0, notes.size) { value = graph.noteMemory.currentFacts() }
                             val docTitles by graph.db.docs().observeTitles().collectAsState(initial = emptyList())
                             val docMap = remember(docTitles) { docTitles.associateBy { it.noteId } }
-                            if (screen == "notes") app.kept.ui.NotesScreen(notes, docMap, onOpen = { noteId = it; screen = "detail" }, onWrite = { capture = true })
-                            else app.kept.ui.HomeScreen(
+                            if (screen == "notes") app.kept.notes.NotesScreen(notes, docMap, onOpen = { noteId = it; screen = "detail" }, onWrite = { capture = true })
+                            else app.kept.home.HomeScreen(
                                 summary = run {
                                     val today = remember { LocalDate.now() }
                                     val prof by graph.db.health().observeProfile().collectAsState(initial = null)
@@ -191,7 +192,7 @@ class MainActivity : ComponentActivity() {
                                     val clock = java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.UK)
                                     val dayFmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.UK)
                                     val nowT = java.time.LocalDateTime.now()
-                                    val dueAt = { a: app.kept.data.ActionItem -> a.dueAt?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() } }
+                                    val dueAt = { a: app.kept.core.data.ActionItem -> a.dueAt?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() } }
                                     val open = actions.filter { it.status != "done" }.sortedWith(compareBy({ dueAt(it) == null }, { dueAt(it) }))
                                     val label = { d: java.time.LocalDateTime -> (when (d.toLocalDate()) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> d.format(dayFmt) }) +
                                         ", " + d.format(clock).lowercase() }
@@ -203,19 +204,19 @@ class MainActivity : ComponentActivity() {
                                     val shortTime = { d: java.time.LocalDateTime -> when (d.toLocalDate()) {
                                         today -> hm(d); today.plusDays(1) -> "Tomorrow " + hm(d)
                                         else -> d.format(dayFmt) } }
-                                    val todoItems = open.mapNotNull { a -> dueAt(a)?.let { d -> d to app.kept.ui.AgendaItem(if (d.toLocalDate().isBefore(today)) "Overdue" else shortTime(d), a.text, todoId = a.id, late = d.isBefore(nowT)) } }
+                                    val todoItems = open.mapNotNull { a -> dueAt(a)?.let { d -> d to app.kept.home.AgendaItem(if (d.toLocalDate().isBefore(today)) "Overdue" else shortTime(d), a.text, todoId = a.id, late = d.isBefore(nowT)) } }
                                     val apptItems = docs.mapNotNull { d -> d.appointmentAt?.let { runCatching { java.time.LocalDateTime.parse(it) }.getOrNull() }?.takeIf { it.isAfter(nowT) }
-                                        ?.let { at -> at to app.kept.ui.AgendaItem(shortTime(at), d.appointmentWhat ?: d.title ?: "Appointment", noteId = d.noteId) } }
+                                        ?.let { at -> at to app.kept.home.AgendaItem(shortTime(at), d.appointmentWhat ?: d.title ?: "Appointment", noteId = d.noteId) } }
                                     val agendaToday = (todoItems.filter { !it.first.toLocalDate().isAfter(today) } + apptItems.filter { !it.first.toLocalDate().isAfter(today.plusDays(2)) })
                                         .sortedBy { it.first }.map { it.second }
                                     val agendaNext = (todoItems + apptItems).filter { it.first.toLocalDate().isAfter(today) }.minByOrNull { it.first }?.let { (at, item) ->
                                         item.copy(time = label(at)) }
                                     // Coming up: overdue and dated to-dos, appointments in documents this week, then undated to-dos.
-                                    val undated = open.filter { dueAt(it) == null }.map { a -> app.kept.ui.AgendaItem("", a.text, todoId = a.id) }
+                                    val undated = open.filter { dueAt(it) == null }.map { a -> app.kept.home.AgendaItem("", a.text, todoId = a.id) }
                                     val upcoming = (todoItems + apptItems.filter { !it.first.toLocalDate().isAfter(today.plusDays(7)) })
                                         .sortedBy { it.first }.map { it.second } + undated
-                                    app.kept.ui.HomeSummary(
-                                        todos = open.take(3).map { a -> app.kept.ui.TodoLine(a.id, a.text, dueAt(a)?.let(label), dueAt(a)?.isBefore(nowT) == true) },
+                                    app.kept.home.HomeSummary(
+                                        todos = open.take(3).map { a -> app.kept.home.TodoLine(a.id, a.text, dueAt(a)?.let(label), dueAt(a)?.isBefore(nowT) == true) },
                                         openTodos = open.size, dueToday = open.count { dueAt(it)?.toLocalDate()?.let { d -> !d.isAfter(today) } == true },
                                         notes = notes.size,
                                         recent = notes.take(3).map { it to docMap[it.id] },
@@ -243,9 +244,9 @@ class MainActivity : ComponentActivity() {
                                     var version by remember { mutableStateOf(0) }
                                     androidx.compose.runtime.LaunchedEffect(notes.size, facts, version) { msgs = runCatching { briefer.messages() }.getOrDefault(emptyList()) }
                                     val shown = msgs
-                                    if (shown != null && shown.isEmpty()) app.kept.ui.CaughtUp()
+                                    if (shown != null && shown.isEmpty()) app.kept.home.CaughtUp()
                                     if (!shown.isNullOrEmpty()) androidx.compose.runtime.key(shown) {
-                                        app.kept.ui.a2ui.KeptSurfaceHost(shown, onEvent = { e ->
+                                        app.kept.genui.KeptSurfaceHost(shown, onEvent = { e ->
                                             val c = e.context
                                             when (e.type) {
                                                 "brief" -> { briefer.mark("${c["key"]}", "${c["action"]}"); version++ }
@@ -265,13 +266,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     trashed?.let { id ->
-                        app.kept.ui.UndoBar("Moved to trash", androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                        app.kept.core.ui.UndoBar("Moved to trash", androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                             .let { if (tabbed) it else it.navigationBarsPadding() }) {
                             trashed = null; scope.launch { graph.notes.restore(id) }
                         }
                     }
                     }
-                    if (tabbed) app.kept.ui.KeptNavBar(if (screen == "detail") lastTab else screen, onTab = { t -> screen = t }, onAssistant = { askRequest.value = null; screen = "ask" })
+                    if (tabbed) app.kept.home.KeptNavBar(if (screen == "detail") lastTab else screen, onTab = { t -> screen = t }, onAssistant = { askRequest.value = null; screen = "ask" })
                     }
                 }
             }

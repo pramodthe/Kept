@@ -51,22 +51,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import app.kept.AppGraph
-import app.kept.agent.AgentOutcome
-import app.kept.ai.Source
+import app.kept.agent.tasks.AgentOutcome
+import app.kept.core.ai.Source
+import app.kept.core.ui.HighlightedWords
+import app.kept.core.ui.InkPill
+import app.kept.core.ui.LocalTokens
+import app.kept.core.ui.ReplyIndent
+import app.kept.core.ui.softCard
 import app.kept.health.HealthAnswers.n
+import app.kept.health.ui.HealthCard
+import app.kept.home.Mascot
+import app.kept.memory.FactWords
+import app.kept.notes.PhotoView
+import app.kept.notes.dayLabel
 import app.kept.retrieval.AskOutcome
 import app.kept.retrieval.Citation
 import app.kept.retrieval.Fusion
-import app.kept.ui.FactWords
-import app.kept.ui.HealthCard
-import app.kept.ui.HighlightedWords
-import app.kept.ui.InkPill
-import app.kept.ui.LocalTokens
-import app.kept.ui.Mascot
-import app.kept.ui.PhotoView
-import app.kept.ui.ReplyIndent
-import app.kept.ui.dayLabel
-import app.kept.ui.softCard
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -94,8 +94,8 @@ internal fun TurnAnswer(chat: ChatViewModel, graph: AppGraph, turn: Turn, onCite
     }
     turn.general?.let { g ->
         Box(Modifier.padding(top = 8.dp)) {
-            val needsPlan = g.reply is app.kept.agent.GeneralAgent.Reply.NeedsWeb || g.webOpen
-            val plan by androidx.compose.runtime.produceState<app.kept.agent.GeneralAgent.WebPlan?>(null, needsPlan, g.include) {
+            val needsPlan = g.reply is app.kept.agent.general.GeneralAgent.Reply.NeedsWeb || g.webOpen
+            val plan by androidx.compose.runtime.produceState<app.kept.agent.general.GeneralAgent.WebPlan?>(null, needsPlan, g.include) {
                 value = if (needsPlan) runCatching { chat.webPlan(turn, g) }.getOrNull() else null
             }
             GeneralCard(g, chat.canUseCloud, plan, onSearch = { p -> chat.searchWeb(g, p) },
@@ -140,7 +140,7 @@ private fun TaskCard(tt: TaskTurn, canUseCloud: Boolean, onCloud: () -> Unit, on
         Column(Modifier.weight(1f, fill = false).softCard(t).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("${tt.request.label}, from ${tt.of}", style = MaterialTheme.typography.labelMedium, color = t.muted)
             when (val r = tt.result) {
-                is app.kept.agent.TextTaskAgent.Result.Done -> {
+                is app.kept.agent.tasks.TextTaskAgent.Result.Done -> {
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(r.text, style = MaterialTheme.typography.bodyLarge) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (r.cloud) "Written by cloud Gemini. Names were hidden before it went and put back on this phone." else "Written on this phone by Gemini Nano. Nothing was sent.",
@@ -153,7 +153,7 @@ private fun TaskCard(tt: TaskTurn, canUseCloud: Boolean, onCloud: () -> Unit, on
                             }.padding(horizontal = 14.dp, vertical = 8.dp))
                     }
                 }
-                is app.kept.agent.TextTaskAgent.Result.NeedsCloud -> {
+                is app.kept.agent.tasks.TextTaskAgent.Result.NeedsCloud -> {
                     Text(r.why, style = MaterialTheme.typography.bodyLarge)
                     if (canUseCloud) {
                         Text("Cloud Gemini can do it. Names from your notes are hidden before it goes and put back here, and it's listed in What left this phone.",
@@ -162,7 +162,7 @@ private fun TaskCard(tt: TaskTurn, canUseCloud: Boolean, onCloud: () -> Unit, on
                         else InkPill("Use cloud Gemini, names hidden", onClick = onCloud)
                     }
                 }
-                is app.kept.agent.TextTaskAgent.Result.Failed -> Text("${r.why}.", style = MaterialTheme.typography.bodyLarge, color = t.danger)
+                is app.kept.agent.tasks.TextTaskAgent.Result.Failed -> Text("${r.why}.", style = MaterialTheme.typography.bodyLarge, color = t.danger)
                 null -> Text("Writing…", style = MaterialTheme.typography.bodyLarge, color = t.muted)
             }
         }
@@ -206,7 +206,7 @@ private fun KeptSide(chat: ChatViewModel, graph: AppGraph, turn: Turn, onCite: (
 
         turn.screen?.let { sc ->
             androidx.compose.runtime.key(sc.messages) {
-                app.kept.ui.a2ui.KeptSurfaceHost(sc.messages, modifier = Modifier.padding(start = ReplyIndent), onEvent = { e ->
+                app.kept.genui.KeptSurfaceHost(sc.messages, modifier = Modifier.padding(start = ReplyIndent), onEvent = { e ->
                     val c = e.context
                     when (e.type) {
                         "open_note" -> (c["noteId"] as? Number)?.toLong()?.let(onOpenNote)
@@ -349,7 +349,7 @@ private fun Reply(o: AskOutcome, onCite: (Citation) -> Unit) {
     val link = TextLinkStyles(SpanStyle(color = t.link, fontWeight = FontWeight.SemiBold))
     val annotated = buildAnnotatedString {
         var last = 0
-        val text = app.kept.extract.FactText.answer(text.replace(Regex("(\\[\\d{1,2}])(?:\\s*\\1)+"), "$1"))
+        val text = app.kept.memory.FactText.answer(text.replace(Regex("(\\[\\d{1,2}])(?:\\s*\\1)+"), "$1"))
         Regex("\\[(\\d{1,2})]").findAll(text).forEach { m ->
             append(text.substring(last, m.range.first))
             val n = m.groupValues[1].toInt()
@@ -454,7 +454,7 @@ private fun ActionCard(a: AgentOutcome, doneAuditId: Long?, undone: Boolean, onC
 /** Thumbnail for photo notes in search results (R13.5: "find the desk-lamp receipt" returns the photo). */
 @Composable
 private fun NotePhoto(graph: AppGraph, noteId: Long) {
-    val note by androidx.compose.runtime.produceState<app.kept.data.Note?>(null, noteId) { value = graph.db.notes().get(noteId) }
+    val note by androidx.compose.runtime.produceState<app.kept.core.data.Note?>(null, noteId) { value = graph.db.notes().get(noteId) }
     val n = note ?: return
-    if (n.kind == app.kept.data.Note.Kind.PHOTO && n.mediaPath != null) PhotoView(n.mediaPath, maxHeight = 180.dp, maxSide = 640)
+    if (n.kind == app.kept.core.data.Note.Kind.PHOTO && n.mediaPath != null) PhotoView(n.mediaPath, maxHeight = 180.dp, maxSide = 640)
 }

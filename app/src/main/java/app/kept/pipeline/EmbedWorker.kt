@@ -9,10 +9,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.kept.AppGraph
-import app.kept.data.Chunk
-import app.kept.data.Embedding
-import app.kept.data.Job
-import app.kept.extract.Chunker
+import app.kept.core.data.Chunk
+import app.kept.core.data.Embedding
+import app.kept.core.data.Job
+import app.kept.pipeline.Chunker
 import app.kept.retrieval.GemmaEmbedder
 
 /**

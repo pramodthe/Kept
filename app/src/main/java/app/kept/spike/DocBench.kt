@@ -9,13 +9,13 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import app.kept.AppGraph
 import app.kept.agent.Intent
-import app.kept.data.Note
-import app.kept.data.NoteDoc.Type
+import app.kept.core.data.Note
+import app.kept.core.data.NoteDoc.Type
 import app.kept.retrieval.AskOutcome
-import kotlinx.coroutines.delay
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 /**
  * B16 — documents and photos: capture → type → retrieval. Eight synthetic documents for the Maya persona are drawn on
@@ -116,7 +116,7 @@ class DocBench(private val context: Context, private val log: (String) -> Unit) 
             delay(3_000)
         }
         val typedBy = ids.values.mapNotNull { g.db.docs().get(it)?.updatedAt }.maxOrNull()
-        val refused = ids.entries.filter { (_, id) -> g.db.jobs().forNote(id).any { it.kind == app.kept.data.Job.Kind.EXTRACT && it.lastError?.contains("POLICY") == true } }.map { it.key }
+        val refused = ids.entries.filter { (_, id) -> g.db.jobs().forNote(id).any { it.kind == app.kept.core.data.Job.Kind.EXTRACT && it.lastError?.contains("POLICY") == true } }.map { it.key }
         line("pipeline: ${(System.currentTimeMillis() - t0) / 1000} s until every document was organised" +
             (typedBy?.let { " · all typed ${(it - t0).coerceAtLeast(0) / 1000} s after starting" } ?: "") +
             (if (refused.isNotEmpty()) " · Nano declined fact extraction at least once for: ${refused.joinToString()}" else ""))

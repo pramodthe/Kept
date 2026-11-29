@@ -14,14 +14,14 @@ import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
-import app.kept.data.ActivityDay
-import app.kept.data.KeptDatabase
-import app.kept.data.WeightEntry
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import app.kept.core.data.ActivityDay
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.WeightEntry
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Movement, read on the phone (task 54): Health Connect first (steps, active calories, workouts, weight, written by

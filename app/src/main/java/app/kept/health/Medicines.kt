@@ -1,11 +1,11 @@
 package app.kept.health
 
-import app.kept.data.KeptDatabase
-import app.kept.extract.MedParser
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.kept.core.data.KeptDatabase
+import app.kept.health.MedParser
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The user's medicines, read on the phone from the prescriptions and repeat slips in Documents. Like lab reports,

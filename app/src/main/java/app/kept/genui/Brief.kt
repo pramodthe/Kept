@@ -2,15 +2,15 @@ package app.kept.genui
 
 import android.content.Context
 import app.kept.AppGraph
-import app.kept.agent.DateResolver
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import app.kept.core.time.DateResolver
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Daily brief: Kept brings things to you, without a model call. Appointments found in the documents you kept (the

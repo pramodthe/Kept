@@ -1,12 +1,12 @@
 package app.kept.retrieval
 
-import app.kept.data.Note
-import app.kept.data.NoteDoc.Type
+import app.kept.core.data.Note
+import app.kept.core.data.NoteDoc.Type
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 class DocQueryTest {
     private val today = LocalDate.of(2026, 11, 22)

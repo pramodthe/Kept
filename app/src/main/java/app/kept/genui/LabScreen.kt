@@ -1,12 +1,12 @@
 package app.kept.genui
 
-import app.kept.extract.LabParser
+import app.kept.health.LabParser
 import app.kept.health.LabReports
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * The screens for lab reports in Ask: LabReport (one report: how many results are high, low or in range, the ones

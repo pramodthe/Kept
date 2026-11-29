@@ -1,13 +1,13 @@
 package app.kept.genui
 
-import app.kept.extract.MedParser
+import app.kept.health.MedParser
 import app.kept.health.Medicines
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * The MedicineList screen: each medicine as printed on its prescription (name, strength, directions), how much supply

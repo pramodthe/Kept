@@ -21,7 +21,7 @@ object DebugHooks {
         // --ez catalog_tour true shows every A2UI catalogue component in Ask, for review (never saved).
         if (intent.getBooleanExtra("catalog_tour", false)) {
             intent.removeExtra("catalog_tour")
-            graph.scope.launch { app.kept.ui.CatalogTour.run(graph, activity.applicationContext) }
+            graph.scope.launch { app.kept.genui.CatalogTour.run(graph, activity.applicationContext) }
         }
         // For cleaning up after on-phone tests: --el purge_trashed <note id> deletes that note for good
         // with what was learned only from it. Refuses any note that isn't already in the trash.

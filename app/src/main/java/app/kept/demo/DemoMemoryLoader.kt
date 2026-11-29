@@ -2,7 +2,7 @@ package app.kept.demo
 
 import android.content.Context
 import app.kept.AppGraph
-import app.kept.data.Note
+import app.kept.core.data.Note
 import app.kept.spike.SpikeNotes
 import java.time.LocalDate
 

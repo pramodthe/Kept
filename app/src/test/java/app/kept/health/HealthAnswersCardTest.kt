@@ -1,12 +1,12 @@
 package app.kept.health
 
-import app.kept.data.FoodEntry
+import app.kept.core.data.FoodEntry
 import app.kept.health.HealthRequest.Period
 import app.kept.health.HealthRequest.What
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
 
 /** With a card under it, the answer says it in one line instead of repeating the card's list. */
 class HealthAnswersCardTest {

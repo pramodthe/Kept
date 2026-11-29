@@ -1,14 +1,15 @@
 package app.kept.memory
 
-import app.kept.ai.AiFailure
-import app.kept.data.Note
+import app.kept.core.ai.AiFailure
+import app.kept.core.data.Note
+import app.kept.core.privacy.HealthWords
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 class MemoryIngestRulesTest {
     @Test fun healthNotesStayOnThePhone() {

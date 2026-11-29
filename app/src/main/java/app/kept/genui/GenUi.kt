@@ -47,7 +47,7 @@ object GenUiEngine {
         }
         fun msg(kind: String, body: JsonObject) = buildJsonObject { put("version", "v0.9"); put(kind, body) }.toString()
         return listOf(
-            msg("createSurface", buildJsonObject { put("surfaceId", sid); put("catalogId", app.kept.ui.a2ui.KeptCatalog.ID) }),
+            msg("createSurface", buildJsonObject { put("surfaceId", sid); put("catalogId", app.kept.genui.KeptCatalog.ID) }),
             msg("updateDataModel", buildJsonObject { put("surfaceId", sid); put("value", d.root) }),
             msg("updateComponents", buildJsonObject { put("surfaceId", sid); put("components", JsonArray(comps)) }),
         )

@@ -8,14 +8,14 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.Log
 import app.kept.AppGraph
-import app.kept.agent.AgentOutcome
-import app.kept.data.ActionItem
+import app.kept.agent.tasks.AgentOutcome
+import app.kept.core.data.ActionItem
 import app.kept.pipeline.OcrWorker
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.LocalDateTime
 import kotlin.random.Random
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** B4 (agent tool calls) and B6 (receipt structuring) — design.md §12.2. */
 class Day5Bench(private val context: Context, private val log: (String) -> Unit) {

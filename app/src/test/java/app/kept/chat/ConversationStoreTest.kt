@@ -1,6 +1,6 @@
 package app.kept.chat
 
-import app.kept.ai.Source
+import app.kept.core.ai.Source
 import app.kept.retrieval.AskOutcome
 import app.kept.retrieval.Citation
 import app.kept.retrieval.RankedResult
@@ -24,7 +24,7 @@ class ConversationStoreTest {
 
     @Test fun anAnswerComesBackWithItsCitations() {
         val cite = Citation(2, RankedResult(SourceRef(SourceRef.Kind.CHUNK, 9), 41, LocalDate.of(2026, 11, 2),
-            app.kept.data.ChunkSource(9, 41, "Paid Theo back the £40", "2026-11-02"), RetrievalTrace(emptyMap(), 1.0)), "[2] paid Theo back")
+            app.kept.core.data.ChunkSource(9, 41, "Paid Theo back the £40", "2026-11-02"), RetrievalTrace(emptyMap(), 1.0)), "[2] paid Theo back")
         val t = Turn("Did I pay Theo back?", at = 1_000L).apply {
             busy = false; outcome = AskOutcome.Answer("Yes, £40 on 2 Nov [2].", Source.ON_DEVICE, listOf(cite), setOf(2), emptyMap(), 0)
         }
@@ -46,7 +46,7 @@ class ConversationStoreTest {
     @Test fun anUnconfirmedOfferComesBackAsARecord() {
         val t = Turn("Remind me to call Ines at 6", at = 4L).apply {
             busy = false
-            agent = app.kept.agent.AgentOutcome.Preview("p", app.kept.agent.Tool.ADD_ACTION, app.kept.agent.PlanArgs(text = "Call Ines"), "Add to-do: Call Ines", null, "rules")
+            agent = app.kept.agent.tasks.AgentOutcome.Preview("p", app.kept.agent.tasks.Tool.ADD_ACTION, app.kept.agent.tasks.PlanArgs(text = "Call Ines"), "Add to-do: Call Ines", null, "rules")
         }
         assertEquals("Offered: Add to-do: Call Ines (not confirmed)", roundTrip(t).pastReply)
     }

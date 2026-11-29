@@ -1,15 +1,15 @@
 package app.kept.memory
 
-import app.kept.ai.AiClient
-import app.kept.ai.AiException
-import app.kept.ai.AiFailure
-import app.kept.ai.MemExtraction
-import app.kept.data.LedgerDao
-import app.kept.data.LedgerItem
-import app.kept.privacy.CloudPayload
-import app.kept.privacy.ConsentLevel
-import app.kept.privacy.NameSpotter
-import app.kept.privacy.ScopeEntity
+import app.kept.core.ai.AiClient
+import app.kept.core.ai.AiException
+import app.kept.core.ai.AiFailure
+import app.kept.core.data.LedgerDao
+import app.kept.core.data.LedgerItem
+import app.kept.core.privacy.CloudPayload
+import app.kept.core.privacy.ConsentLevel
+import app.kept.core.privacy.NameSpotter
+import app.kept.core.privacy.ScopeEntity
+import app.kept.memory.MemExtraction
 import io.github.pramodthe.relatememory.providers.AssistantReply
 import io.github.pramodthe.relatememory.providers.ChatMessage
 import io.github.pramodthe.relatememory.providers.ChatModel

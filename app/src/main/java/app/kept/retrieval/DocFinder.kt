@@ -1,9 +1,9 @@
 package app.kept.retrieval
 
-import app.kept.data.DocRow
-import app.kept.data.KeptDatabase
-import app.kept.data.Note
-import app.kept.data.NoteDoc.Type
+import app.kept.core.data.DocRow
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.Note
+import app.kept.core.data.NoteDoc.Type
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -158,7 +158,7 @@ class DocFinder(private val db: KeptDatabase) {
 
     private fun toFound(r: DocRow, matched: List<String>, q: DocQuery): FoundDoc {
         val date = (r.docDate ?: r.noteDate).take(10)
-        val label = r.type?.let { app.kept.data.NoteDoc.Type.label(it) } ?: when (r.kind) { Note.Kind.VOICE -> "Voice note"; Note.Kind.DOCUMENT -> "Document"; else -> "Photo" }
+        val label = r.type?.let { app.kept.core.data.NoteDoc.Type.label(it) } ?: when (r.kind) { Note.Kind.VOICE -> "Voice note"; Note.Kind.DOCUMENT -> "Document"; else -> "Photo" }
         val title = r.title ?: r.text.lines().firstOrNull { it.isNotBlank() }?.take(60) ?: label
         val snippet = snippetOf(r.text, matched)
         val why = buildList {

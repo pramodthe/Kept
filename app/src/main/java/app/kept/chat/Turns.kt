@@ -4,10 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.kept.agent.AgentOutcome
-import app.kept.agent.GeneralAgent
 import app.kept.agent.device.DeviceResult
 import app.kept.agent.device.Understanding
+import app.kept.agent.general.GeneralAgent
+import app.kept.agent.tasks.AgentOutcome
 import app.kept.health.Health
 import app.kept.health.HealthMath
 import app.kept.retrieval.AskOutcome
@@ -59,8 +59,8 @@ class Turn(val question: String, photo: String? = null, val at: Long = System.cu
 }
 
 /** A text task in the conversation: what was asked, on which text, and the result once it's written. */
-class TaskTurn(val request: app.kept.agent.TextTask.Request, val source: String, val of: String) {
-    var result by mutableStateOf<app.kept.agent.TextTaskAgent.Result?>(null)
+class TaskTurn(val request: app.kept.agent.tasks.TextTask.Request, val source: String, val of: String) {
+    var result by mutableStateOf<app.kept.agent.tasks.TextTaskAgent.Result?>(null)
     var working by mutableStateOf(false)
 }
 

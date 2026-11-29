@@ -1,15 +1,15 @@
 package app.kept.retrieval
 
 import android.util.Log
-import app.kept.ai.AiClient
-import app.kept.ai.AiException
 import app.kept.ai.Prompts
-import app.kept.ai.Source
-import app.kept.data.KeptDatabase
-import app.kept.data.LedgerItem
-import app.kept.privacy.CloudPayload
-import app.kept.privacy.ConsentLevel
-import app.kept.privacy.Rehydrator
+import app.kept.core.ai.AiClient
+import app.kept.core.ai.AiException
+import app.kept.core.ai.Source
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.LedgerItem
+import app.kept.core.privacy.CloudPayload
+import app.kept.core.privacy.ConsentLevel
+import app.kept.core.privacy.Rehydrator
 import java.time.LocalDate
 
 /**
@@ -97,7 +97,7 @@ class AskEngine(private val db: KeptDatabase, private val ai: AiClient, val rank
         }
 
         val sources = citations.joinToString("\n") { it.line }
-        val scope = app.kept.privacy.CloudScope.current()
+        val scope = app.kept.core.privacy.CloudScope.current()
         val prompt = Prompts.answer(today.toString(), question, sources,
             context = buildString {
                 focus?.let { f -> append("The user is asking about this note: ${f.label}. The first sources are from it.\n") }

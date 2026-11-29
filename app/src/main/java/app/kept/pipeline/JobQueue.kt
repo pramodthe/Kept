@@ -1,12 +1,12 @@
 package app.kept.pipeline
 
-import app.kept.data.Job
-import app.kept.data.KeptDatabase
-import app.kept.data.Note
+import app.kept.core.data.Job
+import app.kept.core.data.KeptDatabase
+import app.kept.core.data.Note
+import java.security.MessageDigest
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import java.security.MessageDigest
 
 /**
  * Durable job queue over the Job table (R3, design.md §5.4). Jobs survive process death; a unique

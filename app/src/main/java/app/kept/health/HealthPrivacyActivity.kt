@@ -13,7 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.kept.ui.KeptTheme
+import app.kept.core.ui.KeptTheme
 
 /** Shown by Health Connect when the user asks how Kept uses their health data. */
 class HealthPrivacyActivity : ComponentActivity() {
