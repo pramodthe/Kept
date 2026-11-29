@@ -109,7 +109,9 @@ class AppGraph private constructor(val context: Context) {
         otherTools = { listOf(app.kept.memory.adk.FindDocumentsTool(db)) })
     val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = adkMemoryAgent, phone = phoneAgentModel, names = memoryModel,
         healthSessions = { sources.healthSessions() }) {
-        cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD
+        // Offline, straight to the phone: a cloud call would wait about 20 s for a connection timeout first.
+        cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD &&
+            app.kept.core.ai.Online.now(context)
     }
 
     /**
