@@ -37,7 +37,7 @@ class ForegroundDrainer(
     private val ai: app.kept.core.ai.AiClient,
     private val photoNoteChanged: suspend (Long, String) -> Unit,
     private val db: KeptDatabase,
-    private val queue: JobQueue,
+    private val queue: ProcessingQueue,
     private val embedModelId: () -> String,
     private val scope: CoroutineScope,
     /**
@@ -67,7 +67,7 @@ class ForegroundDrainer(
 
     private suspend fun drain() {
         while (scope.isActive) {
-            val pause = pausedUntil - JobQueue.now()
+            val pause = pausedUntil - ProcessingQueue.now()
             if (pause > 0) { kotlinx.coroutines.delay(pause); consecutiveBusy = 0; _status.value = DrainerStatus(); continue }
             val job = queue.next(Job.Kind.EXTRACT)
             if (job == null) {
@@ -76,8 +76,8 @@ class ForegroundDrainer(
                 }
                 if (memoryDue == 0L) continue
                 _status.value = _status.value.copy(running = false, currentNoteId = null)
-                val extractWait = queue.earliestPending(Job.Kind.EXTRACT)?.let { it - JobQueue.now() } ?: 60_000
-                val wait = minOf(extractWait, memoryDue - JobQueue.now()).coerceIn(500, 60_000)
+                val extractWait = queue.earliestPending(Job.Kind.EXTRACT)?.let { it - ProcessingQueue.now() } ?: 60_000
+                val wait = minOf(extractWait, memoryDue - ProcessingQueue.now()).coerceIn(500, 60_000)
                 withTimeoutOrNull(wait) { queue.wake.filter { it == Job.Kind.EXTRACT || it == MEMORY_WAKE }.first() }
                 continue
             }
@@ -103,7 +103,7 @@ class ForegroundDrainer(
         } catch (e: CancellationException) {
             // App went to background mid-call: put the job back untouched (no attempt penalty).
             withContext(NonCancellable) {
-                db.jobs().finish(job.id, Job.State.PENDING, "interrupted", 0, JobQueue.now())
+                db.jobs().finish(job.id, Job.State.PENDING, "interrupted", 0, ProcessingQueue.now())
                 db.notes().setStatus(note.id, Note.Status.QUEUED)
             }
             throw e
@@ -157,7 +157,7 @@ class ForegroundDrainer(
 
 
     private suspend fun handleFailure(job: Job, note: Note, failure: AiFailure, msg: String) {
-        val now = JobQueue.now()
+        val now = ProcessingQueue.now()
         Log.w(TAG, "note ${note.id} attempt ${job.attempts}: $failure $msg")
         when (failure) {
             AiFailure.BUSY, AiFailure.POLICY -> {
@@ -208,7 +208,7 @@ class ForegroundDrainer(
 
     companion object {
         const val TAG = "KeptPipeline"
-        /** The [JobQueue.wake] kind for new memory extraction work. */
+        /** The [ProcessingQueue.wake] kind for new memory extraction work. */
         const val MEMORY_WAKE = "memory"
         const val PHOTO_MARK = "📷 "
         const val DOC_MARK = "📄 "

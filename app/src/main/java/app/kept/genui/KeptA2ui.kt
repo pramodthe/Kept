@@ -463,11 +463,11 @@ object KeptCatalog {
                 Header(Icons.Outlined.MonitorWeight, title ?: "Weight", null, T.violet)
                 if (latest == null) { Text("No weigh-ins yet. Say \"I weigh 72 kg\" to log one.", style = MaterialTheme.typography.bodyLarge, color = T.muted); return@Shell }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${app.kept.genui.HealthScreen.kg(latest)} kg", style = MaterialTheme.typography.headlineMedium)
+                    Text("${app.kept.genui.HealthSurface.kg(latest)} kg", style = MaterialTheme.typography.headlineMedium)
                     val parts = listOfNotNull(
                         target?.let { t -> val gap = latest - t
-                            if (kotlin.math.abs(gap) < 0.05) "At your ${app.kept.genui.HealthScreen.kg(t)} kg goal" else "${app.kept.genui.HealthScreen.kg(kotlin.math.abs(gap))} kg to your ${app.kept.genui.HealthScreen.kg(t)} kg goal" },
-                        change?.takeIf { rs.size >= 2 }?.let { c -> (if (c > 0) "+" else if (c < 0) "−" else "") + "${app.kept.genui.HealthScreen.kg(kotlin.math.abs(c))} kg since ${w["since"]}" },
+                            if (kotlin.math.abs(gap) < 0.05) "At your ${app.kept.genui.HealthSurface.kg(t)} kg goal" else "${app.kept.genui.HealthSurface.kg(kotlin.math.abs(gap))} kg to your ${app.kept.genui.HealthSurface.kg(t)} kg goal" },
+                        change?.takeIf { rs.size >= 2 }?.let { c -> (if (c > 0) "+" else if (c < 0) "−" else "") + "${app.kept.genui.HealthSurface.kg(kotlin.math.abs(c))} kg since ${w["since"]}" },
                     )
                     parts.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = T.muted) }
                 }
@@ -493,7 +493,7 @@ object KeptCatalog {
         }
     }
 
-    // ------------------------------------------------------------------ lab reports (laid out on the phone only; see LabScreen)
+    // ------------------------------------------------------------------ lab reports (laid out on the phone only; see LabSurface)
     @Composable private fun labColor(status: String?) = when (status) { "high" -> T.danger; "low" -> T.link; "in" -> T.mint; else -> T.muted }
     private fun labWord(status: String?) = when (status) { "high" -> "High"; "low" -> "Low"; "in" -> "In range"; else -> "No range" }
     private fun arrow(trend: String?) = when (trend) { "up" -> " ↑"; "down" -> " ↓"; else -> "" }
@@ -616,7 +616,7 @@ object KeptCatalog {
         }
     }
 
-    // ------------------------------------------------------------------ medicines (laid out on the phone only; see MedScreen)
+    // ------------------------------------------------------------------ medicines (laid out on the phone only; see MedSurface)
     /**
      * The user's medicines as printed on their prescriptions: name and strength, the directions, a bar of how much of the
      * last supply is left (worked out in code), the repeat date, and a button to be reminded to order it.

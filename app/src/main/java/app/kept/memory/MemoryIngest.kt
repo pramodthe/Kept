@@ -5,7 +5,7 @@ import app.kept.core.ai.AiFailure
 import app.kept.core.data.Note
 import app.kept.core.privacy.HealthWords
 import app.kept.pipeline.Chunker
-import app.kept.pipeline.JobQueue
+import app.kept.pipeline.ProcessingQueue
 import io.github.pramodthe.relatememory.ChatTurn
 import io.github.pramodthe.relatememory.ingestion.MemoryWriter
 import java.time.Instant
@@ -77,7 +77,7 @@ class MemoryIngest(
      */
     suspend fun noteReady(note: Note) = writing.withLock {
         val text = note.text.trim()
-        val hash = JobQueue.sha256(text)
+        val hash = ProcessingQueue.sha256(text)
         val old = index.forNote(note.id)
         if (old.isNotEmpty() && old.all { it.textHash == hash }) return@withLock
         if (old.isNotEmpty()) remove(note.id)

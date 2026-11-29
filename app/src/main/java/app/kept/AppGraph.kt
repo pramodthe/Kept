@@ -11,7 +11,7 @@ import app.kept.core.data.Note
 import app.kept.memory.scope
 import app.kept.pipeline.EmbedWorker
 import app.kept.pipeline.ForegroundDrainer
-import app.kept.pipeline.JobQueue
+import app.kept.pipeline.ProcessingQueue
 import app.kept.retrieval.AskEngine
 import app.kept.retrieval.GemmaEmbedder
 import app.kept.retrieval.HybridRanker
@@ -30,7 +30,7 @@ class AppGraph private constructor(val context: Context) {
     val cloudConfigured = (context.applicationContext as? KeptApplication)?.cloudConfigured == true
     val policy = app.kept.config.PolicyRepository(cloudConfigured)
     val ai = AiClient(cloudConfigured) { policy.current.models }
-    val queue = JobQueue(db)
+    val queue = ProcessingQueue(db)
     val embedder = GemmaEmbedder(context)
     val recorder = VoiceRecorder(context)
     val transcriber = Transcriber(context)

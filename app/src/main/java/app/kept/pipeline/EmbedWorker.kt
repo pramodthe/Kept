@@ -44,7 +44,7 @@ class EmbedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             } catch (e: Exception) {
                 Log.e(TAG, "embed failed for note ${job.noteId}", e)
                 if (job.attempts >= 3) g.queue.fail(job, "${e.javaClass.simpleName}: ${e.message}")
-                else g.queue.retryAt(job, JobQueue.now() + 30_000L * job.attempts, e.message)
+                else g.queue.retryAt(job, ProcessingQueue.now() + 30_000L * job.attempts, e.message)
             }
         }
         return Result.success()

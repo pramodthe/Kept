@@ -45,7 +45,7 @@ class OcrWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             } catch (e: Exception) {
                 Log.e(TAG, "OCR failed for note ${note.id}", e)
                 if (job.attempts >= 3) { g.queue.fail(job, e.message ?: "ocr failed"); g.db.notes().setStatus(note.id, Note.Status.FAILED) }
-                else g.queue.retryAt(job, JobQueue.now() + 10_000L * job.attempts, e.message)
+                else g.queue.retryAt(job, ProcessingQueue.now() + 10_000L * job.attempts, e.message)
             }
         }
         return Result.success()

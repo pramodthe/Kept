@@ -86,10 +86,10 @@ import app.kept.agent.device.DeviceTool
 import app.kept.agent.device.Tier
 import app.kept.agent.device.Understanding
 import app.kept.agent.general.GeneralAgent
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.KeptTokens
 import app.kept.core.ui.LocalTokens
 import app.kept.core.ui.softCard
-import app.kept.home.IconDisc
 import app.kept.home.Mascot
 import app.kept.notes.DocNames
 import java.time.format.DateTimeFormatter

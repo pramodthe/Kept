@@ -6,9 +6,9 @@ import app.kept.agent.Intent
 import app.kept.agent.device.DevicePlan
 import app.kept.agent.device.DeviceTool
 import app.kept.agent.device.Understanding
-import kotlinx.coroutines.delay
 import java.io.File
 import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 /**
  * B14 — device actions and routing (spec/agent-architecture.md §8). Nothing is executed: each request goes through

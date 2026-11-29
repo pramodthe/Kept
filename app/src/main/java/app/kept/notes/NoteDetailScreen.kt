@@ -59,13 +59,13 @@ import app.kept.AppGraph
 import app.kept.core.data.Note
 import app.kept.core.ui.EditSheet
 import app.kept.core.ui.Fur
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.LocalTokens
+import app.kept.core.ui.RoundButton
 import app.kept.core.ui.flatCard
 import app.kept.core.ui.pageWash
 import app.kept.core.ui.softCard
-import app.kept.home.IconDisc
 import app.kept.home.Mascot
-import app.kept.home.RoundButton
 import app.kept.home.noteTitle
 import app.kept.memory.FactWords
 import kotlinx.coroutines.launch

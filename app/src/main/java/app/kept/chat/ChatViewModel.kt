@@ -36,9 +36,9 @@ import app.kept.capture.PhotoSort
 import app.kept.core.time.WorldClock
 import app.kept.genui.Brief
 import app.kept.genui.GenUiEngine
-import app.kept.genui.HealthScreen
-import app.kept.genui.LabScreen
-import app.kept.genui.MedScreen
+import app.kept.genui.HealthSurface
+import app.kept.genui.LabSurface
+import app.kept.genui.MedSurface
 import app.kept.health.Health
 import app.kept.health.HealthMath
 import app.kept.health.HealthRequest
@@ -176,9 +176,9 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         val meds = runCatching { graph.medicines.current() }.getOrDefault(emptyList())
         if (meds.isEmpty() || !MedRules.asks(turn.question, meds.map { it.med.name })) return false
         Log.i(ROUTER, "\"${turn.question}\" → MEDICINES")
-        turn.pastReply = MedScreen.answer(meds, turn.question)
+        turn.pastReply = MedSurface.answer(meds, turn.question)
         turn.pastFoot = "Read from your prescriptions on this phone. Nothing was sent."
-        MedScreen.messages(meds)?.let { turn.screen = GenUiEngine.Screen(it) }
+        MedSurface.messages(meds)?.let { turn.screen = GenUiEngine.Screen(it) }
         return true
     }
 
@@ -198,22 +198,22 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
                     if (out == 0) "every result is inside the lab's range."
                     else "$out of ${latest.results.size} results are outside the lab's range. Tap one to see it over time."
                 turn.pastFoot = "Read from the report on this phone. Nothing was sent."
-                LabScreen.reportMessages(reports)?.let { turn.screen = GenUiEngine.Screen(it) }
+                LabSurface.reportMessages(reports)?.let { turn.screen = GenUiEngine.Screen(it) }
             }
             is LabRules.Ask.Test -> {
                 Log.i(ROUTER, "\"$q\" → LAB test ${ask.key}")
-                turn.pastReply = LabScreen.plainFacts(reports, ask.key)?.removeSuffix(" Ask your doctor what it means for you.")
+                turn.pastReply = LabSurface.plainFacts(reports, ask.key)?.removeSuffix(" Ask your doctor what it means for you.")
                 turn.pastFoot = "Read from your reports on this phone. Nothing was sent."
-                LabScreen.testMessages(reports, ask.key)?.let { turn.screen = GenUiEngine.Screen(it) }
+                LabSurface.testMessages(reports, ask.key)?.let { turn.screen = GenUiEngine.Screen(it) }
             }
             is LabRules.Ask.Explain -> {
                 Log.i(ROUTER, "\"$q\" → LAB explain ${ask.key}")
                 turn.status = "Explaining on this phone with Gemini Nano"
                 // Only on the phone: a lab result never goes to the cloud. The facts in the prompt come from the report.
-                val text = LabScreen.explainPrompt(reports, ask.key)?.let { prompt ->
+                val text = LabSurface.explainPrompt(reports, ask.key)?.let { prompt ->
                     runCatching { TextTask.clean(graph.ai.onDeviceText(prompt).value) }.getOrNull()?.takeIf { it.isNotBlank() }
                 }
-                turn.pastReply = text ?: LabScreen.plainFacts(reports, ask.key)
+                turn.pastReply = text ?: LabSurface.plainFacts(reports, ask.key)
                 turn.pastFoot = if (text != null) "Explained on this phone by Gemini Nano. Nothing was sent. Kept doesn't diagnose."
                     else "Gemini Nano wasn't available, so these are just the facts from your report."
             }
@@ -278,9 +278,9 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         when (req) {
             is HealthRequest.Query -> {
                 turn.status = "Adding up your logs on this phone"
-                h.text = graph.health.answer(req, withCard = HealthScreen.componentFor(req) != null)
+                h.text = graph.health.answer(req, withCard = HealthSurface.componentFor(req) != null)
                 // The matching health card under the answer, laid out on the phone.
-                HealthScreen.messages(graph, req)?.let { turn.screen = GenUiEngine.Screen(it) }
+                HealthSurface.messages(graph, req)?.let { turn.screen = GenUiEngine.Screen(it) }
             }
             is HealthRequest.Ask -> {
                 turn.status = "Reading your health log on this phone"
@@ -290,7 +290,7 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
             is HealthRequest.LogWeight -> {
                 h.weightId = graph.health.logWeight(req.kg)
                 h.text = "Logged ${HealthMath.fmt(req.kg)} kg for today."
-                HealthScreen.messages(graph, req)?.let { turn.screen = GenUiEngine.Screen(it) }
+                HealthSurface.messages(graph, req)?.let { turn.screen = GenUiEngine.Screen(it) }
             }
             is HealthRequest.LogFood -> {
                 turn.status = "Working out the calories"

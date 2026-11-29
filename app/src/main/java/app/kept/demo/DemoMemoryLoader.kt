@@ -3,7 +3,7 @@ package app.kept.demo
 import android.content.Context
 import app.kept.AppGraph
 import app.kept.core.data.Note
-import app.kept.spike.SpikeNotes
+import app.kept.demo.DemoNotes
 import java.time.LocalDate
 
 /**
@@ -13,7 +13,7 @@ import java.time.LocalDate
 object DemoMemoryLoader {
     suspend fun load(context: Context, graph: AppGraph): Int {
         // Idempotent: adds only the demo notes that are not already present (matched by text).
-        val notes = SpikeNotes.load(context).filter { graph.db.notes().idWithText(it.text.trim()) == null }
+        val notes = DemoNotes.load(context).filter { graph.db.notes().idWithText(it.text.trim()) == null }
         notes.forEach { n ->
             val kind = if (n.kind == "voice") Note.Kind.VOICE else Note.Kind.TEXT   // photo notes arrive with OCR on Day 5
             graph.notes.addText(n.text, LocalDate.parse(n.date), kind = kind)

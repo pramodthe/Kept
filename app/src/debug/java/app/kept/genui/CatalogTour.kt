@@ -31,12 +31,12 @@ object CatalogTour {
         health(graph, today)
         val labs = runCatching { graph.labs.all() }.getOrDefault(emptyList())
         val labNote = "Data from your lab reports in Documents. Laid out on this phone only."
-        app.kept.genui.LabScreen.reportMessages(labs)?.let { add("LabReport", labNote, screen = it) } ?: add("LabReport", "Not shown: no lab report on this phone.")
+        app.kept.genui.LabSurface.reportMessages(labs)?.let { add("LabReport", labNote, screen = it) } ?: add("LabReport", "Not shown: no lab report on this phone.")
         labs.lastOrNull()?.results?.firstOrNull { it.status != app.kept.health.LabParser.Status.IN_RANGE }?.let { r ->
-            app.kept.genui.LabScreen.testMessages(labs, r.key)?.let { add("LabTest", labNote, screen = it) }
+            app.kept.genui.LabSurface.testMessages(labs, r.key)?.let { add("LabTest", labNote, screen = it) }
         } ?: add("LabTest", "Not shown: no lab report on this phone.")
         val meds = runCatching { graph.medicines.current() }.getOrDefault(emptyList())
-        app.kept.genui.MedScreen.messages(meds)?.let { add("MedicineList", "Data from your prescriptions in Documents. Laid out on this phone only.", screen = it) }
+        app.kept.genui.MedSurface.messages(meds)?.let { add("MedicineList", "Data from your prescriptions in Documents. Laid out on this phone only.", screen = it) }
             ?: add("MedicineList", "Not shown: no prescription on this phone.")
     }
 
@@ -44,10 +44,10 @@ object CatalogTour {
     private val HEALTH = listOf("HealthToday", "MealList", "Macros", "HealthWeek", "WeightTrend")
 
     private suspend fun health(graph: AppGraph, today: LocalDate) {
-        val mealDay = app.kept.genui.HealthScreen.lastDayWithMeals(graph, today) ?: today
+        val mealDay = app.kept.genui.HealthSurface.lastDayWithMeals(graph, today) ?: today
         for (c in HEALTH) {
             val day = if (c == "MealList" || c == "Macros" || c == "HealthToday") mealDay else today
-            val msgs = runCatching { app.kept.genui.HealthScreen.messages(graph, c, day, today) }.getOrNull()
+            val msgs = runCatching { app.kept.genui.HealthSurface.messages(graph, c, day, today) }.getOrNull()
             val when_ = when (day) { today -> "today"; today.minusDays(1) -> "yesterday"; else -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.UK)) }
             if (msgs != null) add(c, "Data from your health log, $when_. Laid out on this phone only.", screen = msgs)
             else add(c, "Not shown: couldn't read the health log.")

@@ -39,8 +39,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.kept.home.IconDisc
-import app.kept.home.RoundButton
+import app.kept.core.ui.IconDisc
+import app.kept.core.ui.RoundButton
 
 /*
  * The grouped-list language used across Kept (Home, You, To-dos, Documents): white rounded groups, rows with a

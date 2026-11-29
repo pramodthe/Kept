@@ -1,8 +1,8 @@
-package app.kept.data
+package app.kept.core.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.kept.pipeline.JobQueue
+import app.kept.pipeline.ProcessingQueue
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,7 +31,7 @@ class DatabaseTest {
     }
 
     @Test fun dedupeKeyMakesEnqueueIdempotentAndRecoveryResetsRunning() = runTest {
-        val q = JobQueue(db)
+        val q = ProcessingQueue(db)
         val id = note("Call Mum on Thursday")
         val n = db.notes().get(id)!!
         q.enqueueExtract(n); q.enqueueExtract(n)

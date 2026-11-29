@@ -91,6 +91,7 @@ import app.kept.chat.HealthTurn
 import app.kept.core.data.FoodEntry
 import app.kept.core.data.HealthProfile
 import app.kept.core.ui.Fur
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.LocalTokens
 import app.kept.core.ui.SoftField
 import app.kept.core.ui.SubpageBar
@@ -101,7 +102,6 @@ import app.kept.health.FoodCheck
 import app.kept.health.Health
 import app.kept.health.HealthAnswers.n
 import app.kept.health.HealthMath
-import app.kept.home.IconDisc
 import app.kept.home.MOVE_GOAL_KCAL
 import app.kept.home.Mascot
 import java.io.File
@@ -175,10 +175,10 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
         if (explaining) return
         explaining = true
         scope.launch {
-            val text = app.kept.genui.LabScreen.explainPrompt(labs, key)?.let { p ->
+            val text = app.kept.genui.LabSurface.explainPrompt(labs, key)?.let { p ->
                 runCatching { app.kept.agent.tasks.TextTask.clean(graph.ai.onDeviceText(p).value) }.getOrNull()?.takeIf { it.isNotBlank() }
             }
-            explanation = key to (text ?: app.kept.genui.LabScreen.plainFacts(labs, key).orEmpty())
+            explanation = key to (text ?: app.kept.genui.LabSurface.plainFacts(labs, key).orEmpty())
             explaining = false
         }
     }
@@ -267,12 +267,12 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
                 val screens by produceState(emptyList<List<String>>(), page, weights.size, labs) {
                     value = when (page) {
                         // Nothing logged yet today: the latest day that has meals, labelled with its day.
-                        "nutrition" -> (if (meals.isNotEmpty()) today else app.kept.genui.HealthScreen.lastDayWithMeals(graph, today) ?: today).let { d ->
-                            listOf(app.kept.genui.HealthScreen.messages(graph, "Macros", d, today), app.kept.genui.HealthScreen.messages(graph, "MealList", d, today))
+                        "nutrition" -> (if (meals.isNotEmpty()) today else app.kept.genui.HealthSurface.lastDayWithMeals(graph, today) ?: today).let { d ->
+                            listOf(app.kept.genui.HealthSurface.messages(graph, "Macros", d, today), app.kept.genui.HealthSurface.messages(graph, "MealList", d, today))
                         }
-                        "weight" -> listOf(app.kept.genui.HealthScreen.messages(graph, "WeightTrend", today))
-                        "meds" -> listOfNotNull(app.kept.genui.MedScreen.messages(meds))
-                        else -> listOfNotNull(app.kept.genui.LabScreen.reportMessages(labs))
+                        "weight" -> listOf(app.kept.genui.HealthSurface.messages(graph, "WeightTrend", today))
+                        "meds" -> listOfNotNull(app.kept.genui.MedSurface.messages(meds))
+                        else -> listOfNotNull(app.kept.genui.LabSurface.reportMessages(labs))
                     }
                 }
                 screens.forEach { msgs ->
@@ -300,7 +300,7 @@ fun HealthScreen(graph: AppGraph, onBack: (() -> Unit)?, onLedger: () -> Unit, s
                 val name = labs.lastOrNull()?.results?.firstOrNull { it.key == key }?.name ?: "Result"
                 if (labs.flatMap { it.results }.none { it.key == key }) return@Column
                 SubpageBar("Blood tests", onBack = { open = "labs" })
-                val msgs = remember(labs, key) { app.kept.genui.LabScreen.testMessages(labs, key) }
+                val msgs = remember(labs, key) { app.kept.genui.LabSurface.testMessages(labs, key) }
                 msgs?.let { m ->
                     androidx.compose.runtime.key(m) {
                         app.kept.genui.KeptSurfaceHost(m, onEvent = { e -> if (e.type == "lab_explain") explain(key) })

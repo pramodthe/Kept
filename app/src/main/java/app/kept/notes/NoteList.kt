@@ -53,11 +53,11 @@ import app.kept.core.data.Note
 import app.kept.core.data.NoteRow
 import app.kept.core.ui.ActionPill
 import app.kept.core.ui.Fur
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.KeptTokens
 import app.kept.core.ui.LocalTokens
 import app.kept.core.ui.flatCard
 import app.kept.core.ui.pageWash
-import app.kept.home.IconDisc
 import app.kept.home.shortNoteTitle
 import java.io.File
 import java.time.Instant

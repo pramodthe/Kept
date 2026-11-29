@@ -70,6 +70,7 @@ import app.kept.AppGraph
 import app.kept.chat.ConversationStore
 import app.kept.core.ai.ModelDownloader
 import app.kept.core.ui.Fur
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.InkPill
 import app.kept.core.ui.LocalTokens
 import app.kept.core.ui.SoftField
@@ -77,7 +78,6 @@ import app.kept.core.ui.flatCard
 import app.kept.core.ui.pageWash
 import app.kept.core.ui.softCard
 import app.kept.demo.DemoMemoryLoader
-import app.kept.home.IconDisc
 import app.kept.home.Mascot
 import com.google.firebase.ai.DownloadStatus
 import java.io.File
@@ -322,8 +322,10 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
                 YouStatus("Organising notes", "Runs in the background on this phone", drainer.lastError ?: "no problems", drainer.lastError == null)
                 if (!fgInstalled) YouRow(Icons.Outlined.TaskAlt, t.mint, "Add the FunctionGemma model", "Mobile Actions .litertlm from Hugging Face (Gemma terms). Phone commands work without it.",
                     { fgImport.launch(arrayOf("*/*")) })
-                YouRow(Icons.Outlined.TaskAlt, t.amber, "Load Maya's demo memory", "40 synthetic notes from the demo persona, organised on this phone", onDemo)
-                YouRow(Icons.Outlined.Science, t.muted, "Model lab", "Benchmarks and model checks", onLab, last = true)
+                YouRow(Icons.Outlined.TaskAlt, t.amber, "Load Maya's demo memory", "40 synthetic notes from the demo persona, organised on this phone", onDemo,
+                    last = !app.kept.DebugHooks.HAS_LAB)
+                // Only debug builds carry the benchmarks.
+                if (app.kept.DebugHooks.HAS_LAB) YouRow(Icons.Outlined.Science, t.muted, "Model lab", "Benchmarks and model checks", onLab, last = true)
             }
         }
         Row(Modifier.fillMaxWidth().flatCard(t).clickable(role = Role.Button) { confirm = true }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {

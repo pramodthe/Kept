@@ -20,7 +20,7 @@ data class Part(val id: String, val component: String, val path: String?, val ti
  * Turns the parts of a card and their data into A2UI v0.9 messages for Kept's component catalogue.
  *
  * The phone owns the data and lays the card out itself: a part only refers to a record in a [Dataset]. Used for
- * health, lab-report and medicine cards ([HealthScreen], [LabScreen], [MedScreen]).
+ * health, lab-report and medicine cards ([HealthSurface], [LabSurface], [MedSurface]).
  */
 object GenUiEngine {
     /** A card ready to draw: its A2UI messages, in order. */

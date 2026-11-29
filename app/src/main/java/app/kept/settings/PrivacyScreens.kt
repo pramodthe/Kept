@@ -49,12 +49,12 @@ import app.kept.core.data.LedgerItem
 import app.kept.core.privacy.leakedChars
 import app.kept.core.ui.Fur
 import app.kept.core.ui.GroupTitle
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.LocalTokens
 import app.kept.core.ui.PageHeader
 import app.kept.core.ui.flatCard
 import app.kept.core.ui.pageWash
 import app.kept.core.ui.softCard
-import app.kept.home.IconDisc
 import java.text.DateFormat
 import java.util.Date
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
+import app.kept.demo.DemoNotes
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder.EmbeddingType
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder.TextFormatContext
@@ -16,12 +17,12 @@ import com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse
 import com.google.mlkit.genai.speechrecognition.speechRecognizerOptions
 import com.google.mlkit.genai.speechrecognition.speechRecognizerRequest
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.sqrt
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Day-1 spikes 5.2 (STT), 5.3 (embedder), 5.4 (vector search). Results go to Logcat (tag KeptBench)
@@ -229,7 +230,7 @@ class Day1Spikes(val context: Context, val log: (String) -> Unit) {
             fun vec(text: String, ctx: TextFormatContext) = e.embed(text, ctx).embeddingResult().embeddings().first().floatEmbedding()
 
             // Latency: 20 runs on a typical chunk (first run = cold).
-            val notes = SpikeNotes.load(context)
+            val notes = DemoNotes.load(context)
             val sample = notes.first().text
             val times = (1..20).map { val s = SystemClock.elapsedRealtime(); vec(sample, doc("none")); SystemClock.elapsedRealtime() - s }
             val full = vec(sample, doc("none"))

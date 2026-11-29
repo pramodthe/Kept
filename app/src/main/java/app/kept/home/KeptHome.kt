@@ -49,7 +49,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,6 +57,7 @@ import app.kept.R
 import app.kept.core.data.Note
 import app.kept.core.data.NoteRow
 import app.kept.core.ui.HighlightedWords
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.LocalTokens
 import app.kept.core.ui.softCard
 import app.kept.notes.PhotoView
@@ -142,33 +142,6 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(label: String, i
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, tint = fg, modifier = Modifier.requiredSize(22.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1, softWrap = false)
-    }
-}
-
-// ---------------------------------------------------------------- shared bits
-
-@Composable
-fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val t = LocalTokens.current
-    Box(Modifier.size(48.dp).clip(CircleShape).background(t.card).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = t.text, modifier = Modifier.size(22.dp))
-    }
-}
-
-@Composable
-fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
-    val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-        if (action != null) Text(action, style = MaterialTheme.typography.bodyMedium, color = t.muted, modifier = Modifier.clickable(role = Role.Button, onClick = onAction))
-    }
-}
-
-/** A coloured icon circle, the way the references mark each kind of thing. */
-@Composable
-fun IconDisc(icon: ImageVector, tint: Color, size: Dp = 44.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.48f))
     }
 }
 

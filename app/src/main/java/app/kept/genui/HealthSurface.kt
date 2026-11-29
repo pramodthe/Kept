@@ -3,10 +3,6 @@ package app.kept.genui
 import app.kept.AppGraph
 import app.kept.health.HealthMath
 import app.kept.health.HealthRequest
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -14,6 +10,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * The screen under a health answer in Ask: one of the health components from Kept's catalogue (HealthToday, MealList,
@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  * Laid out on the phone only: the layout is picked from the kind of question, so cloud Gemini never sees that a health
  * screen exists, let alone its values (health data never leaves the phone).
  */
-object HealthScreen {
+object HealthSurface {
     private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
     private val WEEKDAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
     private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.UK)

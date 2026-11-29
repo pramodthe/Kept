@@ -30,9 +30,6 @@ import app.kept.home.TABS_MAIN
 import app.kept.notes.NoteDetailScreen
 import app.kept.settings.ActionsScreen
 import app.kept.settings.LedgerScreen
-import app.kept.spike.Day1Spikes
-import app.kept.spike.SpikeRunner
-import app.kept.ui.SpikeLab
 import com.google.firebase.ai.OnDeviceModelOption
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -167,7 +164,7 @@ class MainActivity : ComponentActivity() {
                                 onConsumed = { attachRequest.value = null; listenRequest.value = false; typeRequest.value = false },
                                 )
                         }
-                        "lab" -> SpikeLab(remember { SpikeRunner(log) }, remember { Day1Spikes(applicationContext, log) }, cloud, labLines, autoSpike, autoOption)
+                        "lab" -> DebugHooks.Lab(applicationContext, cloud, labLines, log, autoSpike, autoOption)
                         else -> {
                             val notes by graph.db.notes().timeline().collectAsState(initial = emptyList())
                             val outstanding by graph.db.jobs().observeOutstanding().collectAsState(initial = 0)

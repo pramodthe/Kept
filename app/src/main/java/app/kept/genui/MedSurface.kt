@@ -14,7 +14,7 @@ import kotlinx.serialization.json.put
  * is left (worked out in code), and the repeat date. Built on the phone; never laid out by the cloud. Only what the
  * prescription says: no advice about what a medicine is for or how to take it differently.
  */
-object MedScreen {
+object MedSurface {
     private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
     private val REMIND = DateTimeFormatter.ofPattern("d MMMM", Locale.UK)
 

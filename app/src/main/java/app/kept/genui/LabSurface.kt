@@ -13,7 +13,7 @@ import kotlinx.serialization.json.put
  * outside the range first) and LabTest (one test: the latest value against the lab's range, and every earlier value).
  * Built on the phone from [LabReports]; like health, never laid out by the cloud.
  */
-object LabScreen {
+object LabSurface {
     private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
     private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
     /** Under a bar: the month over the year ("Sep" / "2026"), so four or more reports fit side by side. */

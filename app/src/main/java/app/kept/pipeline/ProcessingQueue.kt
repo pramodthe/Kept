@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.SharedFlow
  * Durable job queue over the Job table (R3, design.md §5.4). Jobs survive process death; a unique
  * dedupe key (kind + note + content hash + version) makes enqueueing idempotent.
  */
-class JobQueue(private val db: KeptDatabase) {
+class ProcessingQueue(private val db: KeptDatabase) {
 
     private val _wake = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Emits a job kind whenever new work of that kind is enqueued. */

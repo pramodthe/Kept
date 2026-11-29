@@ -71,14 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.kept.AppGraph
+import app.kept.core.ui.IconDisc
 import app.kept.core.ui.LocalTokens
+import app.kept.core.ui.RoundButton
 import app.kept.core.ui.UndoBar
 import app.kept.core.ui.softCard
 import app.kept.home.AttachButton
-import app.kept.home.IconDisc
 import app.kept.home.Mascot
 import app.kept.home.PhotoTaker
-import app.kept.home.RoundButton
 import app.kept.home.rememberPhotoTaker
 import app.kept.notes.dayLabel
 import app.kept.retrieval.Citation
