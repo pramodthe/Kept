@@ -71,10 +71,15 @@ class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync
             .firstOrNull()?.get("n")?.let { (it as Number).toInt() } ?: 0
     }.getOrDefault(0)
 
-    /** The people memory knows by name, most recently added first (for the home screen). Empty if none. */
+    /**
+     * The people memory knows by name, most recently added first (for the home screen and Ask's suggestions). Names a
+     * small model learned from a sentence's opening verb are tidied ("Paid Priya" is Priya, "Told" is no one), and each
+     * person comes once. Empty if none.
+     */
     suspend fun people(): List<String> = runCatching {
         memory.use { m -> m.client.db.run("MATCH (e:Entity {user_id: ${'$'}user}) WHERE e.type = 'PERSON' AND e.key <> 'user' RETURN e.name AS name ORDER BY e.created_at DESC", "user" to KeptMemory.USER) }
-            .mapNotNull { it["name"]?.toString() }
+            .mapNotNull { it["name"]?.toString()?.let { n -> app.kept.core.privacy.NameSpotter.tidy(n, "person") } }
+            .distinctBy { it.lowercase() }
     }.getOrDefault(emptyList())
 
     /**
