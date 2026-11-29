@@ -59,8 +59,10 @@ class MemoryAgent(
                 null
             }
             if (reply != null && !AskEngine.declined(reply.text)) return reply
-            // Failed or found nothing: this turn leaves the chat, and the phone's model answers with everything memory has.
-            if (reply != null) discard(reply.savedIds) else dropUnanswered(q)
+            // Found nothing: the turn leaves the chat, and the notes answer (the phone's small model, with the same
+            // memory minus nothing the cloud couldn't see, has never found more). Failed: the phone's model answers.
+            if (reply != null) { discard(reply.savedIds); return reply.copy(savedIds = emptyList()) }
+            dropUnanswered(q)
         }
         val reply = try {
             run(q, phone, tools = false)

@@ -53,7 +53,10 @@ class PrivateModel(
 
     override fun generateContent(request: LlmRequest, stream: Boolean): Flow<LlmResponse> = flow {
         val at = System.currentTimeMillis()
-        val sealer = Sealer(scope(), guard)
+        val started = System.nanoTime()
+        val names = scope()
+        val scoped = (System.nanoTime() - started) / 1e9
+        val sealer = Sealer(names, guard)
         val sealed = try {
             sealer.seal(request)
         } catch (e: Blocked) {
@@ -63,15 +66,18 @@ class PrivateModel(
         }
         val id = ledger.insert(LedgerItem(at = at, feature = FEATURE, consentLevel = "answer_fallback", model = name,
             payloadText = sealer.sent, payloadBytes = sealer.sent.length, responseBytes = 0, assertionReportJson = sealer.report, status = "pending"))
-        log("cloud request (ADK): ${sealer.tokens.size} name(s) hidden, " +
+        val sealing = (System.nanoTime() - started) / 1e9
+        log("cloud request (ADK): ${sealer.tokens.size} name(s) hidden in %.1f s (scope of ${names.size} read in %.1f s; ${sealer.partCount} part(s)), ".format(sealing, scoped) +
             "${request.config.tools.orEmpty().sumOf { it.functionDeclarations.orEmpty().size }} tool(s) offered")
         var failure: Exception? = null
         for ((i, model) in models.withIndex()) {
             try {
+                val asked = System.nanoTime()
                 val replies = model.generateContent(sealed, stream).toList()
+                val answering = (System.nanoTime() - asked) / 1e9
                 ledger.finalize(id, "sent", sealer.sent, replies.sumOf { it.content?.text()?.length ?: 0 }, model.name)
                 // What came back, without its words: tool calls by name, text length, why the model stopped.
-                log("cloud reply (ADK): " + replies.joinToString(" | ") { r ->
+                log("cloud reply (ADK) in %.1f s: ".format(answering) + replies.joinToString(" | ") { r ->
                     val calls = r.content?.parts.orEmpty().mapNotNull { it.functionCall?.name }
                     "calls=$calls text=${r.content?.text()?.length ?: 0} finish=${r.finishReason} error=${r.errorCode ?: "-"} ${r.errorMessage?.take(80) ?: ""}"
                 })
@@ -125,6 +131,8 @@ private class Sealer(private val scope: List<ScopeEntity>, private val guard: He
     private val parts = mutableListOf<String>()
     private val reports = mutableListOf<String>()
 
+    /** How many text parts were sealed. */
+    val partCount: Int get() = parts.size
     /** Everything that leaves the phone, part by part, for the ledger. */
     val sent: String get() = parts.joinToString("\n\n")
     /** The leak checks' findings for every part (empty lists when they passed). */

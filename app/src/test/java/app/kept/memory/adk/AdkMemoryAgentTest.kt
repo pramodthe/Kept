@@ -38,4 +38,11 @@ class AdkMemoryAgentTest {
         assertEquals(emptyList<com.google.adk.kt.types.Tool>(), last.config.tools.orEmpty())
         assertEquals(com.google.adk.kt.types.FunctionCallingConfigMode.NONE, last.config.toolConfig?.functionCallingConfig?.mode)
     }
+
+    @Test fun aTurnIsLearnedFromOnlyWhenItTellsSomething() {
+        listOf("Who is Daniel?", "Hi what is my name", "What did I buy at Argos? And how much?", "Tell me about Priya", "Thanks!")
+            .forEach { assertEquals(it, false, AdkMemoryAgent.tells(it)) }
+        listOf("I moved to Osaka last week. Where do I live now?", "Remember that Anna lives in Lisbon", "My sister is called Anna")
+            .forEach { assertEquals(it, true, AdkMemoryAgent.tells(it)) }
+    }
 }
