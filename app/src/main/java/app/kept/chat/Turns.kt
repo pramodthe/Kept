@@ -22,6 +22,8 @@ import java.io.File
 class Turn(val question: String, photo: String? = null, val at: Long = System.currentTimeMillis()) {
     /** A photo the user added (shown in their bubble); moves with the file when a meal goes to the food folder. */
     var photo by mutableStateOf(photo)
+    /** The device agent's question this message answers ("What time?"), if it is a reply to one. */
+    var answersQuestion: String? = null
     /** The Home suggestion this turn came from: marked done when the user confirms (Cancel keeps the suggestion). */
     var briefKey: String? = null
     /** Told, not asked: what Kept kept. */

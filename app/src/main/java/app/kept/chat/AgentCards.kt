@@ -341,7 +341,11 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan
             when (r) {
                 is GeneralAgent.Reply.Text -> {
                     Text(r.text, style = MaterialTheme.typography.bodyLarge)
-                    Meta(if (r.by == "clock") "From this phone's clock · nothing sent" else "Answered on this phone by Gemini Nano · not from your notes")
+                    Meta(when (r.by) {
+                        "clock" -> "From this phone's clock · nothing sent"
+                        "agenda" -> "From your to-dos and documents · on this phone"
+                        else -> "Answered on this phone by Gemini Nano · not from your notes"
+                    })
                 }
                 GeneralAgent.Reply.NeedsWeb -> if (g.web == null) Text("That needs today's information from the web.", style = MaterialTheme.typography.bodyLarge)
                 is GeneralAgent.Reply.Web -> {}

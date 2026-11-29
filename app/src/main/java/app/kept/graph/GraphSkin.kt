@@ -48,7 +48,6 @@ object GraphSkin {
           b.onclick = function () {
             var open = document.documentElement.classList.toggle("kept-filters-open");
             b.setAttribute("aria-pressed", String(open));
-            b.setAttribute("aria-label", open ? "Hide filters and the legend" : "Show filters and the legend");
           };
           search.insertAdjacentElement("afterend", b);
         })();
