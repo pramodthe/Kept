@@ -131,17 +131,44 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         // A short reply to the device agent's question finishes that request ("Set an alarm" → "What time?" → "6:30").
         val waiting = turns.lastOrNull()?.device?.takeIf { it.understanding is Understanding.Clarify && it.result == null }
         val answersDevice = force == null && waiting != null && question.split(Regex("\\s+")).size <= 8 && !question.endsWith("?") &&
-            DeviceRules.parse(question) == null && !Agent.looksLikeAction(question)
+            DeviceRules.parse(question) == null && !Agent.looksLikeAction(question) && !app.kept.agent.Agenda.asks(question)
         val forced = force ?: Intent.DEVICE.takeIf { answersDevice }
+        // A date or time right after a to-do preview that has none ("Set a reminder to visit the doctor" → "4 December")
+        // dates that preview: the request is planned again with it, and the first preview is replaced.
+        val untimed = turns.lastOrNull()?.takeIf { t -> t.done == null && (t.agent as? app.kept.agent.tasks.AgentOutcome.Preview)
+            ?.let { it.tool == app.kept.agent.tasks.Tool.ADD_ACTION && it.args.dueAt == null } == true }
+        val datesTodo = force == null && !answersDevice && untimed != null && question.split(Regex("\\s+")).size <= 6 &&
+            !question.endsWith("?") && app.kept.core.time.DateResolver.resolve(question) != null
         val request = if (answersDevice) "${waiting!!.request} $question" else question
         val turn = Turn(question)
+        // The question this reply answers: if the device agent asks it again, it stops asking (see device()).
+        if (answersDevice) turn.answersQuestion = (waiting!!.understanding as? Understanding.Clarify)?.question
         turns += turn
         launch(turn) {
             turn.status = "Working out what you need, on this phone"
             val pin = focus
-            val handled = forced == null && (textTask(turn, pin) || medicines(turn) || labs(turn))
+            if (datesTodo) {
+                untimed!!.agent = null
+                untimed.done = "Replaced below, with the date."
+                keptAction(turn, "${untimed.question} $question")
+                return@launch
+            }
+            val handled = forced == null && (agenda(turn) || textTask(turn, pin) || medicines(turn) || labs(turn))
             if (!handled) route(turn, request, forced, allowSave, pin)
         }
+        return true
+    }
+
+    // "Show my reminders", "upcoming medical reminder": what's coming up, from Kept's own to-dos and documents, on the phone.
+    private suspend fun agenda(turn: Turn): Boolean {
+        if (!app.kept.agent.Agenda.asks(turn.question)) return false
+        Log.i(ROUTER, "\"${turn.question}\" → AGENDA (rules)")
+        turn.status = "Looking at your to-dos and documents, on this phone"
+        val now = java.time.LocalDateTime.now()
+        val items = app.kept.agent.Agenda.items(graph.db.actions().open(), graph.db.docs().stored(), now)
+        val g = GeneralTurn(turn.question)
+        turn.general = g
+        g.reply = GeneralAgent.Reply.Text(app.kept.agent.Agenda.answer(items, now), cloud = false, by = "agenda")
         return true
     }
 
@@ -246,7 +273,13 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         if (all.size == 1) {
             val d = DeviceTurn(request)
             turn.device = d
-            show(d, withLastAnswer(all[0].second, turn))
+            var u = withLastAnswer(all[0].second, turn)
+            // The reply didn't help ("4 December" to "What time?"): asking the same question again would trap every
+            // later message in it. Say what's missing once, and let the next message start fresh.
+            if (u is Understanding.Clarify && u.question == turn.answersQuestion)
+                u = Understanding.NotUnderstood("I still couldn't tell from that. Say the whole request again with what's missing, " +
+                    "for example \"remind me to see the doctor on 4 December at 9am\"")
+            show(d, u)
             return
         }
         // Several commands in one message: each gets its own card and runs in order. Harmless steps run at once; after
@@ -321,10 +354,10 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     // A to-do or reminder: a preview to confirm. False when the agent says it is a question for memory after all.
-    private suspend fun keptAction(turn: Turn): Boolean {
+    private suspend fun keptAction(turn: Turn, request: String = turn.question): Boolean {
         turn.status = "Understanding the request on this phone"
         val a = try {
-            graph.agent.plan(turn.question)
+            graph.agent.plan(request)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
