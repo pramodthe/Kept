@@ -574,7 +574,11 @@ app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (
   agent/device/          phone actions: DeviceTools (registry, tiers), DeviceRules, DeviceValidator, DeviceExecutor,
                          DeviceAgent, FunctionGemma (LiteRT-LM)
   memory/                relate-memory: the one memory file, KeptChatModel (Gemini Nano, or cloud Gemini with names
-                         hidden), MemoryAgent (Ask's tool-calling agent), note ingestion, Cypher queries
+                         hidden, through MemoryModels), MemoryAgent (cloud on ADK, or Nano on the phone), Cypher queries
+  memory/sources/        the context graph's sources: Connector, SourceSync (save, forget, learn a part at a time),
+                         notes and documents, calendar and starred contacts (Settings switches), the learning job
+  memory/adk/            Ask's memory agent on Google ADK with relate-memory's RelateMemoryService; PrivateModel
+                         (names hidden, health left out, ledger); find_documents
   chat/                  the assistant: ChatViewModel (each message to the right agent), AskScreen (layout only),
                          the turn cards, the saved conversation
   retrieval/             hybrid ranker over note pieces, AskEngine, answer verifier, DocFinder (typed document retrieval)
