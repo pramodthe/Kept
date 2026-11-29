@@ -153,7 +153,7 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
                 keptAction(turn, "${untimed.question} $question")
                 return@launch
             }
-            val handled = forced == null && (agenda(turn) || textTask(turn, pin) || medicines(turn) || labs(turn))
+            val handled = forced == null && (agenda(turn) || whoIs(turn) || textTask(turn, pin) || medicines(turn) || labs(turn))
             if (!handled) route(turn, request, forced, allowSave, pin)
         }
         return true
@@ -169,6 +169,18 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         val g = GeneralTurn(turn.question)
         turn.general = g
         g.reply = GeneralAgent.Reply.Text(app.kept.agent.Agenda.answer(items, now), cloud = false, by = "agenda")
+        return true
+    }
+
+    // "Who is Priya?": what memory knows about a person, straight from the graph on the phone (no model, nothing sent).
+    private suspend fun whoIs(turn: Turn): Boolean {
+        val name = app.kept.memory.WhoIs.asks(turn.question) ?: return false
+        turn.status = "Looking in your memory, on this phone"
+        val text = graph.noteMemory.whoIs(name) ?: return false
+        Log.i(ROUTER, "\"${turn.question}\" → WHO_IS (graph)")
+        val g = GeneralTurn(turn.question)
+        turn.general = g
+        g.reply = GeneralAgent.Reply.Text(text, cloud = false, by = "memory")
         return true
     }
 
