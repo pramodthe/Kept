@@ -2,6 +2,7 @@ package app.kept.memory
 
 import android.util.Log
 import app.kept.core.privacy.HealthWords
+import app.kept.memory.adk.AdkMemoryAgent
 import app.kept.retrieval.AskAgent
 import app.kept.retrieval.AskEngine
 import app.kept.retrieval.ToolUse
@@ -9,27 +10,28 @@ import io.github.pramodthe.relatememory.agent.Agent
 import kotlinx.coroutines.CancellationException
 
 /**
- * Answers Ask's memory questions with the memory library's own agent, as the library's demo app does: the model reads
- * what memory picked for the question, may call memory tools (find an entity, follow its facts, search past
- * messages…) for up to three rounds, then answers. The library saves the question and the answer to the "chat"
- * conversation and records a reasoning trace: every tool call, the facts it used and the entities it touched.
+ * Answers Ask's memory questions.
  *
- * The agent runs one of two ways:
- * - in the cloud, with the tools: cloud Gemini, with every name hidden and anything from health notes left out
- *   ([HealthGuard]);
- * - on the phone, without tools: Gemini Nano answers from what memory picked. Used for a question that mentions
- *   health, when the user keeps organising on the phone, and when the cloud agent found nothing (it can't see health
- *   notes, so the phone's model gets a turn with everything memory has).
+ * Two ways:
+ * - in the cloud, with tools: a Google ADK agent with relate-memory as its memory ([AdkMemoryAgent]). Cloud Gemini
+ *   sees every name hidden and nothing from health sources; the turn is saved and learned from, and recorded as a
+ *   reasoning trace.
+ * - on the phone, without tools: Gemini Nano answers from what memory picked (relate-memory's own agent). Used for a
+ *   question that mentions health, when the user keeps everything on the phone, and when the cloud agent failed or
+ *   found nothing (it can't see health sources, so the phone's model gets a turn with everything memory has). Its
+ *   turns are saved, not learned from.
  *
- * @param cloud The model for the cloud agent: a [KeptChatModel] made with `agent = true`, used for nothing else.
+ * @param cloud The cloud agent.
  * @param phone The model for the phone agent: a [KeptChatModel] that always runs on the phone.
+ * @param names Checks a question's names on the phone before it goes to the cloud (see [KeptChatModel.checkNames]).
  * @param healthSessions Returns the memory conversations of sources about health, whose words must not reach the cloud.
  * @param inCloud Read on every question: true if the user lets Kept use cloud Gemini with names hidden.
  */
 class MemoryAgent(
     private val memory: KeptMemory,
-    private val cloud: KeptChatModel,
+    private val cloud: AdkMemoryAgent,
     private val phone: KeptChatModel,
+    private val names: KeptChatModel,
     private val healthSessions: suspend () -> List<String>,
     private val inCloud: () -> Boolean,
 ) : AskAgent {
@@ -77,12 +79,12 @@ class MemoryAgent(
     }
 
     private suspend fun inTheCloud(question: String): AskAgent.Reply {
-        // Before anything is saved: what came from health notes is known, and the phone has checked the question's names.
+        // Before anything is saved or sent: what came from health sources is known, and the phone has checked the names.
         val health = runCatching { memory.use { m -> HealthGuard.load(m, healthSessions()) } }
             .onFailure { Log.w(KeptMemory.TAG, "couldn't read the health notes; leaving out health words only", it) }
             .getOrDefault(HealthGuard.WORDS_ONLY)
-        cloud.prepare(question, health)
-        return run(question, cloud, tools = true)
+        names.checkNames(question)
+        return cloud.ask(question, health)
     }
 
     private suspend fun run(question: String, llm: KeptChatModel, tools: Boolean): AskAgent.Reply = memory.use { m ->

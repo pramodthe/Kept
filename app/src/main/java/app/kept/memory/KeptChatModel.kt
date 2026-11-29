@@ -36,9 +36,6 @@ import kotlinx.serialization.json.JsonObject
  *     up, e.g. 0 for a call the user is waiting on, 6 for a batch.
  * @param cloudModel The cloud model for memory's calls, e.g. `{ "gemini-3.8-flash" }`; null uses the app's usual one.
  * @param trace Debug only: log what each cloud request carried besides the fixed instructions. Never set in the app.
- * @param agent True for the model that drives Ask's memory agent: every cloud call it makes then goes through
- *     [HealthGuard] and the names checked in [prepare]. Give the agent its own instance, so its failures and the
- *     extraction queue's are not mixed up.
  */
 class KeptChatModel(
     private val ai: AiClient,
@@ -49,7 +46,6 @@ class KeptChatModel(
     private val patience: Int = 0,
     private val trace: Boolean = false,
     private val cloudModel: () -> String? = { null },
-    private val agent: Boolean = false,
 ) : ChatModel {
     /** Where memory's LLM calls run. */
     enum class Where { ON_DEVICE, CLOUD }
@@ -79,14 +75,6 @@ class KeptChatModel(
         val extraction = temperature == 0.0 && rest.size == 1 && "\"relations\"" in system && "\"entities\"" in system
         lastFailure = null
         val route = if (kotlin.coroutines.coroutineContext[OnDeviceOnly] != null) Where.ON_DEVICE else where()
-        // The memory agent: every cloud call (a step choosing a tool, the answer after the last round, a summary of
-        // the chat) leaves out what came from health notes. On the phone the tools are left out and the model answers
-        // from what it was given: Gemini Nano has no tool calling.
-        if (agent && route == Where.CLOUD && !extraction) {
-            val safe = messages.map { m -> m.copy(content = guard.strip(m.content)) }
-            return if (!tools.isNullOrEmpty()) agentStep(safe, tools)
-                else AssistantReply(send(safe.joinToString("\n\n") { m -> if (m.role == "system") m.content else "${m.role}: ${m.content}" }, json = false))
-        }
         val reply = when (route) {
             Where.ON_DEVICE -> onDevice(system, text, extraction)
             Where.CLOUD -> inCloud(system, text, extraction)
@@ -144,18 +132,14 @@ class KeptChatModel(
     }
 
     /**
-     * Gets ready for one agent turn: lists the names in the question on the phone, so they are hidden in every cloud
-     * call of the turn, and sets what must be left out because it came from health notes.
-     *
-     * Call it before starting the turn: if the phone can't check the question (Gemini Nano busy, or Kept not on
-     * screen), this fails before anything is saved or sent.
+     * Lists the names in a question on the phone (Gemini Nano, plus a rule for capitalised words it misses), so they
+     * are hidden in every cloud request about it from now on. Call it before the question goes anywhere.
      *
      * @param question What the user asked, e.g. "What did Anna recommend?".
-     * @param health What to leave out of the turn's cloud calls (see [HealthGuard.load]).
-     * @throws LLMException If the question can't be checked on the phone.
+     * @throws LLMException If the phone can't check the question (Gemini Nano busy, or Kept not on screen): then nothing
+     *     about it may go to the cloud.
      */
-    suspend fun prepare(question: String, health: HealthGuard) {
-        guard = health
+    suspend fun checkNames(question: String) {
         val listed = try {
             patiently { ai.spotNames(question).value.names.map { it.name to it.kind } }
         } catch (e: AiException) {
@@ -163,43 +147,6 @@ class KeptChatModel(
         }
         names.add(NameSpotter.merge(question, listed))
     }
-
-    // One step of the memory agent: the whole chat as one prompt; the reply is a tool to run or the answer.
-    private suspend fun agentStep(messages: List<ChatMessage>, tools: List<JsonObject>): AssistantReply {
-        val prompt = AgentProtocol.prompt(messages, tools, TOKEN_NOTE + " Use the tokens as they are in tool arguments too.")
-        return AgentProtocol.parse(send(prompt, json = true), "call_${++steps}")
-    }
-
-    // Sends one prompt of the agent to cloud Gemini with every known name hidden, and lists it in the ledger. The
-    // names go back on the phone, so a tool runs with the real name and the answer reads naturally.
-    private suspend fun send(prompt: String, json: Boolean): String {
-        val now = System.currentTimeMillis()
-        val payload = when (val o = CloudPayload.seal(prompt, scope() + names.scope(), ConsentLevel.ANSWER_FALLBACK, maxChars = AGENT_MAX_CHARS)) {
-            is CloudPayload.Outcome.Sealed -> o.payload
-            is CloudPayload.Outcome.Blocked -> {
-                ledger.insert(LedgerItem(at = now, feature = AGENT_FEATURE, consentLevel = "-", model = ai.cloudModel, payloadText = "",
-                    payloadBytes = o.redactedPreview.length, responseBytes = 0, assertionReportJson = o.report.toJson(), status = "blocked"))
-                throw LLMException("Kept stopped this before sending: ${o.report.failures.joinToString()}")
-            }
-        }
-        val id = ledger.insert(LedgerItem(at = now, feature = AGENT_FEATURE, consentLevel = "answer_fallback", model = ai.cloudModel,
-            payloadText = payload.text, payloadBytes = payload.text.length, responseBytes = 0, assertionReportJson = payload.report.toJson(), status = "pending"))
-        try {
-            val out = ai.cloudText(payload, cloudModel(), quick = true, json = json).value
-            ledger.finalize(id, "sent", payload.text, out.length, ai.lastCloudModel)
-            lastModel = ai.lastCloudModel
-            return NamesBack.restore(out, payload.map.tokens)
-        } catch (e: AiException) {
-            lastFailure = e.failure
-            android.util.Log.w("KeptMemory", "cloud Gemini call failed: ${e.message?.take(400)}")
-            ledger.fail(id, ai.lastCloudModel.ifBlank { ai.cloudModel })
-            throw LLMException("Cloud Gemini: ${e.failure.name.lowercase().replace('_', ' ')}", e)
-        }
-    }
-
-    // What the current agent turn must leave out (set by prepare).
-    @Volatile private var guard: HealthGuard = HealthGuard.WORDS_ONLY
-    @Volatile private var steps = 0
 
     // AiClient already retries short blips (a few seconds). Busy or out of quota beyond that is a rate limit that
     // clears in minutes: wait it out only when the caller said it has the patience.
@@ -221,9 +168,6 @@ class KeptChatModel(
 
     private companion object {
         private const val FEATURE = "memory"
-        private const val AGENT_FEATURE = "ask"
-        // The agent's prompt carries its instructions, the memory block and up to three tool results.
-        private const val AGENT_MAX_CHARS = 24_000
         private val JSON = Json { encodeDefaults = true }
         private const val TOKEN_NOTE = "Names in the text below are hidden as tokens such as [PERSON_1] or [PLACE_2]. " +
             "A token is that entity's name: write it exactly as it appears, with its square brackets, and never guess the real name."

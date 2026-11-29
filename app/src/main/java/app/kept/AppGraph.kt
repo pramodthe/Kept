@@ -61,9 +61,6 @@ class AppGraph private constructor(val context: Context) {
         // Without a Firebase project there is no cloud: everything is extracted on the phone.
         where = { if (cloudConfigured) app.kept.memory.MemoryPrefs.where(context) else app.kept.memory.KeptChatModel.Where.ON_DEVICE },
         cloudModel = { policy.current.memoryModelName })
-    /** The model behind Ask's memory agent: cloud Gemini, names hidden, health left out. Its own instance (see KeptChatModel). */
-    private val agentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
-        where = { app.kept.memory.KeptChatModel.Where.CLOUD }, cloudModel = { policy.current.memoryModelName }, agent = true)
     /** The model behind the agent when it answers on the phone: Gemini Nano, no tools. */
     private val phoneAgentModel = app.kept.memory.KeptChatModel(ai, db.ledger(), scope = { cloudScope() }, names = memoryNames,
         where = { app.kept.memory.KeptChatModel.Where.ON_DEVICE })
@@ -100,7 +97,18 @@ class AppGraph private constructor(val context: Context) {
     /** What memory learned from each note, for the note page. */
     val noteMemory = app.kept.memory.NoteMemory(memory, sources)
     /** Ask's memory agent: cloud Gemini (names hidden) picks memory tools itself; off when the user keeps organising on the phone. */
-    val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = agentModel, phone = phoneAgentModel, healthSessions = { sources.healthSessions() }) {
+    /**
+     * Ask's cloud memory agent: Google ADK with relate-memory as its memory. Its model is cloud Gemini behind Kept's
+     * privacy rules (PrivateModel); Kept's own tool finds documents.
+     */
+    private val adkMemoryAgent = app.kept.memory.adk.AdkMemoryAgent(memory,
+        model = { health ->
+            app.kept.memory.adk.PrivateModel.firebase(listOf(policy.current.memoryModelName, policy.current.cloudFallbackModel), db.ledger(),
+                scope = { cloudScope() }, guard = health)
+        },
+        otherTools = { listOf(app.kept.memory.adk.FindDocumentsTool(db)) })
+    val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = adkMemoryAgent, phone = phoneAgentModel, names = memoryModel,
+        healthSessions = { sources.healthSessions() }) {
         cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD
     }
 
