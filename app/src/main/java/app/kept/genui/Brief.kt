@@ -46,7 +46,7 @@ object BriefRules {
         appointments.filter { it.at.isAfter(now) && !it.at.isAfter(now.plusDays(7)) }.distinctBy { it.noteId to it.at }.forEach { a ->
             val days = ChronoUnit.DAYS.between(today, a.at.toLocalDate())
             val whenText = (when (days) { 0L -> "Today"; 1L -> "Tomorrow"; else -> a.at.format(day) }) + ", " + a.at.format(clock).lowercase()
-            val from = a.type?.takeUnless { it == "other" || it == "photo" }?.let { "from your $it" } ?: "from a document you kept"
+            val from = from(a.type)
             out += Item("appt:${a.noteId}:${a.at}", "appointment", a.what, "$whenText · $from", a.noteId, null, 12 + days.toInt(),
                 action = "Add to calendar", act = "calendar:${a.at}|${a.what}")
         }
@@ -57,6 +57,19 @@ object BriefRules {
                     action = "Log $missing", act = "camera")
         }
         return out
+    }
+
+    /**
+     * Returns where an appointment was found, for its suggestion, e.g. "from a medical document" or "from a letter".
+     *
+     * @param type The document's type, e.g. "medical"; null, "other" or "photo" give "from a document you kept".
+     */
+    fun from(type: String?): String = when (type) {
+        null, "other", "photo" -> "from a document you kept"
+        "medical" -> "from a medical document"
+        "invoice" -> "from a bill"
+        "id" -> "from an ID document"
+        else -> "from a $type"
     }
 
     /** "by Thursday night" written on Fri 20 Nov → Thu 26 Nov; "on the 29th" → 29th. Null when the text names no day. */
