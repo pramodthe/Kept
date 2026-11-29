@@ -67,20 +67,19 @@ fun MemoryScreen(graph: AppGraph, onBack: () -> Unit, onOpenNote: (Long) -> Unit
     var view by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("graph") }
 
     Column(Modifier.fillMaxSize().pageWash(t, Fur.memory).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack); Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Memory", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
-                Text(if (view == "graph") "Everything Kept learned, and where it came from" else
-                    "${onScreen.first} nodes · ${onScreen.second} ${if (onScreen.second == 1) "relationship" else "relationships"}",
-                    style = MaterialTheme.typography.bodyMedium, color = t.muted)
+        // One slim row (back, title, the two views), so the graph keeps the screen: relate-memory's graph viewer, and a
+        // Cypher browser over the same memory.
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack); Spacer(Modifier.width(10.dp))
+            Text("Memory", style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                StartChip("Graph", view == "graph") { view = "graph" }
+                StartChip("Cypher", view == "cypher") { view = "cypher" }
             }
         }
-        // Two views: relate-memory's graph viewer, and a Cypher browser over the same memory.
-        androidx.compose.foundation.layout.Row(Modifier.padding(start = 16.dp, top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-            StartChip("Graph", view == "graph") { view = "graph" }
-            StartChip("Cypher", view == "cypher") { view = "cypher" }
-        }
+        if (view == "cypher") Text("${onScreen.first} nodes · ${onScreen.second} ${if (onScreen.second == 1) "relationship" else "relationships"}",
+            style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
         if (view == "graph") MemoryViewer(graph, Modifier.weight(1f)) else run {
             // A small graph browser over memory: a Cypher query, and the nodes and relationships it returns, as stored.
             var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MemoryQueries.presets.first().second) }

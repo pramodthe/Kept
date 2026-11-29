@@ -266,6 +266,8 @@ body { -webkit-font-smoothing: antialiased; }
 .ticks button { color: var(--muted); }
 .ticks button.past { color: var(--ink); }
 
+.kept-filters { display: none; }
+
 /*
  * Phones (about 360 px wide): every control stays on screen, wrapping instead of scrolling sideways out of
  * sight, and compact, so the graph keeps most of the screen. The legend runs along the top edge at full width;
@@ -285,7 +287,13 @@ body { -webkit-font-smoothing: antialiased; }
   .panel { border-radius: 22px; }
   .timeline { gap: 4px 10px; padding-block: 6px 8px; }
   .play { padding: 5px 14px; font-size: 0.85rem; }
-  .time-label { font-size: 0.78rem; }
+  /* The filters and the legend wait behind the Filters button, next to the search. */
+  .search { flex: 1 1 0; min-width: 0; }
+  .kept-filters { display: inline-flex; order: 2; flex: none; padding: 8px 14px; }
+  html:not(.kept-filters-open) .controls, html:not(.kept-filters-open) .legend { display: none; }
+  /* One line each at the bottom: the summary and the time. */
+  .peek-bar { font-size: 0.8rem; }
+  .time-label { font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 </style>
 </head>
@@ -1289,6 +1297,20 @@ new ResizeObserver(() => { resize(); }).observe(stage);
 const themeChanged = () => { readColors(); renderLegend(); renderPanel(); requestDraw(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
 new MutationObserver(themeChanged).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+<script>
+(function () {
+  var search = document.querySelector(".search");
+  if (!search) return;
+  var b = document.createElement("button");
+  b.className = "chip kept-filters"; b.type = "button"; b.textContent = "Filters";
+  b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "Show filters and the legend");
+  b.onclick = function () {
+    var open = document.documentElement.classList.toggle("kept-filters-open");
+    b.setAttribute("aria-pressed", String(open));
+  };
+  search.insertAdjacentElement("afterend", b);
+})();
 </script>
 </body>
 </html>

@@ -22,4 +22,10 @@ class GraphSkinTest {
     @Test fun aPageWithoutAHeadIsLeftAlone() {
         assertEquals("<p>x</p>", GraphSkin.apply("<p>x</p>"))
     }
+
+    @Test fun theFiltersButtonIsAddedAtTheEndOfTheBodyOnce() {
+        val skinned = GraphSkin.apply(page)
+        assertEquals(1, Regex("kept-filters-open").findAll(skinned.substringAfter("<body>")).count())
+        assertTrue(skinned.indexOf("<script>") > skinned.indexOf("<body>"))
+    }
 }

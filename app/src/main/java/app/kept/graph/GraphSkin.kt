@@ -11,7 +11,8 @@ import app.kept.core.ui.KeptTokens
  * The viewer draws everything, the graph's canvas included, from CSS variables, so a stylesheet added to its head is
  * enough: Kept's light grey page, white cards and ink text; edges dark enough to see; chips that look like Kept's own
  * (white pills, solid ink when on) and wrap onto a second line on a phone instead of running off the screen; Kept's
- * Inter font, read from the app's resources.
+ * Inter font, read from the app's resources. On a phone the filters and the legend wait behind a "Filters" button next
+ * to the search, so the graph keeps the screen (a few lines of script add the button).
  *
  * Limits: the graph's layout (how far apart the nodes sit) is the library's; only its colours, fonts and the controls
  * around it change here.
@@ -21,17 +22,37 @@ object GraphSkin {
     const val BASE_URL = "file:///android_res/"
 
     /**
-     * Returns [html] with Kept's stylesheet added at the end of its head, so it wins over the page's own styles.
+     * Returns [html] with Kept's stylesheet added at the end of its head, so it wins over the page's own styles, and the
+     * "Filters" button's script at the end of its body.
      *
      * @param html The viewer page, from relate-memory's graphHtml.
      * @param t Kept's design tokens.
-     * @return The page with the stylesheet; unchanged if it has no head or already has the stylesheet.
+     * @return The page with both; unchanged if it has no head or already has them.
      */
     fun apply(html: String, t: KeptTokens = KeptTokens()): String {
         val head = html.indexOf("</head>")
         if (head < 0 || MARK in html) return html
-        return html.substring(0, head) + "<style $MARK>\n" + css(t) + "</style>\n" + html.substring(head)
+        val styled = html.substring(0, head) + "<style $MARK>\n" + css(t) + "</style>\n" + html.substring(head)
+        val body = styled.lastIndexOf("</body>")
+        return if (body < 0) styled else styled.substring(0, body) + "<script>\n" + SCRIPT + "</script>\n" + styled.substring(body)
     }
+
+    // Adds the "Filters" button after the search box; it shows or hides the filters and the legend (phones only, by CSS).
+    private val SCRIPT = """
+        (function () {
+          var search = document.querySelector(".search");
+          if (!search) return;
+          var b = document.createElement("button");
+          b.className = "chip kept-filters"; b.type = "button"; b.textContent = "Filters";
+          b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "Show filters and the legend");
+          b.onclick = function () {
+            var open = document.documentElement.classList.toggle("kept-filters-open");
+            b.setAttribute("aria-pressed", String(open));
+            b.setAttribute("aria-label", open ? "Hide filters and the legend" : "Show filters and the legend");
+          };
+          search.insertAdjacentElement("afterend", b);
+        })();
+    """.trimIndent() + "\n"
 
     private const val MARK = "id=\"kept-skin\""
 
@@ -90,6 +111,8 @@ object GraphSkin {
         .ticks button { color: var(--muted); }
         .ticks button.past { color: var(--ink); }
 
+        .kept-filters { display: none; }
+
         /*
          * Phones (about 360 px wide): every control stays on screen, wrapping instead of scrolling sideways out of
          * sight, and compact, so the graph keeps most of the screen. The legend runs along the top edge at full width;
@@ -109,7 +132,13 @@ object GraphSkin {
           .panel { border-radius: 22px; }
           .timeline { gap: 4px 10px; padding-block: 6px 8px; }
           .play { padding: 5px 14px; font-size: 0.85rem; }
-          .time-label { font-size: 0.78rem; }
+          /* The filters and the legend wait behind the Filters button, next to the search. */
+          .search { flex: 1 1 0; min-width: 0; }
+          .kept-filters { display: inline-flex; order: 2; flex: none; padding: 8px 14px; }
+          html:not(.kept-filters-open) .controls, html:not(.kept-filters-open) .legend { display: none; }
+          /* One line each at the bottom: the summary and the time. */
+          .peek-bar { font-size: 0.8rem; }
+          .time-label { font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         }
     """.trimIndent() + "\n"
 }
