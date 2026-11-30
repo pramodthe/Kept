@@ -118,7 +118,10 @@ class SourceSync(
      */
     suspend fun step(now: Long = System.currentTimeMillis()): Long = learning.withLock {
         if (now < restUntil) return@withLock restUntil
-        val waiting = sources().filter { it.pending > 0 && it.id !in givenUp }
+        // What the user said or wrote comes first, then documents, then the calendar and contacts.
+        val waiting = sources().filter { it.pending > 0 && it.id !in givenUp }.sortedBy { s ->
+            when { s.id.startsWith(SAID) -> 0; s.id.startsWith(app.kept.memory.sources.NotesConnector.PREFIX) -> 1; else -> 2 }
+        }
         val source = waiting.firstOrNull { (retryAt[it.id] ?: 0L) <= now }
             ?: return@withLock waiting.mapNotNull { retryAt[it.id] }.minOrNull() ?: Long.MAX_VALUE
         val onPhone = source.metadata[ON_PHONE] == "true"
@@ -168,6 +171,8 @@ class SourceSync(
     suspend fun healthSessions(): List<String> = sources().filter { it.metadata[ON_PHONE] == "true" }.map { it.sessionId }
 
     companion object {
+        /** The start of a source the user told Kept in the chat, e.g. "said-1764501234567" (no connector owns it). */
+        const val SAID = "said-"
         const val TAG = "KeptMemory"
         const val MAX_ATTEMPTS = 6
         /** Metadata on a source that must be learned on the phone only (health). */

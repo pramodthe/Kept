@@ -227,6 +227,9 @@ private fun KeptSide(chat: ChatViewModel, graph: AppGraph, turn: Turn, onCite: (
         }
 
         turn.outcome?.takeUnless { it is AskOutcome.NotFound && turn.screen != null }?.let { o -> Reply(o, onCite) }
+        // What memory learned from something the user told Kept (ChatViewModel.told), read back from its graph.
+        if (turn.learned.isNotEmpty()) Learned(turn.learned)
+        turn.learning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = t.muted, modifier = Modifier.padding(start = ReplyIndent + 4.dp, end = 12.dp)) }
         (turn.outcome as? AskOutcome.Documents)?.docs?.takeIf { it.isNotEmpty() }?.let { docs ->
             Box(Modifier.padding(start = ReplyIndent)) { DocResultsCard(docs, onOpen = { onOpenNote(it.noteId) }, onAddToCalendar = { chat.addToCalendar(it) }) }
         }
@@ -465,4 +468,15 @@ private fun NotePhoto(graph: AppGraph, noteId: Long) {
     val note by androidx.compose.runtime.produceState<app.kept.core.data.Note?>(null, noteId) { value = graph.db.notes().get(noteId) }
     val n = note ?: return
     if (n.kind == app.kept.core.data.Note.Kind.PHOTO && n.mediaPath != null) PhotoView(n.mediaPath, maxHeight = 180.dp, maxSide = 640)
+}
+
+/** "Added to your memory": the facts memory learned from what the user told Kept, one per line. */
+@Composable
+private fun Learned(facts: List<String>) {
+    val t = LocalTokens.current
+    Column(Modifier.padding(start = ReplyIndent).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(t.ok.copy(alpha = 0.08f))
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Added to your memory", style = MaterialTheme.typography.titleSmall, color = t.ok)
+        facts.take(8).forEach { f -> Text("• " + f.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, color = t.text) }
+    }
 }

@@ -67,7 +67,8 @@ class AdkMemoryAgent(
         // One memory across apps, so the agent's memory user is Kept's user: the one every source is saved under.
         // A plain question teaches nothing new; learning from it would cost two model calls before the answer shows.
         // Ten matches up front (the library's default is five): most questions are then answered without a tool round.
-        val service = RelateMemoryService(m, shareAcrossApps = true, learn = tells(question), searchLimit = SEARCH_LIMIT)
+        // What the user tells Kept is learned as a source of its own (see ChatViewModel.told), so the turn teaches nothing twice.
+        val service = RelateMemoryService(m, shareAcrossApps = true, learn = false, searchLimit = SEARCH_LIMIT)
         check(service.memoryUserId(APP, KeptMemory.USER) == KeptMemory.USER) { "the agent would read another memory user" }
         var remembered: RememberedTurn? = null
         val agent = LlmAgent(
@@ -153,7 +154,10 @@ class AdkMemoryAgent(
             "documents, calendar and chats. Answer briefly, in plain sentences. Names are hidden as tokens such as [PERSON_1] " +
             "or [PLACE_2]: a token is that entity's name, so write it exactly as it appears, with its square brackets, in tool " +
             "arguments and in your answer, and never guess the real name. If memory doesn't say, say you don't know. " +
-            "Write plain text, without Markdown."
+            "When the user tells you something rather than asking (about themselves, their plans, people, their day), it is " +
+            "being added to their memory: reply like a friend would, in one or two short sentences that show you understood " +
+            "what matters to them, and you may ask one natural follow-up question. Don't say you don't know when nothing " +
+            "was asked. Write plain text, without Markdown."
         // What a turn that ran out of rounds answers; Ask then answers from the notes.
         private const val NOT_FOUND = "I don't know."
         private const val OUT_OF_ROUNDS = "You have used all your tool calls. Answer now from what the tools returned and what memory showed."

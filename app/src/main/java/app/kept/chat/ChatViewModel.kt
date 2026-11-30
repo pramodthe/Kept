@@ -403,7 +403,8 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
             Intent.SAVE -> save(turn)
             Intent.GENERAL -> general(turn)
             Intent.KEPT_ACTION -> if (!keptAction(turn)) memory(turn, pin)
-            Intent.MEMORY -> memory(turn, pin)
+            // Told, not asked ("My name is Pramod, I'm an engineer"): memory learns it; Kept replies.
+            Intent.MEMORY -> if (pin == null && RouterRules.tells(q)) told(turn) else memory(turn, pin)
         }
     }
 
@@ -521,6 +522,45 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         }
         turn.agent = a
         return true
+    }
+
+    /**
+     * Something the user told Kept in the chat: memory learns it as a source of its own ("said-<time>", never a note),
+     * learned like a note (on the phone if it is about health), and Kept replies as a friend would. What memory learned
+     * from it appears under the reply once it is learned.
+     */
+    private suspend fun told(turn: Turn) {
+        val q = turn.question.trim()
+        val id = app.kept.memory.sources.SourceSync.SAID + turn.at
+        turn.status = "Adding this to your memory"
+        Log.i(ROUTER, "\"$q\" → TOLD (memory learns it as $id)")
+        val added = runCatching {
+            graph.sources.put(app.kept.memory.sources.SourceItem(id = id, text = q, kind = "chat", title = q.take(60),
+                createdAt = java.time.OffsetDateTime.now(), onPhoneOnly = app.kept.core.privacy.HealthWords.matches(q)))
+        }.onFailure { Log.w(TAG, "couldn't add what was told to memory: ${it.javaClass.simpleName}") }.isSuccess
+        if (added) graph.learnSoon()
+        turn.status = "Answering"
+        val reply = runCatching { graph.memoryAgent.ask(q) }.onFailure { Log.w(TAG, "reply to a told message failed: ${it.javaClass.simpleName}") }
+            .getOrNull()?.takeIf { it.text.isNotBlank() && !app.kept.retrieval.AskEngine.declined(it.text) }
+        turn.outcome = AskOutcome.Answer(reply?.text ?: "Got it. I'll remember that.",
+            if (reply != null && !reply.onPhone) app.kept.core.ai.Source.IN_CLOUD else app.kept.core.ai.Source.ON_DEVICE,
+            emptyList(), emptySet(), emptyMap(), 0, traceId = reply?.traceId, calls = reply?.calls.orEmpty(), seconds = reply?.seconds)
+        if (added) watchLearning(turn, id) else turn.learning = "Kept couldn't add this to your memory just now."
+    }
+
+    // Shows what memory learned from [id] once it has: memory's own facts, read back from its graph.
+    private fun watchLearning(turn: Turn, id: String) = launch {
+        turn.learning = "Adding to your memory…"
+        val until = System.currentTimeMillis() + 3 * 60_000L
+        while (System.currentTimeMillis() < until) {
+            kotlinx.coroutines.delay(3_000)
+            val mg = withContext(Dispatchers.IO) { graph.noteMemory.graph() } ?: continue
+            // Facts ("You work as an engineer") and preferences ("wants to work for Google…") learned from this message.
+            val facts = mg.facts.filter { it.origin?.endsWith(id) == true }.mapNotNull { mg.sentence(it) } +
+                mg.preferences.filter { it.origin?.endsWith(id) == true }.map { it.text }
+            if (facts.isNotEmpty()) { turn.learned = facts.distinct(); turn.learning = null; return@launch }
+        }
+        turn.learning = "Memory hasn't learned anything from this yet. It will try again in the background."
     }
 
     private suspend fun memory(turn: Turn, pin: Focus?) {

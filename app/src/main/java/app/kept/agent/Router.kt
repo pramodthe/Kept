@@ -62,6 +62,30 @@ object RouterRules {
 
     fun isSave(text: String) = SAVE_START.containsMatchIn(DeviceRules.norm(text))
 
+    // An explicit request for a note: "Note: …", "Add a note …", "Jot down …", "Write this down", "Save this".
+    private val NOTE_START = Regex("^(?:please\\s+)?(?:note(?: that\\b|\\s*:)|note to self\\b|jot (?:this |that )?down\\b|write (?:this |that )?down\\b|" +
+        "(?:add|take|make|create|write|new) (?:a |an |another )?(?:quick )?note\\b|save (?:this|that)\\b|keep (?:this|that)\\b)")
+
+    /** True for an explicit request to write a note ("Add a note to call my parents", "Note: gate code 4590"). */
+    fun isNote(text: String) = NOTE_START.containsMatchIn(DeviceRules.norm(text))
+
+    /**
+     * True if [text] tells Kept something about the user's life rather than asking or requesting: "My name is Pramod,
+     * I'm an engineer", "Remember that the spare key is under the blue pot", "I'm allergic to peanuts", "I work at a
+     * construction company but my dream is to work for Google". Memory learns it; it is not a note.
+     */
+    fun tells(text: String): Boolean = !isNote(text) && (isSave(text) || isAboutMe(text) || isStatement(text) || isPersonal(text))
+
+    // A longer first-person statement that starts like chit-chat ("I am work at the construction company but my dream
+    // is…"): about the user's life, not a passing remark ("I'm tired").
+    private fun isPersonal(text: String): Boolean {
+        val raw = text.lowercase().replace('’', '\'').trim()
+        val n = DeviceRules.norm(text)
+        if (asksOrRequests(text)) return false
+        return n.split(Regex("\\s+")).size >= 6 && FIRST_PERSON.containsMatchIn(n.replace(HELPER_ME, " ")) &&
+            (FACT.containsMatchIn(raw) || PAST.containsMatchIn(raw))
+    }
+
     /**
      * Needs today's information from the web: weather, news, scores, prices and rates, opening hours, what's on.
      * The general agent offers a Google Search (cloud Gemini, on tap) instead of Gemini Nano saying it can't know.
@@ -108,8 +132,10 @@ object RouterRules {
     fun quick(text: String, names: Collection<String>): Intent? {
         val raw = text.lowercase().replace('’', '\'').trim()
         if (GREETING.containsMatchIn(raw) && raw.split(Regex("\\s+")).size <= 6) return Intent.GENERAL
-        // "Remember that…", "Note: …", "Add a note to call my parents": the user said to keep it, so it's a note.
-        if (isSave(text) || isAboutMe(text)) return Intent.SAVE
+        // "Note: …", "Add a note to call my parents": the user asked for a note. Notes are otherwise written in Notes.
+        if (isNote(text)) return Intent.SAVE
+        // "Remember that…", "I'm allergic to peanuts": told to memory, which learns it (see tells()), not a note.
+        if (isSave(text) || isAboutMe(text)) return Intent.MEMORY
         // "What time is it in San Francisco?": the phone's clock answers, in the general agent.
         if (WorldClock.asks(text)) return Intent.GENERAL
         // Food, weight and questions about calories or steps: the health agent answers from the user's own logs.
@@ -137,8 +163,8 @@ object RouterRules {
         val question = raw.endsWith("?") || QUESTION.containsMatchIn(n)
         if ((personal || named) && question) return Intent.MEMORY
         if (WORLD.containsMatchIn(n)) return Intent.GENERAL
-        // Told, not asked: "Mum's birthday is 3 March", "Parked on level 3, bay 42". Kept keeps it.
-        if (isStatement(text)) return Intent.SAVE
+        // Told, not asked: "Mum's birthday is 3 March", "My name is Pramod, I'm an engineer". Memory learns it.
+        if (isStatement(text) || isPersonal(text)) return Intent.MEMORY
         return null
     }
 }
@@ -159,8 +185,10 @@ class Router(private val ai: AiClient) {
         // question never is, and neither is anything after "I was asking": ask once more without that option.
         if (choice == "save" && (!allowSave || RouterRules.asksOrRequests(text)))
             choice = runCatching { ai.route(text, withSave = false) }.getOrNull()?.value?.intent?.trim()?.lowercase() ?: "memory"
+        // Gemini Nano's "save" means something told to keep: memory learns it; only an explicit request makes a note.
         val intent = when (choice) {
-            "device" -> Intent.DEVICE; "general" -> Intent.GENERAL; "health" -> Intent.HEALTH; "save" -> Intent.SAVE; else -> Intent.MEMORY
+            "device" -> Intent.DEVICE; "general" -> Intent.GENERAL; "health" -> Intent.HEALTH
+            "save" -> if (RouterRules.isNote(text)) Intent.SAVE else Intent.MEMORY; else -> Intent.MEMORY
         }
         return Decision(intent, "nano")
     }

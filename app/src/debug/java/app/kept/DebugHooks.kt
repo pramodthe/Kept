@@ -54,6 +54,11 @@ object DebugHooks {
                 android.util.Log.i("KeptDebug", "graph exported: ${html.length} + ${data.length} chars")
             }
         }
+        // --es forget_source <id>: memory forgets one source and what was learned only from it (e.g. a "said-…" chat message).
+        intent.getStringExtra("forget_source")?.let { id ->
+            intent.removeExtra("forget_source")
+            graph.scope.launch { runCatching { graph.sources.remove(id) }.onFailure { android.util.Log.w("KeptDebug", "forget_source failed", it) } }
+        }
         // --ez demo_fill true: Maya's notes and documents, for a demo.
         if (intent.getBooleanExtra("demo_fill", false)) {
             intent.removeExtra("demo_fill")

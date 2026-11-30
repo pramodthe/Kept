@@ -65,7 +65,8 @@ class AppGraph private constructor(val context: Context) {
     private val phoneAgentModel = app.kept.memory.KeptChatModel(app.kept.memory.AiMemoryModels(ai), db.ledger(), scope = { cloudScope() }, names = memoryNames,
         where = { app.kept.memory.KeptChatModel.Where.ON_DEVICE })
     /** The one memory file (relate-memory on Relate). Exactly one per process: Relate allows a single writer. */
-    val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder))
+    val memory = app.kept.memory.KeptMemory(java.io.File(context.filesDir, "memory.rl"), memoryModel, app.kept.memory.GemmaMemoryEmbedder(embedder),
+        ontology = app.kept.memory.KeptOntology.load(context))
     /**
      * The names to hide before any cloud call: the people, places and organisations in memory, and every name found
      * in the user's notes. Throws if memory can't be read, so nothing is sent with names unhidden.
@@ -140,8 +141,8 @@ class AppGraph private constructor(val context: Context) {
         }
     }
 
-    // Learning runs in the background job and, while Kept is open, in the foreground drainer (Gemini Nano works then).
-    private fun learnSoon() {
+    /** Starts learning what waits: in the background job and, while Kept is open, the foreground drainer (Gemini Nano works then). */
+    fun learnSoon() {
         app.kept.memory.sources.SourceLearnWorker.kick(context)
         queue.notify(ForegroundDrainer.MEMORY_WAKE)
     }

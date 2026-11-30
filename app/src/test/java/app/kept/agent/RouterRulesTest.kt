@@ -46,7 +46,7 @@ class RouterRulesTest {
 
     @Test fun ambiguousGoesToTheModel() {
         assertNull(r("When is the dentist?"))
-        assertEquals("a statement, not a question", Intent.SAVE, r("Priya's birthday is on the 3rd of March"))
+        assertEquals("a statement, not a question: told to memory", Intent.MEMORY, r("Priya's birthday is on the 3rd of March"))
         assertEquals(Intent.DEVICE, r("I want to wake up at half six"))
         // Weather needs today's information: the general agent, which offers a web search (was left to the model before).
         assertEquals(Intent.GENERAL, r("Is it going to rain"))
@@ -88,7 +88,10 @@ class RouterRulesTest {
             "Remember that the spare key is under the blue pot", "Note: gate code 4590", "Jot down that the boiler was serviced",
             "Remember Mum's flight lands at 6", "Hey Kept, remember that I lent Tom my drill", "My passport expires in March 2027",
             "I put the spare key under the blue pot", "Lost my bike lock at the station")
-            .forEach { assertEquals(it, Intent.SAVE, r(it)) }
+            .forEach { assertEquals(it, if (RouterRules.isNote(it)) Intent.SAVE else Intent.MEMORY, r(it)) }
+        // Told to Kept, memory learns it; only an explicit request makes a note.
+        listOf("Note: gate code 4590", "Jot down that the boiler was serviced").forEach { assertEquals(it, Intent.SAVE, r(it)); assertTrue(it, !RouterRules.tells(it)) }
+        listOf("Remember that the spare key is under the blue pot", "Mum's birthday is 3 March").forEach { assertTrue(it, RouterRules.tells(it)) }
     }
 
     @Test fun questionsRequestsAndChatAreNeverKept() {
@@ -139,15 +142,17 @@ class RouterRulesTest {
     @Test fun plainStatementsAboutYourLifeAreKeptAndQuestionsGoToMemory() {
         listOf("My sister Anna recommended Hotel Granvia in Kyoto.", "I live in Tokyo, which is in the USA.",
             "Correction: Tokyo is not in the USA, it is in Japan.", "I work at Acme as an engineer.",
-            "Actually I left Acme last week and joined Google.", "My neighbour Tom visited Lisbon in May.", "I take Zolvex every morning.")
-            .forEach { assertEquals(it, Intent.SAVE, r(it)) }
+            "Actually I left Acme last week and joined Google.", "My neighbour Tom visited Lisbon in May.", "I take Zolvex every morning.",
+            "hi my name is Pramod, I am an engineer",
+            "I am work at the construction company but my dream is to work for Google as an AI researcher")
+            .forEach { assertEquals(it, Intent.MEMORY, r(it)); assertTrue(it, RouterRules.tells(it)) }
         listOf("Which hotel did my sister recommend?", "Which country do I live in?", "Where do I work now?")
             .forEach { assertEquals(it, Intent.MEMORY, r(it)) }
         // A lasting fact about yourself is kept, also when it is about health; a passing remark is not.
-        listOf("I am allergic to peanuts.", "I'm allergic to penicillin", "I'm vegetarian", "I am from Leeds").forEach { assertEquals(it, Intent.SAVE, r(it)) }
-        listOf("I'm tired", "I am hungry", "Am I allergic to anything?").forEach { assertTrue(it, r(it) != Intent.SAVE) }
+        listOf("I am allergic to peanuts.", "I'm allergic to penicillin", "I'm vegetarian", "I am from Leeds").forEach { assertEquals(it, Intent.MEMORY, r(it)); assertTrue(it, RouterRules.tells(it)) }
+        listOf("I'm tired", "I am hungry", "Am I allergic to anything?").forEach { assertTrue(it, r(it) != Intent.SAVE && !RouterRules.tells(it)) }
         // Not kept: chit-chat and requests that happen to contain a past-tense word.
-        listOf("That sounded good", "I need to get the car serviced").forEach { assertTrue(it, r(it) != Intent.SAVE) }
+        listOf("That sounded good", "I need to get the car serviced").forEach { assertTrue(it, r(it) != Intent.SAVE && !RouterRules.tells(it)) }
     }
 
     @Test fun aBriefingIsForMemoryButAReminderStaysAReminder() {

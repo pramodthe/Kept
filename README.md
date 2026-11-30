@@ -107,7 +107,7 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
 
 - **Greeting and date.**
 - **Kept remembers for you**: the mascot and one line on what Kept does. There's no text box on Home, so it's never mistaken for a chat; typing and asking live in one place, **Ask** (the mascot button).
-  - In Ask, type or say anything. Kept keeps statements, answers questions and does phone actions, in one conversation.
+  - In Ask, type or say anything. Kept talks with you and learns what you tell it, answers questions and does phone actions, in one conversation.
   - Add a photo there, and Gemini Nano sorts it on the phone. A meal goes to the health agent; anything else is kept as a note and read on the phone.
 - **Kept suggests**: up to three things, each with one tap.
   - An appointment found in a letter or ticket in the next 7 days → *Add to calendar*.
@@ -143,7 +143,9 @@ Kept has four tabs in a floating bottom bar (**Home · Notes · Health · You**)
   <img src="docs/screenshots/agent-general.png" width="200" alt="Translate good morning into Spanish: answered on the phone by Gemini Nano">
 </p>
 
-Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. A message that **tells** Kept something instead of asking ("Mum's birthday is 3 March", "Remember that the spare key is under the blue pot", "Note: gate code 4590") is **kept at once as a note**. As it is organised, the card shows what Kept learned from it. *Undo* deletes the note and everything learned only from it; *I was asking* does the same, then answers it as a question. Everything else goes to one agent:
+Every message first goes to a **router** on the phone. Rules decide most messages instantly; Gemini Nano decides only the ones the rules can't place. A message that **tells** Kept something instead of asking (*"My name is Pramod, I'm an engineer"*, *"Mum's birthday is 3 March"*, *"Remember that the spare key is under the blue pot"*) is a conversation, not a note. Kept replies like a person would, and memory learns it as a source of its own: learned like a note (on the phone if it's about health), but not in your notes. Under the reply, **Added to your memory** lists what memory learned, read back from its graph: *"You are called Pramod"*, *"You work as an engineer"*, *"You want to work at Google"*. Only an explicit request writes a note (*"Add a note to call my parents"*, *"Note: gate code 4590"*). *Undo* deletes that note and everything learned only from it; *I was asking* does the same, then answers it as a question.
+
+What memory may store is **Kept's ontology** (`assets/memory/kept-ontology.yaml`): relate-memory's personal ontology (people, places, organisations, plans, likes, health) plus the user's own life: their name, the work they do and its field, where they studied, what interests them, and what they want to become or where they want to work. Without it, "I'm an engineer" had nowhere to go and memory learned nothing from it. Everything else goes to one agent:
 
 **Summarise, rewrite, translate.** With a note pinned, "summarise it", "rewrite this as a polite email to Tom", "make it more formal", "fix the grammar" or "translate it into Spanish" work on the note's exact text, not on facts remembered about it. Adjustments ("more formal", "now in Japanese") apply to what Kept just wrote; new pieces (a summary, an email) are made from the note. Text after a colon works too ("translate into French: see you at six"). Gemini Nano writes it on the phone and the card says "Nothing was sent", with Copy. If the text is too long for Nano, the card offers cloud Gemini: names are hidden before it goes and put back on the phone, and it's listed in What left this phone.
 
