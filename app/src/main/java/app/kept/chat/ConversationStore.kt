@@ -63,6 +63,8 @@ object ConversationStore {
         val notFound: Boolean = false, val found: Boolean = false,
         val docs: List<Doc>? = null, val docLabel: String? = null, val docNewest: Boolean = false, val docAbout: List<String> = emptyList(),
         val screen: List<String>? = null,
+        /** Who laid out [screen]: "phone", or "cloud" (Gemini, from the data's shape). Null in older saves: the phone. */
+        val screenBy: String? = null,
         val savedNoteId: Long? = null, val savedText: String? = null, val savedPhoto: String? = null, val savedUndone: Boolean = false,
         /** Anything else, as one line: a phone command's result, a health answer, a general answer, an offered reminder. */
         val reply: String? = null, val replyFoot: String? = null,
@@ -138,7 +140,7 @@ object ConversationStore {
             docs = docs?.docs?.map { d -> Doc(d.noteId, d.kind, d.type, d.title, d.date, d.mediaPath, d.merchant, d.total, d.appointmentAt?.toString(),
                 d.appointmentWhat, d.matched, d.snippet, d.why) },
             docLabel = docs?.query?.label, docNewest = docs?.query?.newest ?: false, docAbout = docs?.query?.about.orEmpty(),
-            screen = screen?.messages,
+            screen = screen?.messages, screenBy = screen?.by,
             savedNoteId = t.saved?.noteId, savedText = t.saved?.text, savedPhoto = t.saved?.photoPath, savedUndone = t.saved?.undone ?: false,
             reply = t.pastReply ?: summary(t), replyFoot = t.pastFoot ?: summaryFoot(t),
             trace = (o as? AskOutcome.Answer)?.traceId, feedback = t.feedback,
@@ -244,7 +246,7 @@ object ConversationStore {
             else -> null
         }
         // A card saved by an earlier version may use a component that is gone: the turn then comes back without it.
-        screen = s.screen?.takeIf { drawable(it, app.kept.genui.KeptCatalog.names) }?.let { app.kept.genui.GenUiEngine.Screen(it) }
+        screen = s.screen?.takeIf { drawable(it, app.kept.genui.KeptCatalog.names) }?.let { app.kept.genui.GenUiEngine.Screen(it, s.screenBy ?: "phone") }
         saved = s.savedNoteId?.let { SavedTurn(it, s.savedText.orEmpty(), s.savedPhoto, reading = false).also { sv -> sv.undone = s.savedUndone } }
         pastReply = s.reply
         pastFoot = s.replyFoot

@@ -102,6 +102,8 @@ object RouterRules {
     fun nameKeys(aliases: Collection<String>): List<String> =
         (aliases + app.kept.core.privacy.Redactor.nameParts(aliases)).map { it.lowercase() }.distinct()
 
+    private val BRIEF = Regex("^(?:please )?(?:prepare me for|prep me for|brief me on|catch me up on|get me ready for|what happened\\b)|\\bbefore i (?:see|meet)\\b")
+
     fun quick(text: String, names: Collection<String>): Intent? {
         val raw = text.lowercase().replace('’', '\'').trim()
         if (GREETING.containsMatchIn(raw) && raw.split(Regex("\\s+")).size <= 6) return Intent.GENERAL
@@ -117,6 +119,8 @@ object RouterRules {
         if (device != null || DeviceRules.steps(text) != null) return Intent.DEVICE
         // Retrieving something Kept stored (a receipt, a letter, a photo) is a memory request, never a phone command.
         if (DeviceRules.isRetrieval(text)) return Intent.MEMORY
+        // "Prepare me for Priya", "catch me up on Daniel", "what happened last week": a briefing from memory, never a message.
+        if (BRIEF.containsMatchIn(DeviceRules.norm(text))) return Intent.MEMORY
         if (Agent.looksLikeAction(text)) return Intent.KEPT_ACTION
         if (DeviceRules.looksLikeDevice(text)) return Intent.DEVICE
         val n = DeviceRules.norm(text)

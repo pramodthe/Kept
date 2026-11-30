@@ -59,6 +59,9 @@ interface NoteDao {
     @Query("SELECT * FROM Note WHERE created_at >= :since AND trashed_at IS NULL AND kind != 'document' ORDER BY created_at DESC LIMIT :n")
     suspend fun writtenSince(since: Long, n: Int): List<Note>
     @Query("SELECT id FROM Note WHERE text = :text LIMIT 1") suspend fun idWithText(text: String): Long?
+    /** Notes dated from [from] to [to] (ISO days, both included), not in the trash, oldest first. */
+    @Query("SELECT * FROM Note WHERE note_date >= :from AND note_date <= :to AND trashed_at IS NULL ORDER BY note_date, id")
+    suspend fun between(from: String, to: String): List<Note>
 }
 
 @Dao
