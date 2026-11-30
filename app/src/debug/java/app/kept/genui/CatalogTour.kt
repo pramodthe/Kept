@@ -20,13 +20,18 @@ import kotlinx.coroutines.withContext
 object CatalogTour {
     suspend fun run(graph: AppGraph, context: Context) {
         val today = LocalDate.now()
-        add("Catalogue tour: ${3 + HEALTH.size + 3} components", "Each message below is one component from Kept's A2UI catalogue, " +
+        add("Catalogue tour: ${4 + HEALTH.size + 3} components", "Each message below is one component from Kept's A2UI catalogue, " +
             "filled from your notes. These messages aren't saved: they're gone when Kept restarts.")
         // Column is the root of every screen below; Heading is a part with a title and no data.
         add("Column + Heading", screen = GenUiEngine.compile(listOf(Part("h", "Heading", null, "This is a Heading")), Dataset(kotlinx.serialization.json.buildJsonObject {})))
         // DailyBrief is Home's list of suggestions, built the same way Home builds it.
         val brief = runCatching { app.kept.genui.Brief(graph, context).messages(today) }.getOrDefault(emptyList())
         if (brief.isNotEmpty()) add("DailyBrief", "Home's suggestions", screen = brief) else add("DailyBrief", "Not shown: Home has nothing to suggest today.")
+
+        // PersonCard is "Who is …?" for the first person memory knows something about.
+        val person = runCatching { graph.noteMemory.people().firstNotNullOfOrNull { graph.noteMemory.whoIs(it) } }.getOrNull()
+        if (person != null) add("PersonCard", "Who is ${person.name}? From your memory, on this phone.", screen = app.kept.genui.PersonSurface.messages(person))
+        else add("PersonCard", "Not shown: memory doesn't know anyone yet.")
 
         health(graph, today)
         val labs = runCatching { graph.labs.all() }.getOrDefault(emptyList())

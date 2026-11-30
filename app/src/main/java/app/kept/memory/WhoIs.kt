@@ -45,6 +45,17 @@ object WhoIs {
     }
 
     /**
+     * What memory knows about one person, for the answer's text and its profile card.
+     *
+     * @property name The name as it reads, e.g. "Priya".
+     * @property also What else they're called, at most two, e.g. ["best friend"]. Empty if nothing.
+     * @property lines One per fact, most telling first, at most six: the sentence ("Priya knows you") and the user's
+     *   own words it came from, if memory kept them.
+     * @property more How many more facts there are beyond [lines]; 0 if none.
+     */
+    data class Profile(val name: String, val also: List<String>, val lines: List<Pair<String, String?>>, val more: Int)
+
+    /**
      * Returns the answer, e.g. "Priya: your best friend.\n• Priya knows you: “Priya is my best friend”".
      *
      * @param asked The name as asked, e.g. "Priya".
@@ -52,7 +63,28 @@ object WhoIs {
      * @param facts Every current fact in memory.
      * @return The answer; null if memory knows nothing about them (then the memory agent answers instead).
      */
-    fun answer(asked: String, who: List<Person>, facts: List<Fact>): String? {
+    fun answer(asked: String, who: List<Person>, facts: List<Fact>): String? = profile(asked, who, facts)?.let(::text)
+
+    /** Returns [p] as text: the name and what they're called, then one line per fact with its quote. */
+    fun text(p: Profile): String {
+        val head = p.name + if (p.also.isNotEmpty()) ": your ${p.also.joinToString(", ")}." else "."
+        val lines = p.lines.joinToString("\n") { (sentence, quote) ->
+            "• " + sentence + (quote?.let { q -> ": “${q.take(90)}${if (q.length > 90) "…" else ""}”" } ?: "")
+        }
+        val more = if (p.more > 0) "\n…and ${p.more} more in Memory." else ""
+        return "$head\n$lines$more"
+    }
+
+    /**
+     * Returns what memory knows about the person [asked] names, for the answer and the profile card.
+     *
+     * @param asked The name as asked, e.g. "Priya".
+     * @param who The matching people, from [matches]; their facts are listed together.
+     * @param facts Every current fact in memory.
+     * @return The profile; null if memory knows nothing about them.
+     */
+    fun profile(asked: String, who: List<Person>, facts: List<Fact>): Profile? {
+        if (who.isEmpty()) return null
         val names = who.map { it.name.lowercase() }.toSet()
         // A relation word learned as a person ("sister") names nobody: its facts say nothing.
         fun nobody(n: String) = ' ' !in n.trim() && app.kept.core.privacy.Redactor.isGeneric(n.trim())
@@ -62,16 +94,11 @@ object WhoIs {
         if (about.isEmpty()) return null
         val display = who.firstOrNull { it.name.equals(asked, true) }?.name ?: NameSpotter.tidy(who.first().name, "person") ?: who.first().name
         val also = who.flatMap { it.aliases }.map { it.trim() }.filter { it.isNotBlank() && !it.equals(display, true) }.distinctBy { it.lowercase() }
-        val head = display + if (also.isNotEmpty()) ": your ${also.take(2).joinToString(", ")}." else "."
         // One line per fact as it reads ("Priya" and "Paid Priya" are both Priya), the quoted one kept when there are two.
         val rendered = about.map { f -> "${person(f.source, names, display)} ${verb(f.type)} ${person(f.target, names, display)}" to f.quote?.trim()?.takeIf { it.isNotBlank() } }
             .groupBy { it.first.lowercase() }.values.map { same -> same.firstOrNull { it.second != null } ?: same.first() }
         if (rendered.isEmpty()) return null
-        val lines = rendered.take(MAX).joinToString("\n") { (sentence, quote) ->
-            "• " + sentence + (quote?.let { q -> ": “${q.take(90)}${if (q.length > 90) "…" else ""}”" } ?: "")
-        }
-        val more = if (rendered.size > MAX) "\n…and ${rendered.size - MAX} more in Memory." else ""
-        return "$head\n$lines$more"
+        return Profile(display, also.take(2), rendered.take(MAX), maxOf(0, rendered.size - MAX))
     }
 
     private const val MAX = 6

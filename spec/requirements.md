@@ -460,6 +460,8 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 5. THE daily brief (R27) and "Prepare me for…" briefs (R28) SHALL be rendered as A2UI surfaces.
 6. WHEN the user taps an action inside a surface, THE system SHALL route it to the agent validator (R29.3) as a proposal; A2UI events SHALL never execute anything directly.
 7. WHERE a cloud response (Reflect) contains a surface, THE system SHALL bind only tokenized data in it and rehydrate names on the device before rendering.
+
+**Status (2026-11-30):** when memory moved to relate-memory (PR #2, 29 Nov), the components fed by Kept's own fact tables were removed with them, along with the cloud layout writer and Reflect. The catalogue now has `Column`, `Heading`, `PersonCard` (rebuilt on relate-memory for "Who is …?", laid out on the phone), `DailyBrief`, the health cards, `LabReport`, `LabTest` and `MedicineList`. Not rebuilt yet: PromiseList, FactList, PathView, Timeline, MoneySummary, the forms and the layout writer.
 8. IF a surface fails validation against the catalog, THEN THE system SHALL fall back to the cited text answer.
 
 ### Requirement 31 — Device actions on Android (P0)

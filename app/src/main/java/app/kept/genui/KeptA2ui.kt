@@ -161,6 +161,19 @@ object KeptCatalog {
         Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1,
             modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 5.dp))
 
+    /** A person's disc: their initial on a colour picked from their name, so each person keeps their colour. */
+    @Composable
+    private fun Avatar(name: String, size: Int = 44) {
+        val palette = listOf(app.kept.core.ui.Fur.violet, app.kept.core.ui.Fur.pink, app.kept.core.ui.Fur.blue,
+            app.kept.core.ui.Fur.mint, app.kept.core.ui.Fur.amber, app.kept.core.ui.Fur.sky)
+        val c = palette[Math.floorMod(name.trim().lowercase().hashCode(), palette.size)]
+        Box(Modifier.size(size.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c, c.deep()))),
+            contentAlignment = Alignment.Center) {
+            Text(app.kept.graph.PersonText.initial(name), color = Color.White, fontWeight = FontWeight.SemiBold,
+                fontSize = androidx.compose.ui.unit.TextUnit(size * 0.42f, androidx.compose.ui.unit.TextUnitType.Sp))
+        }
+    }
+
     @Composable private fun Hairline(inset: Int = 0) = Box(Modifier.fillMaxWidth().padding(start = inset.dp).height(1.dp).background(T.line))
 
     @Composable
@@ -673,8 +686,45 @@ object KeptCatalog {
         }
     }
 
+    // ------------------------------------------------------------------ people
+    /**
+     * One person as memory knows them, for "Who is Priya?": their name and what they are to the user, then each fact
+     * memory holds about them with the user's own words it came from. From the context graph on the phone.
+     */
+    private object PersonCardC : RecordComponent("PersonCard", "One person: who they are to the user, and what the user said") {
+        @Composable override fun A2uiComponentScope.Draw(d: Any?, title: String?, modifier: Modifier) {
+            val p = obj(d); val n = s(p, "name") ?: return
+            val rows = list(d)
+            Shell(modifier) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(n, 56); Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(n, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        s(p, "subtitle")?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = T.muted) }
+                    }
+                }
+                if (rows.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionLabel("What you've told Kept")
+                    rows.forEachIndexed { i, r ->
+                        if (i > 0) Hairline()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${r["text"]}".replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyLarge)
+                            s(r, "quote")?.let { q ->
+                                Text("“$q”", style = MaterialTheme.typography.bodyMedium, color = T.muted,
+                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().clip(K.tile).background(T.fill).padding(horizontal = 14.dp, vertical = 10.dp))
+                            }
+                        }
+                    }
+                }
+                s(p, "more")?.let { Text("…and $it more in Memory", style = MaterialTheme.typography.bodySmall, color = T.muted) }
+                Text("From your memory, on this phone. Nothing was sent.", style = MaterialTheme.typography.bodySmall, color = T.faint)
+            }
+        }
+    }
+
     val components: List<A2uiComponent> = listOf(
-        ColumnC, HeadingC, DailyBriefC, HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC, LabReportC, LabTestC, MedicineListC,
+        ColumnC, HeadingC, PersonCardC, DailyBriefC, HealthTodayC, MealListC, MacrosC, HealthWeekC, WeightTrendC, LabReportC, LabTestC, MedicineListC,
     )
 
     /** The names a screen may use, e.g. "LabReport". A saved screen that uses any other name can no longer be drawn. */
