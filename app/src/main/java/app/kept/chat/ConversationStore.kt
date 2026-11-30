@@ -70,7 +70,10 @@ object ConversationStore {
         val trace: String? = null, val feedback: String? = null,
         /** The memory tools the agent called for the answer, and how long it took. */
         val calls: List<app.kept.retrieval.ToolUse> = emptyList(), val seconds: Double? = null,
-        /** Answered from the user's health data (a health, lab or medicine answer): kept out of memory's chat. */
+        /**
+         * Answered from the user's own records, drawn as a card (health, lab, medicine, or a person from memory), or
+         * about health: kept out of memory's chat, so memory never learns its own answer back.
+         */
         val health: Boolean = false,
         /** A phone command ("vibrate", "battery level"): kept out of memory's chat, as its result is only true for a moment. */
         val device: Boolean = false,

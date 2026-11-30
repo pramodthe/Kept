@@ -35,6 +35,21 @@ class WhoIsTest {
         assertNull(WhoIs.answer("Daniel", WhoIs.matches("Daniel", people), emptyList()))
     }
 
+    @Test fun theProfileHoldsWhatTheCardShows() {
+        val facts = listOf(WhoIs.Fact("Priya", "KNOWS", "user", "Priya is my best friend"), WhoIs.Fact("Paid Priya", "LENT", "user", null))
+        val who = WhoIs.matches("Priya", people)
+        val p = WhoIs.profile("Priya", who, facts)!!
+        assertEquals("Priya", p.name)
+        assertEquals(listOf("best friend"), p.also)
+        assertEquals(listOf("Priya knows you" to "Priya is my best friend", "Priya lent you" to null), p.lines)
+        assertEquals(0, p.more)
+        assertEquals(WhoIs.answer("Priya", who, facts), WhoIs.text(p))
+        assertNull(WhoIs.profile("Sofia", emptyList(), facts))
+        // Seven facts: six lines and one more.
+        val many = (1..7).map { WhoIs.Fact("Priya", "MET_$it", "user", null) }
+        assertEquals(1, WhoIs.profile("Priya", who, many)!!.more)
+    }
+
     @Test fun lowerCaseNamesFromVoiceNotesGetCapitals() {
         assertEquals("Aunt Carol", WhoIs.display("aunt carol", "PERSON"))
         assertEquals("Hove", WhoIs.display("hove", "LOCATION"))

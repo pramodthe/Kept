@@ -378,11 +378,12 @@ Generic "things" Kept learned later (a sofa, a kettle) are not counted, because 
 
 ## Cards: the component catalog
 
-Health, lab-report and medicine answers come with a card. The phone lays these out itself from its own records; no model writes the screen. A screen is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`.
+Health, lab-report and medicine answers come with a card, and so does *"Who is Priya?"*: a profile card from memory. The phone lays these out itself from its own records; no model writes the screen. A screen is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`.
 
 | Group | Components | What they show |
 |---|---|---|
 | Layout | `Column`, `Heading` | Stacks and section headings |
+| People | `PersonCard` | One person from memory: who they are to you, each fact with the words it came from |
 | Home | `DailyBrief` | The suggestion cards on Home |
 | Health | `HealthToday`, `MealList`, `Macros`, `HealthWeek`, `WeightTrend` | One day of eating and movement, the meals logged, protein / carbs / fat, seven days, weight over time |
 | Documents | `LabReport`, `LabTest`, `MedicineList` | One blood-test report, one result over time, the medicines on your prescriptions |

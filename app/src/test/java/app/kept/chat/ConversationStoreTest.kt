@@ -57,7 +57,18 @@ class ConversationStoreTest {
             """{"version":"v0.9","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Column","children":["p0"]},{"id":"p0","component":"$component"}]}}""")
         val names = setOf("Column", "LabReport")
         assertTrue(ConversationStore.drawable(card("LabReport"), names))
-        assertFalse(ConversationStore.drawable(card("PersonCard"), names))
+        assertFalse(ConversationStore.drawable(card("PromiseList"), names))
         assertFalse(ConversationStore.drawable(listOf("not json"), names))
+    }
+
+    @Test fun aProfileCardUsesOnlyThePersonCardAndKeepsTheWords() {
+        val p = app.kept.memory.WhoIs.Profile("Priya", listOf("best friend"), listOf("Priya knows you" to "Priya is my best friend", "Priya lent you" to null), 2)
+        val card = app.kept.genui.PersonSurface.messages(p)
+        assertTrue(ConversationStore.drawable(card, setOf("Column", "PersonCard")))
+        assertFalse(ConversationStore.drawable(card, setOf("Column", "LabReport")))
+        val data = card[1]
+        listOf("\"name\":\"Priya\"", "\"subtitle\":\"Your best friend\"", "\"quote\":\"Priya is my best friend\"", "\"more\":2").forEach {
+            assertTrue("card data has $it", it in data)
+        }
     }
 }

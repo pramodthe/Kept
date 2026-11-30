@@ -77,9 +77,10 @@ class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync
      * Answers "Who is [name]?" from the graph: the person's current facts, each with its quote (see [WhoIs]).
      *
      * @param name As asked, e.g. "Priya".
-     * @return The answer; null if memory doesn't know that person or can't be read (then the memory agent answers).
+     * @return What memory knows about them, for the text answer ([WhoIs.text]) and the profile card; null if memory
+     *   doesn't know that person or can't be read (then the memory agent answers).
      */
-    suspend fun whoIs(name: String): String? = runCatching {
+    suspend fun whoIs(name: String): WhoIs.Profile? = runCatching {
         memory.use { m ->
             // The graph viewer's data: people with their kind and aliases, and current facts with their quotes.
             val g = m.graphData(KeptMemory.USER)
@@ -99,7 +100,7 @@ class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync
                     val target = side(f.str("target")) ?: f.str("value") ?: return@mapNotNull null
                     WhoIs.Fact(source, f.str("type").orEmpty(), target, f.str("quote"))
                 }
-            WhoIs.answer(name, who, facts)
+            WhoIs.profile(name, who, facts)
         }
     }.getOrNull()
 

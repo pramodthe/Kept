@@ -232,11 +232,12 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
     private suspend fun whoIs(turn: Turn): Boolean {
         val name = app.kept.memory.WhoIs.asks(turn.question) ?: return false
         turn.status = "Looking in your memory, on this phone"
-        val text = graph.noteMemory.whoIs(name) ?: return false
-        Log.i(ROUTER, "\"${turn.question}\" → WHO_IS (graph)")
-        val g = GeneralTurn(turn.question)
-        turn.general = g
-        g.reply = GeneralAgent.Reply.Text(text, cloud = false, by = "memory")
+        val profile = graph.noteMemory.whoIs(name) ?: return false
+        Log.i(ROUTER, "\"${turn.question}\" → WHO_IS (graph, PersonCard)")
+        // The profile card, laid out on the phone from memory (A2UI); its text is what the saved conversation keeps.
+        turn.pastReply = app.kept.memory.WhoIs.text(profile)
+        turn.pastFoot = "From your memory, on this phone. Nothing was sent."
+        turn.screen = GenUiEngine.Screen(app.kept.genui.PersonSurface.messages(profile))
         return true
     }
 
