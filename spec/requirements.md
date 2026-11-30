@@ -2,8 +2,8 @@
 
 > **Kept — Remembers for you. Tells no one.**
 >
-> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [agent-v2.md](agent-v2.md) (how, for R32–R37)
-> Version 0.9 · 2026-11-29 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
+> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [agent-v2.md](agent-v2.md) (how, for R32–R38)
+> Version 0.10 · 2026-11-30 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15 · v0.10: **always-on loop** R38, B15.7–B15.8) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
 ---
@@ -548,6 +548,20 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 3. Every notification, alert and automatic action SHALL have a Why? that opens its decision trace.
 4. WHEN a similar situation recurs, THE system SHALL use precedents to adjust timing (e.g. remind at the time the user usually acts), and SHALL NOT repeat a suggestion the user rejected unless its facts changed.
 5. THE system SHALL keep decision traces until the user deletes them or uses Delete everything.
+
+### Requirement 38 — Always-on loop: one inbox, timers, an outbox (v2)
+
+**User story:** As Maya, I want Kept to notice what's coming and tell me at the right moment, without draining my phone, losing track after a restart, or nagging me.
+
+1. Every source of work (an alarm, a notification button, a reboot, a periodic check-in, a saved note or document, a calendar or Health Connect change, the user's message) SHALL write an event to one inbox stored on the phone and return at once. No source SHALL run a job itself.
+2. THE inbox SHALL apply an event delivered twice only once, and SHALL be drained by one worker at a time. IF Kept stops during a run, THEN the event SHALL be picked up again.
+3. Timers SHALL be follow-ups set by a job's step, or repeating schedules. A due timer SHALL only write an inbox event.
+4. A run SHALL end in one of three ways: one message, no message, or a question waiting for the user's tap. WHEN the user taps a button on that question, THE system SHALL write an inbox event that resumes the job at the step where it stopped.
+5. Messages SHALL go through an outbox that applies quiet hours (22:00–08:00), a daily budget and merging. THE budget SHALL start at 1 nudge a day and change only with what the user does with nudges, between 1 and 3 (D8). Alerts (R36) SHALL skip the budget and quiet hours.
+6. IF a message's item was done, changed or deleted before it was posted, THEN THE system SHALL drop or update it.
+7. WHILE Kept is in the background, a run SHALL use rules, or cloud Gemini with names hidden and no health data where the user allowed it (D3). An event that needs Gemini Nano SHALL wait until Kept is on screen.
+8. A run SHALL load only the job, its step and the facts about the entities it names, and SHALL save in the job anything a later run needs before it ends.
+9. THE user SHALL be able to see each run: what woke it, the job and step, the model used, and the message it sent or that it sent none.
 
 ### Requirement 23 — Quality and performance benchmarks (P0)
 
