@@ -116,11 +116,15 @@ class AppGraph private constructor(val context: Context) {
             scope = { cloudScope() }, guard = app.kept.memory.HealthGuard.NONE, feature = "think_ahead")
     }
     val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = adkMemoryAgent, phone = phoneAgentModel, names = memoryModel,
-        healthSessions = { sources.healthSessions() }) {
-        // Offline, straight to the phone: a cloud call would wait about 20 s for a connection timeout first.
-        cloudConfigured && app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD &&
-            app.kept.core.ai.Online.now(context)
-    }
+        healthSessions = { sources.healthSessions() }) { memoryInCloud() }
+
+    /**
+     * Returns true if memory may use cloud Gemini now: the cloud is set up, the user chose cloud for memory in
+     * Settings, and the phone is online (offline, a cloud call would wait about 20 s for a connection timeout first).
+     * Memory's answers and the cards laid out from memory both follow it.
+     */
+    fun memoryInCloud(): Boolean = cloudConfigured &&
+        app.kept.memory.MemoryPrefs.where(context) == app.kept.memory.KeptChatModel.Where.CLOUD && app.kept.core.ai.Online.now(context)
 
     /**
      * Saves a note to memory as a source (searchable at once), or forgets it if it has no words or is in the trash, and

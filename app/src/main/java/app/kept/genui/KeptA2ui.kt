@@ -1,43 +1,32 @@
 package app.kept.genui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Snooze
-import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -245,13 +234,6 @@ object KeptCatalog {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(text, style = MaterialTheme.typography.bodyLarge, color = T.muted, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
             Chip(changed, T.amber.copy(alpha = 0.14f), T.amber.deep())
-        }
-    }
-
-    @Composable
-    private fun Pill(text: String, color: Color) {
-        Box(Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 7.dp)) {
-            Text(text, style = MaterialTheme.typography.labelMedium, color = color.deep())
         }
     }
 
@@ -1048,7 +1030,7 @@ object KeptCatalog {
                             }
                             Spacer(Modifier.width(8.dp))
                             Box(Modifier.size(38.dp).clip(CircleShape).background(T.amber.copy(alpha = 0.14f))
-                                .clickable(role = Role.Button, onClickLabel = "Remind me") { dispatchAction(event("remind", mapOf("text" to r["text"]))) }, contentAlignment = Alignment.Center) {
+                                .clickable(role = Role.Button, onClickLabel = "Remind me") { dispatchAction(event("remind", mapOf("text" to r["text"], "actionId" to r["actionId"]))) }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.NotificationsNone, "Remind me", tint = T.amber.deep(), modifier = Modifier.size(18.dp))
                             }
                         }
@@ -1121,7 +1103,7 @@ object KeptCatalog {
 
     /** A tappable value box that opens a picker (date or time). */
     @Composable
-    private fun PickerBox(icon: ImageVector, label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
+    private fun PickerBox(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
         Row(modifier.clip(K.tile).background(T.fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             // No icon: the value needs the room ("10:00 am", "Tue 1 Dec"), and the label says what it is.
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1136,8 +1118,8 @@ object KeptCatalog {
     private fun WhenPicker(at: LocalDateTime, onChange: (LocalDateTime) -> Unit, withTime: Boolean = true) {
         var pickDate by remember { mutableStateOf(false) }; var pickTime by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PickerBox(Icons.Outlined.CalendarMonth, "Date", at.format(DATE_FMT), Modifier.weight(1.15f)) { pickDate = true }
-            if (withTime) PickerBox(Icons.Outlined.Schedule, "Time", at.format(TIME_FMT), Modifier.weight(1f)) { pickTime = true }
+            PickerBox("Date", at.format(DATE_FMT), Modifier.weight(1.15f)) { pickDate = true }
+            if (withTime) PickerBox("Time", at.format(TIME_FMT), Modifier.weight(1f)) { pickTime = true }
         }
         if (pickDate) {
             val st = rememberDatePickerState(initialSelectedDateMillis = at.toLocalDate().atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
@@ -1189,7 +1171,9 @@ object KeptCatalog {
                     Field("Remind me to", text, { text = it })
                     WhenPicker(at, { at = it })
                 }
-                Submit("Set reminder", text.isNotBlank(), "Reminder set") { dispatchAction(event("submit", mapOf("form" to "reminder", "text" to text.trim(), "when" to at.toString()))) }
+                Submit("Set reminder", text.isNotBlank(), "Reminder set") {
+                    dispatchAction(event("submit", mapOf("form" to "reminder", "text" to text.trim(), "when" to at.toString(), "actionId" to f["actionId"])))
+                }
                 FormNote("Saved on this phone. Nothing happens until you tap Set reminder.")
             }
         }

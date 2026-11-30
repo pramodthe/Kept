@@ -249,7 +249,8 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         val draft = app.kept.genui.Drafts.of(turn.question, null, java.time.LocalDateTime.now()) ?: return false
         if ("reminder" in draft) return false
         turn.status = "Laying out the form on this phone"
-        val (d, sig) = withContext(Dispatchers.IO) { app.kept.genui.Gatherer(graph).gather(turn.question) }
+        val (d, sig) = runCatching { withContext(Dispatchers.IO) { app.kept.genui.Gatherer(graph).gather(turn.question) } }
+            .onFailure { Log.w(TAG, "gather failed: ${it.javaClass.simpleName}") }.getOrNull() ?: return false
         val r = cardWriter.onPhone(d, sig) ?: return false
         Log.i(ROUTER, "\"${turn.question}\" → FORM ${r.parts.joinToString { it.component }} (phone)")
         turn.screen = r.screen
@@ -258,17 +259,38 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     // A reminder with a time: the agent's plan as an editable form (text, date, time); submitting it is the confirmation.
-    private fun reminderForm(turn: Turn, p: AgentOutcome.Preview) {
+    private fun reminderForm(turn: Turn, p: AgentOutcome.Preview) =
+        showForm(turn, "reminder", buildMap {
+            put("text", p.args.text ?: p.summary); p.args.dueAt?.let { put("when", it) }; p.args.personName?.let { put("person", it) }
+            p.args.actionId?.let { put("actionId", it.toString()) }
+        })
+
+    // Shows one form, filled with [fields] (strings), e.g. ("reminder", {"text": "Call Priya", "when": "2026-12-01T18:00"}).
+    private fun showForm(turn: Turn, form: String, fields: Map<String, String>) {
+        val component = mapOf("reminder" to "ReminderForm", "event" to "EventForm", "note" to "NoteForm", "expense" to "ExpenseForm").getValue(form)
         val d = app.kept.genui.Dataset(buildJsonObject {
             put("draft", buildJsonObject {
-                put("reminder", buildJsonObject {
-                    put("kind", "draft.reminder"); put("about", "a reminder"); put("text", p.args.text ?: p.summary)
-                    p.args.dueAt?.let { put("when", it) }; p.args.personName?.let { put("person", it) }
+                put(form, buildJsonObject {
+                    put("kind", "draft.$form"); put("about", "a $form")
+                    fields.forEach { (k, v) -> if (k == "actionId") v.toLongOrNull()?.let { put(k, it) } else put(k, v) }
                 })
             })
         })
-        turn.screen = GenUiEngine.Screen(GenUiEngine.compile(listOf(app.kept.genui.Part("p0", "ReminderForm", "d.draft.reminder", null)), d))
-        turn.pastFoot = "A reminder to check and set. Nothing happens until you tap Set reminder."
+        turn.screen = GenUiEngine.Screen(GenUiEngine.compile(listOf(app.kept.genui.Part("p0", component, "d.draft.$form", null)), d))
+        turn.formSent = false
+        turn.pastFoot = "A form laid out on this phone. Nothing happens until you submit it."
+    }
+
+    /**
+     * The bell on an open to-do in a card: a reminder form for that same to-do, so setting it gives the to-do a time
+     * instead of adding a second one.
+     */
+    fun remindExisting(actionId: Long, text: String) {
+        val turn = Turn("Remind me about “$text”")
+        turn.busy = false
+        turns += turn
+        showForm(turn, "reminder", mapOf("text" to text, "actionId" to actionId.toString(),
+            "when" to java.time.LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0).toString()))
     }
 
     // Generative UI (R30): a card for what a memory question asks (a person, promises, money, what happened, why),
@@ -282,7 +304,7 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
             Log.i(ROUTER, "\"${turn.question}\" → CARD ${r.parts.joinToString { it.component }} (phone)")
         }
         // The writer sees the question (names hidden): never one about health, which stays on the phone.
-        if (canUseCloud && !graph.memoryAgent.aboutHealth(turn.question)) cardWriter.inCloud(turn.question, d, sig)?.let { r ->
+        if (graph.memoryInCloud() && !graph.memoryAgent.aboutHealth(turn.question)) cardWriter.inCloud(turn.question, d, sig)?.let { r ->
             turn.screen = r.screen
             Log.i(ROUTER, "\"${turn.question}\" → CARD ${r.parts.joinToString { it.component }} (cloud)")
         }
@@ -699,12 +721,22 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
      * saved; an expense is saved as a note ("Spent £12.50 on lunch."). What happened is shown under the card.
      */
     fun submitForm(turn: Turn, f: Map<String, Any?>) {
+        // Once per form: a second tap (after scrolling the card away and back) must not add it again.
+        if (turn.formSent) return
+        turn.formSent = true
         launch {
             turn.done = runCatching { formAction(turn, f).also { briefDone(turn) } }
-                .onFailure { Log.w(ROUTER, "form submit failed: ${it.javaClass.simpleName}") }
-                .getOrElse { "I couldn't do that. Check the fields and try again." }
+                .onFailure { e ->
+                    Log.w(ROUTER, "form submit failed: ${e.javaClass.simpleName}")
+                    // The form comes back with what the user entered, so they can fix it and submit again.
+                    (f["form"] as? String)?.let { form -> showForm(turn, form, f.filterKeys { it != "form" }.mapNotNull { (k, v) -> v?.let { k to it.toString() } }.toMap()) }
+                }
+                .getOrElse { e -> (e as? FormProblem)?.message ?: "I couldn't do that. Check the fields and try again." }
         }
     }
+
+    /** A form the user can fix: the message says what to change. */
+    private class FormProblem(message: String) : Exception(message)
 
     // What a submitted form does; the text shown under it, or null when a card already says it (a reminder's Done card).
     private suspend fun formAction(turn: Turn, f: Map<String, Any?>): String? {
@@ -714,6 +746,15 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
             "reminder" -> {
                 require(v("text").isNotBlank()) { "empty reminder" }
                 val at = java.time.LocalDateTime.parse(v("when"))
+                // As the agent's own check: a reminder in the past would never ring.
+                if (!at.isAfter(java.time.LocalDateTime.now())) throw FormProblem("That time has already passed. Pick a later time and tap Set reminder again.")
+                v("actionId").toLongOrNull()?.let { id ->
+                    val p = AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), Tool.SET_DUE_DATE,
+                        app.kept.agent.tasks.PlanArgs(actionId = id, dueAt = at.toString()), "Remind me about “${v("text")}”, ${at.format(fmt)}", null, "genui")
+                    turn.auditId = graph.agent.execute(p)
+                    turn.agent = p
+                    return null
+                }
                 if (ContextCompat.checkSelfPermission(graph.context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     events.send(ChatEvent.AskNotificationPermission)
                 val p = AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), app.kept.agent.tasks.Tool.ADD_ACTION,

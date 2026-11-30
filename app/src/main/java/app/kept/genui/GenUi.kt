@@ -93,6 +93,10 @@ object GenCatalog {
     )
     val byName = specs.associateBy { it.name }
 
+    /** Returns true if a card's A2UI [messages] contain a form (an editable draft the user submits). */
+    fun hasForm(messages: List<String>): Boolean =
+        messages.any { m -> specs.any { it.form && Regex("\"component\"\\s*:\\s*\"${it.name}\"").containsMatchIn(m) } }
+
     /** The menu the writer sees: one line per component it may use, then Heading. */
     fun menu() = specs.filterNot { it.local }.joinToString("\n") {
         "${it.name}(d.<${it.accepts.joinToString("|")}>${if (it.form) "" else ", \"title\"?"}) — ${it.useWhen}"
@@ -104,6 +108,8 @@ object Gate {
     // Labels are optional and any case ("who = PersonCard(...)", "PersonCard(...)").
     private val STATEMENT = Regex("^\\s*(?:([A-Za-z][A-Za-z0-9_]{0,24})\\s*=\\s*)?([A-Z][A-Za-z]{2,24})\\((.*)\\)\\s*;?\\s*$")
     private val ARGS = Regex("^\\s*(d(?:\\.[A-Za-z0-9_]+)+)?\\s*(?:,?\\s*\"([^\"]{0,60})\")?\\s*$")
+    // Digits outside a name token ("[PERSON_1]"), or a currency sign.
+    private val VALUE = Regex("[£$€]|(?<![A-Z]_)\\d")
 
     /** The parts admitted, in order, and why the others were refused (for one repair round). */
     data class Result(val parts: List<Part>, val errors: List<String>)
@@ -121,7 +127,11 @@ object Gate {
             val (rawId, comp, rawArgs) = m.destructured
             val id = (rawId.ifEmpty { comp }.replaceFirstChar { it.lowercase() }) + "_" + parts.size
             val args = ARGS.find(rawArgs) ?: run { errors += "$id: arguments must be one data reference d.<path> and an optional \"title\": $line"; return@forEach }
-            val path = args.groupValues[1].ifEmpty { null }; val title = args.groupValues[2].ifEmpty { null }
+            val path = args.groupValues[1].ifEmpty { null }
+            // A title says what a part is, never a value: one with numbers or amounts is dropped (the data has those).
+            val title = args.groupValues[2].ifEmpty { null }?.let { t ->
+                if (VALUE.containsMatchIn(t)) { errors += "$id: titles can't contain numbers or amounts; leave them to the data"; null } else t
+            }
             if (comp == "Heading") {
                 if (title.isNullOrBlank() || path != null) { errors += "$id: Heading takes only a \"text\" literal"; return@forEach }
                 parts += Part(id, comp, null, title.take(50)); return@forEach
@@ -163,13 +173,15 @@ class GenUiWriter(private val g: AppGraph) {
         val first = write(question, d, null)
         var r = Gate.check(first, d)
         var errors = r.errors
-        if (r.errors.isNotEmpty() || r.parts.isEmpty()) {
+        // One repair round, only when nothing usable came back (a refused extra part just isn't shown).
+        if (r.parts.isEmpty()) {
             val again = Gate.check(write(question, d, first to r.errors), d)
             if (again.parts.isNotEmpty()) r = again
             errors = errors + again.errors.map { "repair: $it" }
         }
         if (r.parts.isEmpty()) return@runCatching null
-        val parts = coverage(r.parts, d)
+        // A token the phone couldn't put back (a name that wasn't hidden) means the title isn't the user's: drop it.
+        val parts = coverage(r.parts.map { p -> if (p.title != null && TOKEN.containsMatchIn(p.title)) p.copy(title = null) else p }, d)
         android.util.Log.i(TAG, "screen[cloud] ${parts.joinToString { "${it.component}(${it.path ?: it.title})" }}" + if (errors.isNotEmpty()) " · gate: ${errors.take(3)}" else "")
         Result(GenUiEngine.Screen(GenUiEngine.compile(parts, d), by = "cloud"), parts, "cloud", errors)
     }.onFailure { android.util.Log.w(TAG, "writer failed: ${it.javaClass.simpleName}") }.getOrNull()
@@ -186,12 +198,18 @@ class GenUiWriter(private val g: AppGraph) {
                 append("\nWrite the whole screen again, fixing them. Output only statements.")
             }
         }
+        val model = g.policy.current.thinkModelName
         val payload = when (val o = app.kept.core.privacy.CloudPayload.seal(prompt, app.kept.core.privacy.CloudScope.current(),
             app.kept.core.privacy.ConsentLevel.STRUCTURE)) {
-            is app.kept.core.privacy.CloudPayload.Outcome.Blocked -> throw IllegalStateException("writer payload stopped: ${o.report.failures}")
+            is app.kept.core.privacy.CloudPayload.Outcome.Blocked -> {
+                // Stopped before it left: recorded like every other cloud feature's, for What left this phone.
+                g.db.ledger().insert(app.kept.core.data.LedgerItem(at = System.currentTimeMillis(), feature = "genui", consentLevel = "-",
+                    model = model, payloadText = "", payloadBytes = o.redactedPreview.length, responseBytes = 0,
+                    assertionReportJson = o.report.toJson(), status = "blocked"))
+                throw IllegalStateException("writer payload stopped: ${o.report.failures}")
+            }
             is app.kept.core.privacy.CloudPayload.Outcome.Sealed -> o.payload
         }
-        val model = g.policy.current.thinkModelName
         val id = g.db.ledger().insert(app.kept.core.data.LedgerItem(at = System.currentTimeMillis(), feature = "genui", consentLevel = "structure",
             model = model, payloadText = payload.text, payloadBytes = payload.text.length, responseBytes = 0,
             assertionReportJson = payload.report.toJson(), status = "pending"))
@@ -228,6 +246,7 @@ class GenUiWriter(private val g: AppGraph) {
 
     companion object {
         const val TAG = "KeptGenUI"
+        private val TOKEN = Regex("\\[[A-Z]+_\\d+]")
         private val FORMS = listOf("d.draft.reminder" to "ReminderForm", "d.draft.expense" to "ExpenseForm", "d.draft.note" to "NoteForm", "d.draft.event" to "EventForm")
 
         private val RULES = """

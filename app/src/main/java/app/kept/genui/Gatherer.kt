@@ -136,7 +136,7 @@ class Gatherer(private val g: AppGraph) {
         return record("promises", person ?: "you", rows.take(8).map { a ->
             buildJsonObject {
                 put("date", java.time.Instant.ofEpochMilli(a.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(DAY))
-                put("text", a.text)
+                put("text", a.text); put("actionId", a.id)
                 a.dueAt?.let { runCatching { LocalDateTime.parse(it).toLocalDate() }.getOrNull() }?.let { due ->
                     put("due", due.format(DAY)); if (due.isBefore(today)) put("overdue", true)
                 }
@@ -150,15 +150,18 @@ class Gatherer(private val g: AppGraph) {
         val receipts = g.db.docs().stored().filter { it.type == NoteDoc.Type.RECEIPT && amount(it.total.orEmpty()) != null }
             .mapNotNull { d -> day(d.docDate ?: d.noteDate)?.let { Purchase(it, d.merchant ?: d.title ?: "Receipt", amount(d.total!!)!!, d.noteId) } }
         val typed = g.db.notes().between(from.toString(), to.toString())
+            .filter { it.kind == app.kept.core.data.Note.Kind.TEXT || it.kind == app.kept.core.data.Note.Kind.VOICE }
             .filter { SPENT.containsMatchIn(it.text) && !INCOME.containsMatchIn(it.text) }
             .mapNotNull { n -> amount(n.text)?.let { v -> day(n.noteDate)?.let { Purchase(it, item(n.text), v, n.id) } } }
         var all = merge(receipts.filter { !it.date.isBefore(from) && !it.date.isAfter(to) } + typed)
         var label = if (period == null) "Last 90 days" else "${from.format(DAY)} – ${to.format(DAY)}"
-        if (all.isEmpty() && period == null) { all = merge(receipts + typed).take(8); label = "Recent" }
+        if (all.isEmpty() && period == null) { all = merge(receipts + typed).sortedByDescending { it.date }.take(8); label = "Recent" }
         val sum = all.sumOf { it.amount }
         val first = (all.minOfOrNull { it.date } ?: from).let { if (period == null) it else from }.with(DayOfWeek.MONDAY)
         val last = if (period == null) (all.maxOfOrNull { it.date } ?: to) else to
-        val weeks = (ChronoUnit.WEEKS.between(first, last) + 1).toInt().coerceIn(1, 12)
+        // At most 12 weeks: the newest ones, so the chart never leaves out the latest week the total counts.
+        val weeks = (ChronoUnit.WEEKS.between(first, last.with(DayOfWeek.MONDAY)) + 1).toInt().coerceIn(1, 12)
+        val firstShown = maxOf(first, last.with(DayOfWeek.MONDAY).minusWeeks(weeks - 1L))
         return buildJsonObject {
             put("kind", "money"); put("about", label); put("period", label); put("total", gbp(sum))
             put("stats", record("stats", "spending", listOf(
@@ -167,7 +170,7 @@ class Gatherer(private val g: AppGraph) {
                 stat("Average", if (all.isEmpty()) "—" else gbp(sum / all.size)),
             )))
             put("byWeek", record("series", "spending", (0 until weeks).map { w ->
-                val ws = first.plusWeeks(w.toLong())
+                val ws = firstShown.plusWeeks(w.toLong())
                 val v = all.filter { !it.date.isBefore(ws) && it.date.isBefore(ws.plusWeeks(1)) }.sumOf { it.amount }
                 buildJsonObject { put("label", ws.format(DAY)); put("value", v); put("display", gbp(v)) }
             }, extra = { put("label", "By week") }))
@@ -255,7 +258,7 @@ class Gatherer(private val g: AppGraph) {
         val text = mg.sentence(f) ?: return null
         return buildJsonObject {
             put("date", f.from?.format(DAY) ?: ""); put("text", text); f.noteId?.let { put("note", it) }; put("type", f.type)
-            mg.fact(f.replacedBy)?.from?.let { put("changed", "changed ${it.format(DAY)}") } ?: f.replacedBy?.let { put("changed", "changed") }
+            if (f.replacedBy != null) put("changed", mg.fact(f.replacedBy)?.from?.let { "changed ${it.format(DAY)}" } ?: "changed")
         }
     }
 
@@ -347,8 +350,12 @@ class Gatherer(private val g: AppGraph) {
  */
 object Drafts {
     private val REMIND = Regex("(?i)^\\s*(please )?(remind me( to)?|set (a )?reminder( to)?|add (a )?reminder( to)?|don'?t let me forget( to)?)\\s*")
-    private val EVENT = Regex("(?i)^\\s*(please )?(plan|arrange|organi[sz]e|book|schedule|set up)( a| an| my)?\\s+")
-    private val EXPENSE = Regex("(?i)^\\s*(please )?(log|add|record|track)( an?)?( expense| purchase)?( of)?\\s*(?=.*(£\\s?\\d|\\d+\\s?(pounds|GBP)))")
+    private val EVENT = Regex("(?i)^\\s*(please )?(plan|arrange|organi[sz]e|book|schedule)( a| an| my)?\\s+")
+    // "Book club is at Rosa's", "Plan B is to take the train": a statement, not a plan.
+    private val STATEMENT = Regex("(?i)^\\s*\\S+\\s+\\S+\\s+(is|are|was|were|has|had)\\b")
+    // A reminder, alarm, timer, to-do or note is the agent's or the phone's, never a calendar event or an expense.
+    private val NOT_A_FORM = Regex("(?i)\\b(remind(er)?|alarm|timer|to-?do|task|note|wake me)\\b")
+    private val EXPENSE = Regex("(?i)^\\s*(please )?((log|record|track)( an?)?( expense| purchase| spend(ing)?)?( of)?|add (an? )?(expense|purchase)( of)?)\\s*(?=.*(£\\s?\\d|\\d+\\s?(pounds|GBP)))")
     private val NOTE = Regex("(?i)^\\s*(please )?(make a note( that)?|draft a note( that)?|write a note( that)?|jot down|write down)[:,]?\\s*")
     private val WHEN_TAIL = Regex("(?i)\\s+(on |at |this |next |by )?(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|this week|\\d{1,2}(:\\d{2})?\\s?(am|pm)|\\d{1,2}(st|nd|rd|th)( of \\w+)?).*$")
 
@@ -369,10 +376,10 @@ object Drafts {
                 put("when", (resolved?.at ?: now.plusDays(1).withHour(9).withMinute(0)).withSecond(0).withNano(0).toString())
                 person?.let { put("person", it) }
             }
-            EXPENSE.containsMatchIn(t) -> Gatherer.amount(t)?.let { a ->
+            EXPENSE.containsMatchIn(t) && !NOT_A_FORM.containsMatchIn(t) -> Gatherer.amount(t)?.let { a ->
                 out["expense"] = buildJsonObject {
                     put("kind", "draft.expense"); put("about", "a purchase"); put("amount", "%.2f".format(Locale.UK, a))
-                    put("what", clean(t.replace(EXPENSE, "").replace(Regex("(?i)£\\s?\\d+(\\.\\d{1,2})?\\s*(on|for)?\\s*"), "")
+                    put("what", clean(t.replace(EXPENSE, "").replace(Regex("(?i)£\\s?\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?\\s*(on|for)?\\s*"), "")
                         .replace(Regex("(?i)\\s+(today|yesterday|this (morning|afternoon|evening)|tonight|last night)\\b.*$"), "")).ifBlank { "Purchase" })
                     put("date", now.toLocalDate().toString())
                 }
@@ -380,7 +387,7 @@ object Drafts {
             NOTE.containsMatchIn(t) -> out["note"] = buildJsonObject {
                 put("kind", "draft.note"); put("about", "a new note"); put("text", clean(t.replace(NOTE, "")))
             }
-            EVENT.containsMatchIn(t) -> out["event"] = buildJsonObject {
+            EVENT.containsMatchIn(t) && !STATEMENT.containsMatchIn(t) && !NOT_A_FORM.containsMatchIn(t) && resolved != null -> out["event"] = buildJsonObject {
                 put("kind", "draft.event"); put("about", "a calendar event")
                 put("title", clean(t.replace(EVENT, "").replace(WHEN_TAIL, "")))
                 // No time given: a social plan goes in the evening, not at the resolver's 9 am.

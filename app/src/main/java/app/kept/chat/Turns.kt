@@ -37,6 +37,8 @@ class Turn(val question: String, photo: String? = null, val at: Long = System.cu
     var auditId by mutableStateOf<Long?>(null)
     var undone by mutableStateOf(false)
     var done by mutableStateOf<String?>(null)
+    /** True once a form in this turn's card was submitted; false again if it failed and came back to fix. */
+    var formSent = false
     /** Set when the router sent this turn to the device agent or the general agent. */
     var device by mutableStateOf<DeviceTurn?>(null)
     var general by mutableStateOf<GeneralTurn?>(null)
