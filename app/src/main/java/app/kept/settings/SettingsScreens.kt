@@ -299,9 +299,10 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
             }
             // Think ahead (agent/loop/ThinkAhead.kt): cloud Gemini looks at each new thing; needs check-ins on.
             if (checkins) YouSwitch(Icons.Outlined.AutoAwesome, t.amber, "Think ahead",
-                "When you add something, like a reminder or a letter, Gemini 4 Hydrogen in the cloud looks at it and may ask one " +
-                    "question, like whether a blood test needs fasting. Names are hidden; health notes go too. Each request is in " +
-                    "What left this phone.", think) { on -> think = on; loopScope.launch { app.kept.agent.loop.Loop.setThink(ctx, on) } }
+                "When you add something, like a reminder or a letter, Gemini 4 Hydrogen in the cloud looks at it with what your " +
+                    "memory knows and may ask one question, like whether a blood test needs fasting. Each evening it also checks " +
+                    "tomorrow's plans against today's weather and news with Google Search (places are sent so it can search them). " +
+                    "Names of people are hidden; health notes go too. Each request is in What left this phone.", think) { on -> think = on; loopScope.launch { app.kept.agent.loop.Loop.setThink(ctx, on) } }
             if (checkins) YouRow(Icons.Outlined.History, t.link, "What check-ins did", "What's coming up, and each time Kept woke", { showLoop = true })
             if (showLoop) app.kept.agent.loop.LoopLogDialog(onDismiss = { showLoop = false })
             val widgets = ctx.getSystemService(android.appwidget.AppWidgetManager::class.java)

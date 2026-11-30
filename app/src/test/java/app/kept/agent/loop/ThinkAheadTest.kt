@@ -44,7 +44,7 @@ class ThinkAheadTest {
         val p = ThinkAhead.prompt(ThinkAhead.items(listOf(blood), emptyList(), emptyList(), now, emptySet(), emptySet()).single(), now, "Europe/London")
         assertTrue(p.contains("A reminder they set: \"Blood test\", on Friday 4 December 2026 at 09:15."))
         assertTrue(p.contains("Ask, don't tell"))
-        assertTrue(p.contains("Now: Monday 30 November 2026 at 14:00 (Europe/London)."))
+        assertTrue(p.contains("Now: Monday 30 November 2026 at 14:00."))
     }
 
     private val item = ThinkAhead.Item("todo:31", "Blood test", LocalDateTime.of(2026, 12, 4, 9, 15), "")
@@ -82,5 +82,49 @@ class ThinkAheadTest {
         val sent = "An appointment at [ORG_3]: \"[PERSON_4]'s blood test\""
         assertTrue(ThinkAhead.unknownTokens("Did [ORG_3] say to fast?", sent).isEmpty())
         assertEquals(setOf("[ORG_9]"), ThinkAhead.unknownTokens("Did [ORG_9] say to fast?", sent))
+    }
+
+    @Test fun aLongQuestionIsCutAtAWordNeverMidWord() {
+        val long = "Your passport expires on 20 January 2027, which is less than six weeks after your flight. ".repeat(5).trim()
+        val t = ThinkAhead.parse("""{"say": true, "question": "$long"}""", item, now)
+        assertTrue(t.question.length <= 301); assertTrue(t.question.endsWith("…")); assertFalse(t.question.dropLast(1).endsWith(" "))
+    }
+
+    @Test fun theLookAheadNamesTomorrowsPlansAndWhereTheyLive() {
+        val walk = ThinkAhead.Item("todo:9", "Walk on the Downs", LocalDateTime.of(2026, 12, 1, 10, 0), "")
+        val p = ThinkAhead.lookPrompt(listOf(walk), "Brighton", now, "Europe/London")
+        assertTrue(p.contains("- Walk on the Downs at 10:00")); assertTrue(p.contains("They live in Brighton."))
+        assertTrue(p.contains("Otherwise answer exactly: NOTHING"))
+        assertFalse(ThinkAhead.lookPrompt(listOf(walk), null, now, "Europe/London").contains("They live in"))
+    }
+
+    @Test fun theLookAheadsAnswerIsReadSafely() {
+        val f = ThinkAhead.parseLook("SAY: Heavy rain is forecast in Brighton from 9am tomorrow.\nWHY: Met Office forecast.")!!
+        assertEquals("Heavy rain is forecast in Brighton from 9am tomorrow.", f.say); assertEquals("Met Office forecast.", f.why)
+        assertNull(ThinkAhead.parseLook("NOTHING"))
+        assertNull(ThinkAhead.parseLook("Nothing notable tomorrow."))
+        assertNull(ThinkAhead.parseLook("The weather looks fine."))
+        assertNull(ThinkAhead.parseLook("SAY:   \nWHY: none"))
+    }
+
+    @Test fun thinkAheadsAgentKeepsHealthLinesOnlyBecauseTheUserTurnedItOn() {
+        val letter = "Please attend:\nBlood test: Friday 4 December 2026 at 9:15\nPlease continue levetiracetam 500 mg twice daily."
+        assertEquals(letter, app.kept.memory.HealthGuard.NONE.strip(letter))
+        assertFalse("every other feature still strips them", app.kept.memory.HealthGuard(emptyList(), emptyList()).strip(letter).contains("levetiracetam"))
+    }
+
+    @Test fun aLookAheadsFindingIsKeptUntilItsPlanHasPassed() {
+        val at = LocalDateTime.of(2026, 12, 1, 10, 0)
+        val look = OutboxMessage(id = 8, key = "look:2026-12-01:42", job = Loop.LOOK, title = "Worth a look before tomorrow: Walk on the Downs",
+            text = "", why = "", createdAt = 0, itemAt = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        assertEquals(listOf(8L), LoopRules.refresh(listOf(look), LoopRules.Items(), now, ahead = emptySet()).current.map { it.id })
+        assertEquals(listOf(8L), LoopRules.refresh(listOf(look), LoopRules.Items(), at.plusHours(1)).stale.map { it.id })
+    }
+
+    @Test fun theFindingNamesThePlanItIsAbout() {
+        val items = listOf(ThinkAhead.Item("todo:1", "Alarm", LocalDateTime.of(2026, 12, 1, 6, 40), ""),
+            ThinkAhead.Item("todo:2", "Walk on the Downs", LocalDateTime.of(2026, 12, 1, 10, 0), ""))
+        assertEquals("Walk on the Downs", ThinkAhead.aboutWhich(items, "Bus drivers strike tomorrow, so plan another way to your walk on the Downs."))
+        assertNull(ThinkAhead.aboutWhich(items, "A storm warning covers the whole region."))
     }
 }

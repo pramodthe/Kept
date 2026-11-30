@@ -78,19 +78,23 @@ object ThinkAhead {
     private const val NOTE_CHARS = 700
 
     /**
-     * Returns the instruction for the model about [item], at [now]. The caller seals it before it leaves the phone.
+     * Returns the instruction for the model about [item], at [now]: [rules] followed by [question]. For one plain
+     * request; the agent with memory takes the two apart. The caller seals it before it leaves the phone.
      */
-    fun prompt(item: Item, now: LocalDateTime, zone: String): String = """
-        You help one person get ready for what's coming. Below is one thing they just added to their assistant.
+    fun prompt(item: Item, now: LocalDateTime, zone: String): String = rules() + "\n\n" + question(item, now, zone)
 
-        Decide whether there is ONE thing they will probably need to do or know BEFORE it that is easy to forget and that
+    /** What the model must do and how to answer: the same for every item. */
+    fun rules(): String = """
+        You help one person get ready for what's coming. The user's message is one thing they just added to their assistant.
+
+        Decide whether there is just one thing they will probably need to do or know before it that is easy to forget and that
         the item does not already say. For example: a blood test may need fasting; a flight needs a valid passport and
         online check-in; a birthday needs a present; an exam needs ID; a dinner booking may need confirming.
 
         Rules:
         - Most things need nothing. If there's nothing useful and non-obvious, or the item already covers it, say nothing.
-        - Ask, don't tell: one short question to them, e.g. "Did the clinic say to fast before it?". No medical, legal
-          or financial advice beyond asking.
+        - Ask, don't tell: one short question to them (at most 25 words), e.g. "Did the clinic say to fast before it?".
+          Put the reason, with what memory shows, in "why". No medical, legal or financial advice beyond asking.
         - Words in square brackets like [PERSON_1] are names hidden for privacy: don't guess who they are. In your
           question, say it in plain words ("the blood test", "the clinic", "your friend") rather than repeating them.
         - If a reminder would help, give a short title for it and a time before the item, after now.
@@ -98,12 +102,20 @@ object ThinkAhead {
         Answer with JSON only:
         {"say": true or false, "question": "...", "why": "one short sentence", "remind_title": "..." or null,
          "remind_at": "YYYY-MM-DDTHH:MM" or null}
-
-        Now: ${now.format(WHEN)} ($zone).
-        The thing: ${item.describe}
     """.trimIndent()
 
+    /**
+     * Returns the short message about [item] itself: what it is, when, and now. It is also what memory is searched with
+     * before the model thinks, so it names only the item.
+     */
+    fun question(item: Item, now: LocalDateTime, zone: String): String =
+        // The zone is left out: "Europe/London" would be hidden as two names, and the time is local anyway.
+        "Now: ${now.format(WHEN)}.\nThe thing: ${item.describe}\nWhat, if anything, should they do or know before it?"
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    // Cut at a word, with "…", if a model writes far more than asked.
+    private fun clip(s: String, max: Int) = if (s.length <= max) s else s.take(max).substringBeforeLast(' ').trimEnd(',', ';', ':') + "…"
     private val TOKEN = Regex("\\[[A-Z]+_\\d+]")
 
     /**
@@ -129,6 +141,55 @@ object ThinkAhead {
         val at = s("remind_at")?.let { runCatching { LocalDateTime.parse(it.take(16)) }.getOrNull() }
             ?.takeIf { it.isAfter(now) && (item.at == null || it.isBefore(item.at)) }
         val title = s("remind_title")?.take(80)
-        return Thought(true, question.take(200), s("why")?.take(200).orEmpty(), title.takeIf { at != null }, at.takeIf { title != null })
+        return Thought(true, clip(question, 300), clip(s("why").orEmpty(), 300), title.takeIf { at != null }, at.takeIf { title != null })
+    }
+
+    /**
+     * Returns the instruction for the evening look-ahead: tomorrow's [items], where the user lives ([home], if memory
+     * knows), and the format to answer in. Sent to cloud Gemini with Google Search grounding; the caller seals it, with
+     * places left readable so the search can use them.
+     */
+    fun lookPrompt(items: List<Item>, home: String?, now: LocalDateTime, zone: String): String = buildString {
+        appendLine("You help one person get ready for tomorrow. It is ${now.format(WHEN)}, their local time.")
+        appendLine("Tomorrow they have:")
+        items.forEach { appendLine("- ${it.what}" + (it.at?.let { a -> " at ${a.toLocalTime()}" } ?: "")) }
+        home?.let { appendLine("They live in $it.") }
+        appendLine()
+        appendLine("""
+            Search Google for today's information that could change these plans: the weather where they will be, travel
+            disruption (strikes, cancellations, closures, roadworks), or anything else that happened today. If there is
+            just one thing worth knowing tonight, answer in exactly this form:
+            SAY: <one sentence, at most 25 words>
+            WHY: <one short sentence, naming the source>
+            Otherwise answer exactly: NOTHING
+            Words in square brackets like [PERSON_1] are names hidden for privacy: don't guess who they are.
+        """.trimIndent())
+    }
+
+    /**
+     * Returns which of [items] the look-ahead's finding [say] is about: the one whose words it mentions, e.g. "Walk on the
+     * Downs" for "…your walk on the Downs". Null if it names none of them.
+     */
+    fun aboutWhich(items: List<Item>, say: String): String? {
+        val said = say.lowercase()
+        return items.map { it.what }.firstOrNull { w -> w.lowercase() in said }
+            ?: items.map { it.what }.maxByOrNull { w -> w.lowercase().split(' ').count { it.length >= 4 && it in said } }
+                ?.takeIf { w -> w.lowercase().split(' ').any { it.length >= 4 && it in said } }
+    }
+
+    /** What the look-ahead found: [say] (one sentence) and [why]. */
+    data class Found(val say: String, val why: String)
+
+    /**
+     * Reads the look-ahead's answer.
+     *
+     * @return The finding; null for "NOTHING", for an empty SAY, or for an answer not in the form asked.
+     */
+    fun parseLook(text: String): Found? {
+        val t = text.trim()
+        if (t.isEmpty() || t.uppercase().startsWith("NOTHING")) return null
+        val say = Regex("(?im)^[ \\t]*SAY:[ \\t]*(.+)$").find(t)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val why = Regex("(?im)^[ \\t]*WHY:[ \\t]*(.+)$").find(t)?.groupValues?.get(1)?.trim().orEmpty()
+        return Found(clip(say, 300), clip(why, 300))
     }
 }

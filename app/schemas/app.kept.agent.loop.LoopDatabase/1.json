@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "30b52188020884a05f11705c9f3ad872",
+    "identityHash": "cf329138e7d7166c85844a6f9452e3f2",
     "entities": [
       {
         "tableName": "InboxEvent",
@@ -173,7 +173,7 @@
       },
       {
         "tableName": "OutboxMessage",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `key` TEXT NOT NULL, `job` TEXT NOT NULL, `level` TEXT NOT NULL, `title` TEXT NOT NULL, `text` TEXT NOT NULL, `act_label` TEXT, `act` TEXT, `act_title` TEXT, `why` TEXT NOT NULL, `state` TEXT NOT NULL, `not_before` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `sent_at` INTEGER, `notification` INTEGER, `outcome` TEXT, `outcome_at` INTEGER, `token` TEXT NOT NULL, `item_at` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `key` TEXT NOT NULL, `job` TEXT NOT NULL, `level` TEXT NOT NULL, `title` TEXT NOT NULL, `text` TEXT NOT NULL, `act_label` TEXT, `act` TEXT, `act_title` TEXT, `why` TEXT NOT NULL, `state` TEXT NOT NULL, `not_before` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `sent_at` INTEGER, `notification` INTEGER, `outcome` TEXT, `outcome_at` INTEGER, `token` TEXT NOT NULL, `item_at` INTEGER, `detail` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -280,6 +280,11 @@
             "fieldPath": "itemAt",
             "columnName": "item_at",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "detail",
+            "columnName": "detail",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -418,7 +423,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '30b52188020884a05f11705c9f3ad872')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cf329138e7d7166c85844a6f9452e3f2')"
     ]
   }
 }

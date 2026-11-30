@@ -75,6 +75,8 @@ object NameSpotter {
         "much", "many", "more", "most", "less", "other", "another", "same", "back", "again", "always", "never", "often",
         "usually", "soon", "later", "early", "late", "since", "until", "because", "however", "yesterday's", "today's",
         "medicine", "medicines", "prescription", "repeat", "pharmacy", "results", "range", "high", "low", "normal",
+        "visa", "passport", "contactless", "debit",
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third",
     )
 
     private val ORDINARY = setOf(

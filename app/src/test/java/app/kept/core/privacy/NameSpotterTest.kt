@@ -93,6 +93,7 @@ class NameSpotterTest {
     @Test fun anEverydayWordAloneIsNeverAName() {
         assertFalse(NameSpotter.canBeName("Blood"))
         assertFalse(NameSpotter.canBeName("Please"))
+        assertFalse("a card or a travel word isn't a name", NameSpotter.canBeName("VISA"))
         assertTrue("a first name that is also a word stays a name", NameSpotter.canBeName("Grace"))
         assertTrue("a surname that is also a word stays a name", NameSpotter.canBeName("Ward"))
         assertTrue("a name made of words stays a name", NameSpotter.canBeName("Blood Sciences"))

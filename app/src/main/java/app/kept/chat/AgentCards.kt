@@ -345,6 +345,7 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan
                         "clock" -> "From this phone's clock · nothing sent"
                         "agenda" -> "From your to-dos and documents · on this phone"
                         "memory" -> "From your memory, word for word · on this phone"
+                        "lookahead" -> "Looked up with Google Search by Gemini · names of people hidden"
                         else -> "Answered on this phone by Gemini Nano · not from your notes"
                     })
                 }

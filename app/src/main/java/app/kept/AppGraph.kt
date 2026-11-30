@@ -107,6 +107,14 @@ class AppGraph private constructor(val context: Context) {
                 scope = { cloudScope() }, guard = health)
         },
         otherTools = { listOf(app.kept.memory.adk.FindDocumentsTool(db)) })
+    /**
+     * Think ahead's agent (agent/loop): cloud Gemini with the context graph at hand, behind the same privacy rules. Health
+     * items are not left out: the user turned Think ahead on knowing that (agent-v2.md decision 18).
+     */
+    val thinkAgent = app.kept.memory.adk.ThinkAgent(memory) {
+        app.kept.memory.adk.PrivateModel.firebase(listOf(policy.current.thinkModelName, policy.current.cloudModelName), db.ledger(),
+            scope = { cloudScope() }, guard = app.kept.memory.HealthGuard.NONE, feature = "think_ahead")
+    }
     val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = adkMemoryAgent, phone = phoneAgentModel, names = memoryModel,
         healthSessions = { sources.healthSessions() }) {
         // Offline, straight to the phone: a cloud call would wait about 20 s for a connection timeout first.

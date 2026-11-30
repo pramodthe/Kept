@@ -194,6 +194,7 @@ object ConversationStore {
         (t.general?.reply as? GeneralAgent.Reply.Text)?.by == "clock" -> "From this phone's clock"
         (t.general?.reply as? GeneralAgent.Reply.Text)?.by == "agenda" -> "From your to-dos and documents, on this phone"
         (t.general?.reply as? GeneralAgent.Reply.Text)?.by == "memory" -> "From your memory, on this phone"
+        (t.general?.reply as? GeneralAgent.Reply.Text)?.by == "lookahead" -> "Looked up with Google Search by Gemini"
         t.general != null -> "Answered on this phone by Gemini Nano"
         t.health != null -> "From your own logs, on this phone"
         t.agent != null -> "Notes and to-dos"

@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
 
 /** Something the chat needs the screen to do: open another page, open the camera, or ask for a permission. */
 sealed interface ChatEvent {
@@ -488,6 +489,29 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         turns += turn
         turn.agent = AgentOutcome.Preview(UUID.randomUUID().toString(), Tool.ADD_ACTION, PlanArgs(text = task, dueAt = due.toString()),
             "Add to-do: $task", "Reminder " + due.format(REMINDER_AT), "brief")
+    }
+
+    /**
+     * A look-ahead's finding (agent/loop): what Kept found for tomorrow's plans with Google Search, shown as a web answer
+     * with its sources and Google's Search suggestions (which a grounded answer must be shown with). Read from the
+     * loop's database on the phone; nothing is sent.
+     *
+     * @param messageId The check-in message the user tapped.
+     */
+    fun showLook(messageId: Long) = viewModelScope.launch {
+        val m = runCatching { app.kept.agent.loop.Loop.db(graph.context).message(messageId) }.getOrNull() ?: return@launch
+        val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(m.detail ?: return@launch).jsonObject }.getOrNull() ?: return@launch
+        fun str(e: kotlinx.serialization.json.JsonElement?) = (e as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        val sources = (o["sources"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            .map { s -> app.kept.agent.general.WebSource(str(s["title"]) ?: "Source", str(s["uri"]), str(s["domain"])) }
+        val queries = (o["queries"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { str(it) }
+        val turn = Turn("Before tomorrow: ${m.actTitle ?: m.title}")
+        turn.busy = false
+        turns += turn
+        val g = GeneralTurn(turn.question)
+        turn.general = g
+        g.reply = GeneralAgent.Reply.Text("Kept looked ahead at this with Google Search and found something worth knowing.", cloud = true, by = "lookahead")
+        g.web = GeneralAgent.Reply.Web(str(o["text"]).orEmpty(), sources, queries, str(o["widget"]))
     }
 
     /** "Add to calendar": the device agent's calendar event, filled in from a suggestion or a document. [at] is ISO local. */

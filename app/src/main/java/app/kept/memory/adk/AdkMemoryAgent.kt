@@ -25,10 +25,10 @@ import com.google.adk.kt.types.ThinkingConfig
 import com.google.adk.kt.types.ThinkingLevel
 import com.google.adk.kt.types.ToolConfig
 import io.github.pramodthe.relatememory.adk.RelateMemoryService
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import io.github.pramodthe.relatememory.adk.RememberedTurn
 import io.github.pramodthe.relatememory.providers.LLMException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /**
  * Ask's memory agent: a Google ADK agent with relate-memory as its memory (relate-memory's RelateMemoryService).
@@ -110,7 +110,7 @@ class AdkMemoryAgent(
      * The agent's model with Kept's limits on every request: only the last [HISTORY_TURNS] turns, no tools after
      * [MAX_ROUNDS] rounds of tool calls, and little thinking. One per turn: it counts that turn's model calls.
      */
-    private class Limited(private val inner: Model) : Model {
+    internal class Limited(private val inner: Model) : Model {
         private var calls = 0
         override val name: String get() = inner.name
         override val capabilities get() = inner.capabilities

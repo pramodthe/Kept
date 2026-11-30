@@ -40,6 +40,11 @@ object Loop {
     const val DISPATCH = "dispatch"
     /** Think ahead about one new item (agent-v2.md §3.9). */
     const val THINK = "think"
+    /** Look ahead at tomorrow's plans with today's information from Google Search (agent-v2.md §3.9). */
+    const val LOOK = "look"
+    /** The evening look-ahead's schedule: every day at [LOOK_HOUR]. */
+    const val LOOKAHEAD = "lookahead"
+    const val LOOK_HOUR = 18
 
     // What an event needs.
     const val RULES = "rules"
@@ -84,7 +89,18 @@ object Loop {
     /** Turns Think ahead on or off. On: the items already ahead are looked at now. Needs check-ins on to run. */
     suspend fun setThink(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("think", on).apply()
-        if (on) offer(context, "app", "think-on:${System.currentTimeMillis()}", PLAN)
+        if (on) { lookSchedule(context); offer(context, "app", "think-on:${System.currentTimeMillis()}", PLAN) }
+        else { db(context).deleteTimers(LOOKAHEAD); armNext(context) }
+    }
+
+    /** Sets the evening look-ahead (every day at 18:00) if Think ahead is on and it isn't set yet. */
+    private suspend fun lookSchedule(context: Context) {
+        if (!thinkEnabled(context)) return
+        val now = LocalDateTime.now()
+        var at = now.toLocalDate().atTime(LOOK_HOUR, 0)
+        if (!at.isAfter(now)) at = at.plusDays(1)
+        db(context).addTimer(LoopTimer(LOOKAHEAD, SCHEDULE, LOOK, ms(at), everyMs = 24 * 60 * 60_000L, label = "Look ahead at tomorrow, every evening"))
+        armNext(context)
     }
 
     /** Today's notification budget and the answers that move it (D8). */
@@ -126,6 +142,7 @@ object Loop {
         if (!enabled(context)) return
         val now = System.currentTimeMillis()
         db(context).addTimer(LoopTimer(CHECKIN, SCHEDULE, PLAN, now + CHECKIN_EVERY_MS, everyMs = CHECKIN_EVERY_MS, label = "Check-in, every 3 hours"))
+        lookSchedule(context)
         offer(context, "app", why, PLAN)
         armNext(context)
     }

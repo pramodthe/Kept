@@ -105,8 +105,9 @@ object LoopRules {
         val current = mutableListOf<OutboxMessage>(); val stale = mutableListOf<OutboxMessage>()
         val nowMs = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         for (q in queued) {
-            // Think ahead's questions carry their own wording: kept until their item has passed or is gone.
-            if (q.job == Loop.THINK) {
+            // Think ahead's questions and the look-ahead's findings carry their own wording: kept until their item has
+            // passed or is gone.
+            if (q.job == Loop.THINK || q.job == Loop.LOOK) {
                 val gone = ahead != null && (q.key.startsWith("think:todo:") || q.key.startsWith("think:appt:")) && q.key !in ahead
                 if (!gone && (q.itemAt == null || q.itemAt > nowMs)) current += q else stale += q
                 continue

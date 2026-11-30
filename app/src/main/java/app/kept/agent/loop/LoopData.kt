@@ -82,6 +82,8 @@ data class LoopTimer(
  * @property notification The notification it was posted in; several messages can share one.
  * @property outcome What the user did: [Loop.ACTED], [Loop.LATER] or [Loop.IGNORED]; null until then.
  * @property token A random value the notification carries; opening the message from an intent requires it.
+ * @property detail For a look-ahead: the grounded answer as JSON (text, sources, Google's Search suggestions), shown in
+ *   Ask when the user taps it; the notification never shows it (Google requires its sources and suggestions with it).
  * @property itemAt When its item happens (epoch ms), for messages whose wording isn't worked out again before posting
  *   (Think ahead's questions): such a message is dropped once its item has passed. Null for the others.
  */
@@ -106,6 +108,7 @@ data class OutboxMessage(
     @ColumnInfo(name = "outcome_at") val outcomeAt: Long? = null,
     val token: String = java.util.UUID.randomUUID().toString(),
     @ColumnInfo(name = "item_at") val itemAt: Long? = null,
+    val detail: String? = null,
 )
 
 /**
@@ -177,6 +180,8 @@ interface LoopDao {
     @Query("DELETE FROM LoopTimer WHERE `key` IN (:keys) AND fired_at IS NULL") suspend fun deleteUnfired(keys: List<String>)
     /** Removes every timer (check-ins turned off); turning them on again plans afresh. */
     @Query("DELETE FROM LoopTimer") suspend fun deleteTimers()
+    /** Removes one timer, e.g. the evening look-ahead when Think ahead is turned off. */
+    @Query("DELETE FROM LoopTimer WHERE `key` = :key") suspend fun deleteTimers(key: String)
     @Query("UPDATE LoopTimer SET at = :at WHERE active = 1 AND kind = 'follow_up'") suspend fun followUpsDueAt(at: Long)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun queue(m: OutboxMessage): Long
