@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -33,11 +31,13 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
@@ -224,6 +224,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
         Text("Kept everywhere", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         var morning by remember { mutableStateOf(app.kept.genui.MorningBrief.enabled(ctx)) }
         var checkins by remember { mutableStateOf(app.kept.agent.loop.Loop.enabled(ctx)) }
+        var think by remember { mutableStateOf(app.kept.agent.loop.Loop.thinkEnabled(ctx)) }
         var showLoop by remember { mutableStateOf(false) }
         val loopScope = androidx.compose.runtime.rememberCoroutineScope()
         val checkinAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
@@ -296,6 +297,11 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
                     checkinAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 else { checkins = on; loopScope.launch { app.kept.agent.loop.Loop.setEnabled(ctx, on) } }
             }
+            // Think ahead (agent/loop/ThinkAhead.kt): cloud Gemini looks at each new thing; needs check-ins on.
+            if (checkins) YouSwitch(Icons.Outlined.AutoAwesome, t.amber, "Think ahead",
+                "When you add something, like a reminder or a letter, Gemini 4 Hydrogen in the cloud looks at it and may ask one " +
+                    "question, like whether a blood test needs fasting. Names are hidden; health notes go too. Each request is in " +
+                    "What left this phone.", think) { on -> think = on; loopScope.launch { app.kept.agent.loop.Loop.setThink(ctx, on) } }
             if (checkins) YouRow(Icons.Outlined.History, t.link, "What check-ins did", "What's coming up, and each time Kept woke", { showLoop = true })
             if (showLoop) app.kept.agent.loop.LoopLogDialog(onDismiss = { showLoop = false })
             val widgets = ctx.getSystemService(android.appwidget.AppWidgetManager::class.java)

@@ -38,11 +38,15 @@ object Loop {
     const val REPLY = "reply"
     /** Only post what waits in the outbox. */
     const val DISPATCH = "dispatch"
+    /** Think ahead about one new item (agent-v2.md §3.9). */
+    const val THINK = "think"
 
     // What an event needs.
     const val RULES = "rules"
     /** Waits until Kept is on screen: AICore refuses Gemini Nano in the background (BACKGROUND_USE_BLOCKED). */
     const val PHONE_MODEL = "phone_model"
+    /** Calls cloud Gemini (names hidden); runs in the background too, retried while offline. */
+    const val CLOUD = "cloud"
 
     const val FOLLOW_UP = "follow_up"
     const val SCHEDULE = "schedule"
@@ -73,6 +77,15 @@ object Loop {
 
     /** Returns true if the user turned on check-ins. */
     fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+
+    /** Returns true if check-ins are on and so is Think ahead (cloud Gemini looks at each new thing). */
+    fun thinkEnabled(context: Context) = enabled(context) && prefs(context).getBoolean("think", false)
+
+    /** Turns Think ahead on or off. On: the items already ahead are looked at now. Needs check-ins on to run. */
+    suspend fun setThink(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("think", on).apply()
+        if (on) offer(context, "app", "think-on:${System.currentTimeMillis()}", PLAN)
+    }
 
     /** Today's notification budget and the answers that move it (D8). */
     fun budget(context: Context) = prefs(context).let { Budget.State(it.getInt("budget", Budget.START), it.getInt("acted", 0), it.getInt("missed", 0)) }

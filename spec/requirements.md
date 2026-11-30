@@ -2,8 +2,8 @@
 
 > **Kept — Remembers for you. Tells no one.**
 >
-> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [agent-v2.md](agent-v2.md) (how, for R32–R38)
-> Version 0.10 · 2026-11-30 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15 · v0.10: **always-on loop** R38, B15.7–B15.8) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
+> Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [agent-v2.md](agent-v2.md) (how, for R32–R39)
+> Version 0.11 · 2026-11-30 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15 · v0.10: **always-on loop** R38, B15.7–B15.8 · v0.11: **think ahead** R39) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
 ---
@@ -562,6 +562,17 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 7. WHILE Kept is in the background, a run SHALL use rules, or cloud Gemini with names hidden and no health data where the user allowed it (D3). An event that needs Gemini Nano SHALL wait until Kept is on screen.
 8. A run SHALL load only the job, its step and the facts about the entities it names, and SHALL save in the job anything a later run needs before it ends.
 9. THE user SHALL be able to see each run: what woke it, the job and step, the model used, and the message it sent or that it sent none.
+
+### Requirement 39 — Think ahead: noticing what the user forgot (v2)
+
+**User story:** As Maya, when I add something (a reminder, a letter, a plan), I want Kept to notice what I'll need to do before it that nobody told me, like fasting before a blood test, without my asking.
+
+1. WHERE the user turns on Think ahead, WHEN a reminder with a time is set, a document with an appointment is read, or a note mentions a time ahead, THE system SHALL ask the cloud model once whether there is one thing worth asking about that item.
+2. THE model SHALL decide by itself whether to say anything; THE system SHALL post at most one short question per item, through the outbox (R38.5), and nothing when the model finds nothing.
+3. A question SHALL ask, not instruct, and SHALL NOT give medical, legal or financial advice. The only action it may offer is a reminder, created only after the user confirms it.
+4. Every request SHALL be sealed (names as tokens) and recorded in the ledger. WHERE the user turned Think ahead on, health items MAY be included (decision 18).
+5. THE system SHALL put back only names that were sent; IF the answer contains a token that was not sent, THEN the question SHALL be dropped.
+6. A question SHALL be dropped if its item has passed, or its reminder or appointment is done or gone, before it is posted.
 
 ### Requirement 23 — Quality and performance benchmarks (P0)
 

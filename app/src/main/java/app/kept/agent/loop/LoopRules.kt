@@ -96,12 +96,21 @@ object LoopRules {
      *
      * @param queued Messages waiting in the outbox.
      * @param items Kept's records, read now.
+     * @param ahead Keys of Think ahead's reminders and appointments still ahead (e.g. "think:todo:31:…"): its question
+     *   about one no longer there (done, deleted) is dropped. Null: not checked.
      * @return [Refreshed.current]: the messages with their wording for [now], in the same order; [Refreshed.stale]:
      *   those with nothing to say any more. Both empty if [queued] is.
      */
-    fun refresh(queued: List<OutboxMessage>, items: Items, now: LocalDateTime): Refreshed {
+    fun refresh(queued: List<OutboxMessage>, items: Items, now: LocalDateTime, ahead: Set<String>? = null): Refreshed {
         val current = mutableListOf<OutboxMessage>(); val stale = mutableListOf<OutboxMessage>()
+        val nowMs = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         for (q in queued) {
+            // Think ahead's questions carry their own wording: kept until their item has passed or is gone.
+            if (q.job == Loop.THINK) {
+                val gone = ahead != null && (q.key.startsWith("think:todo:") || q.key.startsWith("think:appt:")) && q.key !in ahead
+                if (!gone && (q.itemAt == null || q.itemAt > nowMs)) current += q else stale += q
+                continue
+            }
             val m = message(q.key, items, now)
             if (m == null) stale += q
             else current += q.copy(title = m.title, text = m.text, actLabel = m.actLabel, act = m.act, actTitle = m.actTitle, why = m.why)
@@ -110,6 +119,9 @@ object LoopRules {
     }
 
     private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+
+    /** Returns e.g. "tomorrow, 9 pm" or "on Thu 3 Dec, 9:15 pm", for a button. */
+    fun dayTime(t: LocalDateTime, now: LocalDateTime) = "${day(t.toLocalDate(), now.toLocalDate())}, ${clock(t)}"
 
     private fun day(d: LocalDate, today: LocalDate) = when (d) {
         today -> "today"; today.plusDays(1) -> "tomorrow"; else -> "on " + d.format(DAY)

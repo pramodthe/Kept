@@ -20,10 +20,15 @@ import app.kept.MainActivity
 import app.kept.core.data.ActionItem
 import java.time.Duration
 import java.time.LocalDateTime
+import kotlinx.coroutines.launch
 
 /** Local reminders (R12.8): WorkManager delayed work → notification. Nothing leaves the phone. */
 class ReminderScheduler(private val context: Context) {
     fun schedule(a: ActionItem) {
+        // Check-ins (agent/loop): a reminder set or moved is something new; Think ahead may look at it.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { app.kept.agent.loop.Loop.offer(context, "todo", "set:${a.id}:${a.dueAt}", app.kept.agent.loop.Loop.PLAN) }
+        }
         val due = a.dueAt?.let { LocalDateTime.parse(it) } ?: return
         val delay = Duration.between(LocalDateTime.now(), due).coerceAtLeast(Duration.ZERO)
         WorkManager.getInstance(context).enqueueUniqueWork(

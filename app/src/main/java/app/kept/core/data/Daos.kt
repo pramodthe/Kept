@@ -55,6 +55,9 @@ interface NoteDao {
     @Query("UPDATE Note SET trashed_at = :at WHERE id = :id") suspend fun trash(id: Long, at: Long)
     @Query("DELETE FROM Note WHERE id = :id") suspend fun deleteHard(id: Long)
     @Query("SELECT COUNT(*) FROM Note") suspend fun count(): Int
+    /** Notes written since [since] (not documents, not in the trash), newest first, at most [n]. */
+    @Query("SELECT * FROM Note WHERE created_at >= :since AND trashed_at IS NULL AND kind != 'document' ORDER BY created_at DESC LIMIT :n")
+    suspend fun writtenSince(since: Long, n: Int): List<Note>
     @Query("SELECT id FROM Note WHERE text = :text LIMIT 1") suspend fun idWithText(text: String): Long?
 }
 

@@ -82,6 +82,8 @@ data class LoopTimer(
  * @property notification The notification it was posted in; several messages can share one.
  * @property outcome What the user did: [Loop.ACTED], [Loop.LATER] or [Loop.IGNORED]; null until then.
  * @property token A random value the notification carries; opening the message from an intent requires it.
+ * @property itemAt When its item happens (epoch ms), for messages whose wording isn't worked out again before posting
+ *   (Think ahead's questions): such a message is dropped once its item has passed. Null for the others.
  */
 @Entity(tableName = "OutboxMessage", indices = [Index(value = ["key"], unique = true), Index("state")])
 data class OutboxMessage(
@@ -103,6 +105,23 @@ data class OutboxMessage(
     val outcome: String? = null,
     @ColumnInfo(name = "outcome_at") val outcomeAt: Long? = null,
     val token: String = java.util.UUID.randomUUID().toString(),
+    @ColumnInfo(name = "item_at") val itemAt: Long? = null,
+)
+
+/**
+ * An item Think ahead already thought about, so each is thought about once (agent-v2.md §3.9).
+ *
+ * @property key The item's key, e.g. "todo:31:2026-12-04T09:15".
+ * @property said Whether the model found something worth asking.
+ * @property model The cloud model that thought, e.g. "gemini-4-hydrogen".
+ */
+@Entity(tableName = "Thought")
+data class Thought(
+    @PrimaryKey val key: String,
+    val at: Long,
+    val said: Boolean,
+    val model: String,
+    val question: String? = null,
 )
 
 /**
@@ -179,6 +198,11 @@ interface LoopDao {
     @Query("SELECT COUNT(DISTINCT notification) FROM OutboxMessage WHERE state = 'sent' AND sent_at >= :since")
     suspend fun notificationsSince(since: Long): Int
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun thought(t: Thought)
+    @Query("SELECT `key` FROM Thought") suspend fun thoughtKeys(): List<String>
+    /** Titles of the reminders Think ahead offered (lower case), so it never thinks about its own suggestions. */
+    @Query("SELECT lower(act_title) FROM OutboxMessage WHERE job = 'think' AND act_title IS NOT NULL") suspend fun thinkTitles(): List<String>
+
     @Insert suspend fun log(r: LoopRun)
     @Query("SELECT * FROM LoopRun ORDER BY at DESC, id DESC LIMIT :n") suspend fun runs(n: Int): List<LoopRun>
     @Query("DELETE FROM LoopRun WHERE at < :before") suspend fun pruneRuns(before: Long)
@@ -192,7 +216,7 @@ interface LoopDao {
  * be rebuilt is the record of what was already said: after such a change, a nudge already shown whose item is still
  * ahead can be shown once more.
  */
-@Database(entities = [InboxEvent::class, LoopTimer::class, OutboxMessage::class, LoopRun::class], version = 1, exportSchema = true)
+@Database(entities = [InboxEvent::class, LoopTimer::class, OutboxMessage::class, LoopRun::class, Thought::class], version = 1, exportSchema = true)
 abstract class LoopDatabase : RoomDatabase() {
     abstract fun loop(): LoopDao
 

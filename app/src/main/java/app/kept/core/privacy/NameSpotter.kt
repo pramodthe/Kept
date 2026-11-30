@@ -47,6 +47,36 @@ object NameSpotter {
     private const val MAX_STORED = 6
     /** Ordinary words, written in capitals or not ("IN", "OF", "The"): never a name on their own. */
     private val QUESTION_WORDS = setOf("which", "what", "where", "who", "whom", "whose", "when", "why", "how")
+    /**
+     * Returns true for an everyday word that, alone, is never a name: "Blood", "Please", "Test", "Dear". A small model
+     * learns such words as names when they open a line ("Blood test: Friday…"), and hiding them hides the word
+     * everywhere, so the cloud reads "[NAME_6] test". Words that are also first names (May, Grace, Will, Rose, Mark)
+     * are not on the list, nor are common surnames (Price, Ward, Page): those stay hidden, to be safe.
+     */
+    fun isEveryday(word: String) = word.trim().lowercase() in EVERYDAY
+
+    private val EVERYDAY = setOf(
+        "please", "thank", "thanks", "dear", "yours", "sincerely", "regards", "hello", "hi", "hey", "kind", "best",
+        "next", "last", "first", "new", "old", "review", "level", "floor", "room", "entrance", "ground",
+        "test", "tests", "blood", "urine", "scan", "result", "results", "report", "letter", "note", "notes", "form",
+        "appointment", "appointments", "date", "time", "today", "tomorrow", "yesterday", "morning", "afternoon", "evening",
+        "night", "week", "weekend", "month", "year", "total", "subtotal", "amount", "due", "paid", "payment", "invoice",
+        "receipt", "card", "cash", "qty", "quantity", "item", "items", "order", "delivery", "address", "phone",
+        "email", "number", "ref", "reference", "account", "balance", "patient", "patients", "outpatients", "inpatients",
+        "take", "taken", "tablet", "tablets", "capsule", "capsules", "dose", "doses", "daily", "twice", "once", "continue",
+        "stop", "start", "call", "text", "see", "attend", "bring", "book", "booked", "booking", "meeting", "lunch", "dinner",
+        "breakfast", "tea", "gym", "work", "office", "team", "plan", "plans", "idea", "ideas", "list", "todo", "reminder",
+        "remember", "buy", "get", "pay", "send", "sent", "check", "done", "finish", "finished", "ok", "okay", "sure",
+        "maybe", "good", "great", "nice", "fine", "bad", "sorry", "happy", "sad", "tired", "drained", "sick", "ill",
+        "fasting", "food", "water", "milk", "bread", "eggs", "flight", "flights", "train", "bus", "taxi", "car", "ticket",
+        "tickets", "seat", "platform", "departure", "arrival", "return", "adult", "child", "holiday", "trip", "party",
+        "birthday", "gift", "present", "wedding", "family", "friends", "everyone", "someone", "nothing", "something",
+        "everything", "important", "urgent", "private", "confidential", "also", "still", "just", "only", "really", "very",
+        "much", "many", "more", "most", "less", "other", "another", "same", "back", "again", "always", "never", "often",
+        "usually", "soon", "later", "early", "late", "since", "until", "because", "however", "yesterday's", "today's",
+        "medicine", "medicines", "prescription", "repeat", "pharmacy", "results", "range", "high", "low", "normal",
+    )
+
     private val ORDINARY = setOf(
         "a", "an", "the", "and", "or", "but", "nor", "so", "yet", "of", "in", "on", "at", "to", "by", "for", "from", "with",
         "into", "onto", "over", "under", "about", "after", "before", "as", "is", "are", "was", "were", "be", "been", "it",
@@ -69,6 +99,8 @@ object NameSpotter {
     fun canBeName(text: String): Boolean {
         val t = text.trim()
         if (t.length < 2 || t.lowercase() in ORDINARY || t.lowercase() in OPENERS) return false
+        // "Blood" (of "Blood test"), "Please" (of "Please attend"): an everyday word alone is never a name.
+        if (' ' !in t && isEveryday(t)) return false
         // "£950", "24": an amount or a number is never a name.
         if (t.count { it.isLetter() } < 2) return false
         // "Which country", "What time": a question's opening words are never a name.

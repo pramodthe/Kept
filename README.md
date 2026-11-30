@@ -25,11 +25,18 @@ Kept then brings things back to you. **Kept suggests** what's due, what a letter
 
 Turn on **Check-ins** and Kept also wakes by itself, the way an always-on agent does: it sleeps, wakes for a short run when a timer is due, a note arrives or you answer it, and then sends one nudge, nothing, or a question. The evening before an appointment in a letter, or a week before a repeat prescription is due, a notification asks *Add to calendar?* or *Remind me?*. Its button opens the usual preview, so nothing happens until you confirm. It starts at one nudge a day and only sends more if you act on them, never between 22:00 and 08:00, and drops a nudge if you already did the thing. In the background it uses rules only (Gemini Nano can't run there), so nothing leaves the phone. *You → What check-ins did* lists what's coming up and every time it woke.
 
+Turn on **Think ahead** as well, and Kept thinks about each new thing you add, on its own. That covers a reminder, an appointment in a letter, or a note about something coming up. It asks **Gemini 4 Hydrogen** in the cloud, with every name hidden, whether there is one thing you'll probably need to do or know before it that nobody wrote down, and it usually decides there's nothing. Examples from the reference phone:
+- **Maya's clinic letter:** *"Did the clinic say whether you need to fast before the blood test?"*
+- **A flight reminder:** *"Do you need to check in online the day before the flight?"*, with a **Remind me on Fri 11 Dec, 7 am** button.
+- **A note that Tom's studio opening is on the 25th:** *"Have you booked your train ticket?"*
+
+The principle: **noticing is the AI's to do on its own; acting needs your tap.** The question comes as a check-in, so it follows the same quiet hours and daily budget, and it is dropped if the reminder is done first. Each request is in *What left this phone*.
+
 Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, **health**, or general questions.
 
 It also keeps a **private health log**: snap a meal and Gemini estimates its calories and nutrition; steps and active calories come from Health Connect; your profile, goals and history stay on the phone.
 
-Names never leave the phone: the cloud only ever sees text with every name replaced by a token, or no content at all. Notes about health are never sent, and you can keep all organising on the phone (**You → Organise notes with cloud Gemini**). The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
+Names never leave the phone: the cloud only ever sees text with every name replaced by a token, or no content at all. Notes about health are never sent (unless you turn on *Think ahead*, below, which sends each new item, health ones included, with every name hidden), and you can keep all organising on the phone (**You → Organise notes with cloud Gemini**). The one deliberate exception is a **meal photo**, which you send to Gemini to estimate its calories (only the photo; it's listed in the privacy ledger).
 
 Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 
@@ -715,6 +722,7 @@ testdata/maya/           the synthetic golden set
 | Removed in the relate-memory rewrite (in git history before PR #2) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
 | Context graph | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
 | Ask's memory agent | Google ADK for Kotlin with relate-memory's ADK memory service; every request sealed (names as tokens, health left out); typical answers 8–12 s on the reference phone; questions whose answer is in a health note are answered on the phone from the notes |
+| Think ahead | Working on the reference device: Gemini 4 Hydrogen (Firebase AI Logic, no billing needed) looked at 10 items, asked 3 useful questions and stayed quiet on 7; names hidden in every request |
 | Check-ins (always-on loop) | Working on the reference device: woke by itself with Kept in the background, posted one merged nudge, its button opened the preview, *Not now* and the budget recorded; 30 days of Maya replayed with a fake clock (B15.7) |
 | Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; background check-ins that use a model (today they use rules only), money-owed follow-ups, and medicine-dose and fall watches (agent-v2.md §3.3–3.6); adding or re-typing an edge by hand |
 

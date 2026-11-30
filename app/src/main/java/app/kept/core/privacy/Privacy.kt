@@ -72,7 +72,8 @@ object Redactor {
         val whole = names.map { it.trim().lowercase() }.toSet()
         return names.flatMap { n -> n.split(Regex("[\\s\\-&/,.()]+")) }
             .map { it.trim('\'', '’').removeSuffix("'s").removeSuffix("’s").removeSuffix("'S").removeSuffix("’S") }
-            .filter { it.length >= 3 && it.first().isLetter() && it.first().isUpperCase() && it.lowercase() !in GENERIC && it.lowercase() !in whole }
+            .filter { it.length >= 3 && it.first().isLetter() && it.first().isUpperCase() && it.lowercase() !in GENERIC && it.lowercase() !in whole &&
+                !NameSpotter.isEveryday(it) }
             .distinctBy { it.lowercase() }
     }
 
