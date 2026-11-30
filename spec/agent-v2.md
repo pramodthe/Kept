@@ -29,6 +29,12 @@
 | 12 | Kept's own tools for the agent | **`find_documents`** (typed, read-only). Actions stay with the router, so their tiers apply. |
 | 13 | Migration | **`memory.forget()` once** if memory still holds notes the old way, then every note is added again as a source. |
 
+### Made (by the user, 2026-11-30)
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| 14 | An always-on agent | **Plan now, build after the submission:** the loop in §3.8 (one inbox, timers, an outbox), after the article [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents). | The loop changes how every job wakes, so it comes before the job kinds (59–68), and not while the entry is being judged. |
+
 ### Pending (the user's call)
 
 | # | Question | Options | Recommendation |
@@ -39,6 +45,8 @@
 | D4 | Library changes (§6) | The user builds them in the relate-memory repo · Claude writes a proposal there first | The user's call. Kept's side is written against the interfaces in §6 either way. |
 | D5 | Fall watch | In scope (needs an emergency contact and a permanent notification) · later | Last, after the other jobs. |
 | D6 | Where job state lives | (a) Kept's own Room table · (b) ADK session state, as in the blog post | (a): steps must change without a model and be testable as plain functions. ADK sessions are used for the model turns a job asks for. |
+| D7 | Where inbox events live | (a) a new `InboxEvent` table · (b) widen `ProcessingQueue`'s `Job` table | (a): `Job` rows belong to a note (a foreign key that deletes them with it); inbox events often have no note (an alarm, a tap, a Health Connect change). The new table copies `Job`'s de-dup key, attempts and backoff. |
+| D8 | How many nudges a day | (a) start at 1 a day; +1 after the user acts on 3 in a row, −1 after 2 ignored or Later in a row, between 1 and 3 · (b) a fixed 3 a day (R34.7's limit) | (a), as the article advises: start quiet and earn attention. Alerts (a missed dose, a fall) are never counted. |
 
 ## 1. Where Kept is today (2026-11-29)
 
@@ -174,6 +182,9 @@ data class Next(val step: String, val data: String, val actions: List<JobAction>
 ```
 
 **The runner** follows the blog post's pattern on the phone:
+
+> Since 2026-11-30 (decision 14) nothing below calls the runner directly: each wake-up writes an inbox event, and one worker hands events to the runner one at a time (§3.8).
+
 1. Load the job.
 2. Skip the event if it was already applied.
 3. Call `on(...)`, which is pure code.
@@ -260,6 +271,70 @@ Precedents adjust timing ("you usually take it by 8:45, so escalate at 8:50") an
 
 In the run, 13 requests left the phone (9 learning, 4 agent); none held a name or health word of the test data. The only real name in any payload was "Anna" in relate-memory's own extraction instructions, which use it as an example name.
 
+### 3.8 The always-on loop: one inbox, timers, an outbox (R38)
+
+"Always on" here means what the article [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents) means: Kept sleeps, wakes for a short run when something happens, saves where it got to, and ends the run by sending one message, sending nothing, or asking a question. Nothing runs between wake-ups (R34.5).
+
+```
+ alarm · button tap · reboot · note/document saved · calendar / Health Connect change · the user's message
+        │   (each one writes a row and returns at once)
+        ▼
+   Inbox (Room) ──▶ one worker ──▶ JobRunner (§3.3) ──▶ Outbox (Room) ──▶ dispatcher ──▶ notification · Home card
+        ▲                              │      │
+        │                              │      └── the job's step, data and next wake-up saved; a decision trace (§3.5)
+   Timers (follow-ups, schedules) ◀────┘
+        ▲
+   the earliest due timer has one alarm; when it rings, it writes inbox events
+```
+
+**The five parts:**
+
+| Part | In Kept | Rules |
+|---|---|---|
+| **Inbox** | `InboxEvent(id, source, sourceId, kind, payload, jobId?, needs, status, attempts, leaseUntil, createdAt)`, unique on `(source, sourceId)` (D7) | Every source writes a row and returns: the alarm, notification-button and boot receivers, the periodic check-in, a saved note or document, a calendar or Health Connect change, the user's message. A row delivered twice is applied once (R34.4). |
+| **One worker** | WorkManager unique work `kept-agent`; it claims one event at a time with a lease | Never two workers on the inbox. After a crash the lease runs out and the event goes back to waiting. Events that need Gemini Nano wait for the foreground (below). |
+| **Timers** | `Timer(id, kind = FOLLOW_UP or SCHEDULE, jobId?, at, repeat?, lastFiredAt)` | A job's step sets follow-ups ("the day before the blood test"). Schedules repeat (the morning brief, check-ins, doses). A timer only writes an inbox event; it never runs a job. One exact alarm for the earliest due timer (WorkManager if "Alarms & reminders" isn't allowed, saying reminders may be late, R34.6). |
+| **Memory** | The context graph, plus the job's own `data` | A run loads the job and the facts about the entities it names, a small index, and asks the context tools for more only when needed. Anything the next run needs is saved in the job before the run ends, so nothing depends on a long session. |
+| **Outbox** | `OutboxMessage(id, jobId, eventId, level, title, text, buttons, decisionId, state, notBefore)` | The dispatcher posts by rules: quiet hours 22:00–08:00, the daily budget (D8), nudges due together merged into one notification, a message dropped if its item was done meanwhile. Alerts skip the budget and quiet hours. Every message has **Why?** (R37.3). |
+
+**A run that needs a yes** (a T1 phone action, R35.3; a message to send, R35.4) ends with the job waiting at that step and a question in the outbox: **Confirm**, **Not now**, **Open**. The tap writes an inbox event that resumes the job where it stopped. **Open** shows the same preview card as Ask. In the background Kept never acts on the phone or contacts anyone without that tap or a standing rule.
+
+**Which model a run may use:**
+
+| What the run needs | In the background | With Kept on screen |
+|---|---|---|
+| Rules only: due dates, ranges, counts | Yes | Yes |
+| Cloud Gemini to word or plan, names hidden, no health (D3 b) | Yes, with consent; in the ledger | Yes |
+| Gemini Nano: a new note's names, anything about health | No. AICore refuses background use (`BACKGROUND_USE_BLOCKED`), even from a foreground service, so the event waits until Kept is opened; `ForegroundDrainer` runs it then | Yes |
+
+Health jobs use rules only in the background and never the cloud (§3.7).
+
+**A cloud run is short.** Kept's instruction and tool list come first and never change, so they can be cached; the run starts a new ADK session with the job's step and the small index; nothing older than the run is needed, because the job's data carries it.
+
+**The article's failure modes, and Kept's answers:**
+
+| Failure mode | Kept's answer |
+|---|---|
+| Each source calls the agent itself: runs compete, and an event is lost if Kept crashes | Sources only write inbox rows; one worker runs |
+| A slow handler is treated as failed | Receivers write a row and return; Android gives a receiver about 10 seconds |
+| Two workers on one inbox duplicate work or overwrite state | WorkManager's unique work and the lease |
+| A long session loses detail when compacted | One short session per run; the state lives in the job |
+| Unattended runs act with the user's access | Background actions stop at Inform and Alert; phone and contact actions need a tap or a standing rule (R35). The agent holds no credentials: Firebase AI Logic with App Check holds the keys, and its tools are functions on the phone |
+| Too many messages, or too few | The budget starts at 1 a day and follows what the user acts on (D8); a 30-day replay checks it (B15.7) |
+
+**What exists today and where it goes:**
+
+| Today | In the loop |
+|---|---|
+| `ProcessingQueue` (`Job` table) and `ForegroundDrainer` | Stay for processing notes; a note that finishes writes a `note_ready` inbox event, so jobs such as lab checks react to it |
+| `ReminderWorker` | A Reminder job's follow-up timer (task 60) |
+| `MorningBriefWorker` | A schedule; its notification goes through the outbox |
+| Home's **Kept suggests** with **Done** and **Later** | The outbox's card on Home; Done and Later feed the budget |
+| Confirm and Cancel previews in Ask | What **Open** shows for a run that needs a yes |
+| The ledger and decision traces | A **Runs** view: each wake-up's event, job, step, model and message (or none) |
+
+**First jobs on the loop (rules only, nothing sent):** the day before an appointment found in a document; 7 days before a prescription's repeat is due; the day someone said they would pay the user back (from the graph's fact and its quote).
+
 ## 4. Android constraints
 
 | Constraint | Effect on the design | Checked? |
@@ -286,6 +361,8 @@ Following the blog post's advice: nobody waits two weeks to test a job. Jobs are
 | B15.4 | Fall detector on recorded motion: phone drops, sitting down hard, simulated falls | Report true and false alarms honestly; tune thresholds |
 | B15.5 | On the phone: each job kind end to end, with Kept closed and after a reboot | Fires on time (± 1 min with exact alarms), buttons work with Kept closed |
 | B15.6 | Sources and privacy on the phone (`SourceEvidenceTest`, scripted model, no network): a move ends the old home; editing it out brings it back; deleting a note removes only its facts; an email from Anna never changes the user's facts; names never reach the cloud model; health is learned on the phone | **6/6 pass** (2026-11-29). A phone run with test data confirmed the same through the app, and the ledger showed every request sealed |
+| B15.7 | Message volume: 30 synthetic days of Maya replayed with a fake clock, with scripted taps (acts, ignores, Later) | Never more than the budget, none in quiet hours, no message twice, no message about an item already done; report how many were acted on |
+| B15.8 | The inbox (JVM tests): the same event twice, a crash mid-run (lease runs out), two kicks at once, a Nano event in the background | Applied once; picked up again after the lease; one worker; the Nano event waits for the foreground |
 
 ## 6. Proposed relate-memory changes (for the library owner)
 
@@ -320,11 +397,12 @@ Kept's side (tasks 58–68) is written against these interfaces. Until L1–L4 e
 
 0. **Package refactor** (task 57, §8): done (merged).
 1. **ADK agent** (58): done. Built on relate-memory-adk's service rather than as a separate trial (§3.1); phone checks in §5.
-2. **Job engine** (59): Room table, runner, wake-ups, reboot, fake-clock tests (B15.2).
+2. **Always-on loop and job engine** (69, 70, 59): inbox, one worker, timers and outbox (§3.8); Room table, runner, wake-ups, reboot, fake-clock tests (B15.2, B15.8).
 3. **Reminders v2** (60): on time, with Call, Text, Snooze and Done buttons.
 4. **Medicine and appointment jobs** (61), with decision traces and Why? (62).
 5. **Context graph import** (63–64): **63 done** (notes and documents as sources, with migration). **64 partly done**: calendar and starred-contacts connectors, the `find_documents` context tool; typed records (LabResult, Medication, Appointment), Health Connect and the other context tools wait for L2/L3.
 6. **Lab checks** (65), **check-ins** (66), **scheduled sending** (67, after D1 and D2), **fall watch** (68, after D5).
+7. **First jobs on the loop** (71): appointment day-before, repeat due, money owed, rules only; message volume checked (B15.7). **Background cloud runs** (72, after D3).
 
 ## 8. Code layout (refactor, task 57)
 
@@ -366,6 +444,8 @@ Kept's side (tasks 58–68) is written against these interfaces. Until L1–L4 e
 
 ## Sources
 
+- Anthropic, *Building always-on agents* (2026-11-13): https://claude.com/resources/articles/building-always-on-agents
+- ML Kit GenAI overview (inference only with the app in the foreground; `BACKGROUND_USE_BLOCKED`): https://developers.google.com/ml-kit/genai
 - Google Developers Blog, *Build long-running AI agents that pause, resume, and never lose context with ADK* (2026-05-12): https://developers.googleblog.com/build-long-running-ai-agents-that-pause-resume-and-never-lose-context-with-adk/
 - ADK for Kotlin (README: Android modules, Firebase / ML Kit / LiteRT-LM backends, `@Tool`, sessions, OpenTelemetry): https://github.com/google/adk-kotlin
 - Neo4j on context graphs and decision traces: https://neo4j.com/blog/agentic-ai/context-graph-ai-agent-memory/ · https://neo4j.com/blog/agentic-ai/what-is-context-graph/ · https://neo4j.com/blog/agentic-ai/context-graph-decision-traces/
