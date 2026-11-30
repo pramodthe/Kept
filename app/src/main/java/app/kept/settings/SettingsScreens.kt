@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -221,6 +223,12 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
         // Kept beyond the app: each row hands the choice to Android or the launcher; the user confirms there.
         Text("Kept everywhere", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         var morning by remember { mutableStateOf(app.kept.genui.MorningBrief.enabled(ctx)) }
+        var checkins by remember { mutableStateOf(app.kept.agent.loop.Loop.enabled(ctx)) }
+        var showLoop by remember { mutableStateOf(false) }
+        val loopScope = androidx.compose.runtime.rememberCoroutineScope()
+        val checkinAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) { checkins = true; loopScope.launch { app.kept.agent.loop.Loop.setEnabled(ctx, true) } }
+        }
         val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
             if (ok) { app.kept.genui.MorningBrief.set(ctx, true); morning = true }
         }
@@ -280,6 +288,16 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onDeleted: () -> Unit, o
                     notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 else { app.kept.genui.MorningBrief.set(ctx, on); morning = on }
             }
+            // Check-ins: the always-on loop (agent/loop, agent-v2.md §3.8). Opt-in; asks for notifications first.
+            YouSwitch(Icons.Outlined.NotificationsActive, t.violet, "Check-ins",
+                "Kept looks for what's coming, like an appointment tomorrow or a repeat to order, and nudges you: 1 a day to start, " +
+                    "never 22:00–08:00. Rules on this phone; nothing sent.", checkins) { on ->
+                if (on && !app.kept.agent.loop.LoopNotifier.canNotify(ctx) && android.os.Build.VERSION.SDK_INT >= 33)
+                    checkinAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else { checkins = on; loopScope.launch { app.kept.agent.loop.Loop.setEnabled(ctx, on) } }
+            }
+            if (checkins) YouRow(Icons.Outlined.History, t.link, "What check-ins did", "What's coming up, and each time Kept woke", { showLoop = true })
+            if (showLoop) app.kept.agent.loop.LoopLogDialog(onDismiss = { showLoop = false })
             val widgets = ctx.getSystemService(android.appwidget.AppWidgetManager::class.java)
             if (widgets?.isRequestPinAppWidgetSupported == true) YouRow(Icons.Outlined.Widgets, t.link, "Add Kept to your home screen",
                 "A box on the launcher: type, speak or snap without opening the app", onClick = {
@@ -441,6 +459,8 @@ private fun YouStatus(name: String, role: String, value: String, ok: Boolean, la
 suspend fun deleteEverything(ctx: Context, graph: AppGraph) = withContext(Dispatchers.IO) {
     WorkManager.getInstance(ctx).cancelAllWork()
     graph.db.clearAllTables()
+    app.kept.agent.loop.Loop.clear(ctx)
+    runCatching { app.kept.agent.loop.Loop.start(ctx) }
     runCatching { graph.forgetMemory() }.onFailure { android.util.Log.w("KeptMemory", "couldn't empty memory", it) }
     listOf("audio", "photos", "docs", "food").forEach { File(ctx.filesDir, it).deleteRecursively() }
     withContext(Dispatchers.Main) { ConversationStore.clear(ctx) }

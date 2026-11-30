@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
  * - `--ez memory_backfill true`: save every note that is not in memory yet.
  * - `--ez demo_fill true`: fills Kept with Maya, the demo persona (see [DemoFill]).
  * - `--ez graph_export true`: writes the memory graph page and its data to the app's external files folder.
+ * - `--ez loop_plan true`: check-ins look at the records now; `--ez loop_now true` / `--ei loop_in <seconds>`: every
+ *   check-in follow-up is due now / then; `--ez loop_reset true`: empty the loop and start it again.
  */
 object DebugHooks {
     /** This build has the model lab: benchmarks and model checks (Settings → Model lab, or adb `--es spike <name>`). */
@@ -103,6 +105,25 @@ object DebugHooks {
                 val text = intent.getStringExtra("note_text").orEmpty()
                 listOf("note_edit", "note_text").forEach(intent::removeExtra)
                 if (text.isNotBlank()) graph.scope.launch { graph.notes.updateText(id, text); android.util.Log.i("KeptDebug", "edited note $id") }
+            }
+            // --ez loop_plan true: check-ins look at the records now. --ez loop_now true: every follow-up is due now.
+            if (intent.getBooleanExtra("loop_plan", false)) {
+                intent.removeExtra("loop_plan")
+                graph.scope.launch { app.kept.agent.loop.Loop.offer(activity, "debug", "plan:${System.currentTimeMillis()}", app.kept.agent.loop.Loop.PLAN) }
+            }
+            if (intent.getBooleanExtra("loop_now", false)) {
+                intent.removeExtra("loop_now")
+                graph.scope.launch { app.kept.agent.loop.Loop.followUpsIn(activity) }
+            }
+            // --ei loop_in <seconds>: every follow-up is due then (close Kept to see it wake by itself).
+            intent.getIntExtra("loop_in", -1).takeIf { it >= 0 }?.let { s ->
+                intent.removeExtra("loop_in")
+                graph.scope.launch { app.kept.agent.loop.Loop.followUpsIn(activity, s * 1000L) }
+            }
+            // --ez loop_reset true: empties the loop (events, timers, messages, runs, budget) and starts it again.
+            if (intent.getBooleanExtra("loop_reset", false)) {
+                intent.removeExtra("loop_reset")
+                graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.kept.agent.loop.Loop.clear(activity); app.kept.agent.loop.Loop.start(activity) }
             }
             // --el memory_drop_chat_since <epoch ms>: removes the chat messages saved to memory from then on (after a test).
             intent.getLongExtra("memory_drop_chat_since", -1L).takeIf { it >= 0 }?.let { since ->
