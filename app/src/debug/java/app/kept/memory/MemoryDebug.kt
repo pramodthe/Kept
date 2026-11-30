@@ -62,7 +62,9 @@ object MemoryDebug {
      */
     suspend fun dropChatSince(memory: KeptMemory, index: MemoryIndexDao, since: Long) = report("drop") {
         val ids = memory.use { m ->
-            val ids = m.client.shortTerm.getConversation(KeptMemory.USER, KeptMemory.CHAT)
+            // Every chat session (the chat starts a new one each time it is cleared).
+            val chats = m.client.shortTerm.listConversations(KeptMemory.USER).map { it.sessionId }.filter { it == KeptMemory.CHAT || it.startsWith(KeptMemory.CHAT + "-") }
+            val ids = chats.flatMap { m.client.shortTerm.getConversation(KeptMemory.USER, it) }
                 .filter { (it.createdAt?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE) >= since }.map { it.id }
             if (ids.isNotEmpty()) {
                 // A trace's tool calls and steps first, then the trace (the Tool nodes are shared and stay).

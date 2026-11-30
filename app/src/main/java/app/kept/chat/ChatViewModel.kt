@@ -525,42 +525,24 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * Something the user told Kept in the chat: memory learns it as a source of its own ("said-<time>", never a note),
-     * learned like a note (on the phone if it is about health), and Kept replies as a friend would. What memory learned
-     * from it appears under the reply once it is learned.
+     * Something the user told Kept in the chat ("My sister Anna lives in Melbourne"): Kept replies, and memory learns from
+     * that chat message itself, so each fact links to the message that stated it. What was learned shows under the
+     * reply ("Added to your memory"), read back from the graph.
      */
     private suspend fun told(turn: Turn) {
         val q = turn.question.trim()
-        val id = app.kept.memory.sources.SourceSync.SAID + turn.at
-        turn.status = "Adding this to your memory"
-        Log.i(ROUTER, "\"$q\" → TOLD (memory learns it as $id)")
-        val added = runCatching {
-            graph.sources.put(app.kept.memory.sources.SourceItem(id = id, text = q, kind = "chat", title = q.take(60),
-                createdAt = java.time.OffsetDateTime.now(), onPhoneOnly = app.kept.core.privacy.HealthWords.matches(q)))
-        }.onFailure { Log.w(TAG, "couldn't add what was told to memory: ${it.javaClass.simpleName}") }.isSuccess
-        if (added) graph.learnSoon()
-        turn.status = "Answering"
-        val reply = runCatching { graph.memoryAgent.ask(q) }.onFailure { Log.w(TAG, "reply to a told message failed: ${it.javaClass.simpleName}") }
-            .getOrNull()?.takeIf { it.text.isNotBlank() && !app.kept.retrieval.AskEngine.declined(it.text) }
-        turn.outcome = AskOutcome.Answer(reply?.text ?: "Got it. I'll remember that.",
+        Log.i(ROUTER, "\"$q\" → TOLD (memory learns from the chat)")
+        turn.status = "Answering and adding this to your memory"
+        val reply = runCatching { graph.memoryAgent.tell(q) }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "reply to a told message failed: ${it.javaClass.simpleName}") }.getOrNull()
+        turn.outcome = AskOutcome.Answer(reply?.text?.takeIf { it.isNotBlank() && !app.kept.retrieval.AskEngine.declined(it) } ?: "Got it.",
             if (reply != null && !reply.onPhone) app.kept.core.ai.Source.IN_CLOUD else app.kept.core.ai.Source.ON_DEVICE,
             emptyList(), emptySet(), emptyMap(), 0, traceId = reply?.traceId, calls = reply?.calls.orEmpty(), seconds = reply?.seconds)
-        if (added) watchLearning(turn, id) else turn.learning = "Kept couldn't add this to your memory just now."
-    }
-
-    // Shows what memory learned from [id] once it has: memory's own facts, read back from its graph.
-    private fun watchLearning(turn: Turn, id: String) = launch {
-        turn.learning = "Adding to your memory…"
-        val until = System.currentTimeMillis() + 3 * 60_000L
-        while (System.currentTimeMillis() < until) {
-            kotlinx.coroutines.delay(3_000)
-            val mg = withContext(Dispatchers.IO) { graph.noteMemory.graph() } ?: continue
-            // Facts ("You work as an engineer") and preferences ("wants to work for Google…") learned from this message.
-            val facts = mg.facts.filter { it.origin?.endsWith(id) == true }.mapNotNull { mg.sentence(it) } +
-                mg.preferences.filter { it.origin?.endsWith(id) == true }.map { it.text }
-            if (facts.isNotEmpty()) { turn.learned = facts.distinct(); turn.learning = null; return@launch }
-        }
-        turn.learning = "Memory hasn't learned anything from this yet. It will try again in the background."
+        val ids = reply?.learned.orEmpty().toSet()
+        val mg = if (ids.isEmpty()) null else withContext(Dispatchers.IO) { graph.noteMemory.graph() }
+        turn.learned = mg?.let { g -> ids.mapNotNull { g.fact(it) }.mapNotNull { g.sentence(it) }.distinct() }.orEmpty()
+        if (turn.learned.isEmpty()) turn.learning = if (reply == null) "Kept couldn't take this in just now." else "Nothing new for your memory in this."
+        Log.i(TAG, "told: ${ids.size} fact(s) learned from the chat message")
     }
 
     private suspend fun memory(turn: Turn, pin: Focus?) {
@@ -901,6 +883,10 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         if (busy) return null
         val past = turns.toList()
         ConversationStore.clear(graph.context)
+        // A new conversation for memory too: the cleared turns stay in memory (and what was learned from them), but the
+        // agent no longer reads them as what was just said.
+        val session = app.kept.memory.MemoryPrefs.newChatSession(graph.context)
+        Log.i(TAG, "chat cleared: memory session is now $session")
         focus = null
         return past
     }

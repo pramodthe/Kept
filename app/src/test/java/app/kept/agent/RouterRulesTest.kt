@@ -160,4 +160,10 @@ class RouterRulesTest {
         assertNotEquals(Intent.MEMORY, RouterRules.quick("Remind me to buy flowers before I see Priya", names))
         assertNotEquals("a world question isn't a briefing", Intent.MEMORY, RouterRules.quick("What happened in the election?", names))
     }
+
+    @Test fun whatYouTellTheChatGoesToMemory() {
+        listOf("I'm learning Japanese because I want to visit Kyoto next spring.", "I love eating apples", "I hate coriander",
+            "I really enjoy long walks on the Downs").forEach { assertEquals(it, Intent.MEMORY, r(it)); assertTrue(it, RouterRules.tells(it)) }
+        assertTrue("a question about tastes is asked, not told", !RouterRules.tells("Do I like apples?"))
+    }
 }

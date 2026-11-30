@@ -10,6 +10,22 @@ object MemoryPrefs {
     private const val SOURCES = "sources_migrated"
     private const val CALENDAR = "learn_calendar"
     private const val CONTACTS = "learn_contacts"
+    private const val CHAT_SESSION = "chat_session"
+
+    /**
+     * Returns the memory session the chat writes to now, e.g. "chat-1764501234567": one conversation for memory, as
+     * relate-memory has one per chat. "chat" until the chat is first cleared.
+     */
+    fun chatSession(context: Context): String = prefs(context).getString(CHAT_SESSION, null) ?: KeptMemory.CHAT
+
+    /**
+     * Starts a new chat session, because the user cleared the chat: what follows is a new conversation for memory. The
+     * old session stays in memory, with the facts learned from it.
+     *
+     * @return The new session's id, e.g. "chat-1764501234567".
+     */
+    fun newChatSession(context: Context): String =
+        "${KeptMemory.CHAT}-${System.currentTimeMillis()}".also { prefs(context).edit().putString(CHAT_SESSION, it).apply() }
 
     /**
      * Where facts are extracted: in the cloud with names hidden on the phone first (the default), or on the phone only.
