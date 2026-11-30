@@ -39,6 +39,8 @@
 | 17 | Who decides what to tell the user | **Noticing is the model's, on its own; acting needs the user's tap.** Think ahead (§3.9) lets cloud Gemini decide by itself whether a new item needs a question, and what it is. What happens next (a reminder, anything else) waits for the user's tap, or for a rule in code. | A question can only be useful or ignored; an action can cost something. |
 | 18 | Health items and the cloud, for Think ahead | **Sent with every name hidden, when the user turns on Think ahead** (off by default). The user's reasoning: a blood test with every name hidden says nothing about anyone. Kept's default promise (health never leaves the phone) holds for everyone who doesn't turn it on. | The user's call, 2026-11-30. |
 | 19 | Think ahead's model | **Gemini 4 Hydrogen** (`think_model` in Remote Config): fast, cheap, no billing needed; one request per new item. Gemini 4 Neon is for later, deeper jobs (the weekly review). | Checked: Firebase AI Logic lists both; Neon needs billing. |
+| 20 | Think ahead and the context graph | **Think with memory at hand.** A small ADK agent (`ThinkAgent`): memory preloaded for the item, up to 3 rounds of memory searches the model chooses, no learning or saving. It goes through the same privacy wrapper as Ask's agent, with its health filter off (decision 18). A plain request with the item alone is the fallback. | The user's point: a detail in memory (a passport's expiry) can matter more than the item itself. Checked on the phone: with memory, it asked about the passport; without, about check-in. |
+| 21 | The evening look-ahead | **Google Search grounding, once a day at 18:00, for tomorrow's plans.** Place names and the home town stay readable (the search needs them); people and organisations stay hidden. A finding's notification uses Kept's own words; the grounded answer opens in Ask **with its sources and Google's Search suggestions**, which Google requires for grounded results. | The user's rain example: notify without being asked. |
 
 ### Pending (the user's call)
 
@@ -398,10 +400,43 @@ THINK event ──▶ seal (names → tokens) ──▶ ledger ──▶ Gemini 
   - online check-in for a flight;
   - a train ticket for a trip in Maya's notes.
 - **Found while building, and fixed:** the hide list hid everyday words that a small model had learned as names ("Blood", "Please"). It also hid "Blood" as a part of "Blood Sciences", so the cloud read "[NAME_6] test". Everyday words are now never names, nor parts of names. First names and common surnames that are also words stay hidden.
+- **With the context graph (decision 20, built 2026-11-30):** `memory/adk/ThinkAgent.kt`.
+  - The rules are the agent's instructions; the message is short and names only the item, because memory is preloaded by searching with it.
+  - The instructions say what to search for: what this kind of thing depends on.
+  - Results on the phone:
+    - a passport note elsewhere in memory turned "check in online?" into "your passport expires on 20 January 2027, have you checked Portugal's validity rules?";
+    - it noticed the phone's old copy of Maya's letter says Thursday for a Friday;
+    - it followed up Jonah's loan.
+- **The evening look-ahead (decision 21, built 2026-11-30):** a `LOOK` event from a daily 18:00 schedule.
+  - It sends tomorrow's items and the home town (`NoteMemory.home()`) with Google Search grounding, recorded in the ledger as `look_ahead`.
+  - The answer is `SAY:`/`WHY:` or `NOTHING`.
+  - A finding opens in Ask as a web answer card with sources and the Search-suggestions widget.
+  - On the phone it found a bus strike affecting tomorrow's walk.
+- **Found and fixed while testing:**
+  - the privacy wrapper's built-in health-word filter removed "Blood test" even with an empty health list, so `HealthGuard.NONE` now exists for Think ahead only;
+  - "Visa", "ONE" and other everyday words had been learned as names;
+  - the home town hid as a part of longer names;
+  - look-ahead findings were dropped as "gone" by the outbox.
+- **Reviewed before merging** (PR #38); fixed:
+  - **The look-ahead's readable town** had un-hidden any name containing it. Now only places and the town itself are readable. People and organisations stay hidden whole, and `CloudPayload.seal(readable = …)` only stops the town being hidden as a part.
+  - **Grounded text** is never logged or saved in the chat, and the stored answer is deleted once shown or once its plan has passed.
+  - **A finding is tied to its plan:** it's keyed by the plan, dropped if the plan is done, and its title carries a fixed date.
+  - **A known person's everyday-word surname** ("Low") is still hidden.
+  - **Smaller fixes:**
+    - the evening look stays at 18:00 across clock changes;
+    - turning Think ahead off drops its queued messages;
+    - offline at 18:00, it tries again until 22:00;
+    - a non-JSON answer falls back to the plain request;
+    - health titles are sent only as "An appointment".
+- **Found with a synthetic passport (SynID research dataset, local test only):**
+  - The document's ALL-CAPS labels (PLACE, EXPIRY, GIVEN NAMES…) were learned as names. They are everyday words now, and a name made only of them isn't one.
+  - A token memory stored as a place, `[PLACE_13]`, made the leak check stop every request. Hiding and checking now skip Kept's own tokens, and a token-shaped string is never a name.
+  - With those fixed, memory showed Gemini the passport (valid until 2034), and it correctly asked nothing about it.
 - **Not yet:**
-  - look-ahead at check-ins with outside information (tomorrow's weather, by Gemini's Google Search grounding);
   - answers to the question becoming memory;
-  - context from the graph (who the item is about).
+  - Google Maps grounding (travel times);
+  - choosing a different look-ahead hour;
+  - stopping memory learning from storing an unrestored token as an entity (the hide list now ignores such entries).
 
 ## 4. Android constraints
 

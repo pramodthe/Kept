@@ -45,6 +45,8 @@ class PrivateModel(
     private val scope: suspend () -> List<ScopeEntity>,
     private val guard: HealthGuard,
     private val log: (String) -> Unit = { Log.i(TAG, it) },
+    /** How its requests are labelled in the ledger ("What left this phone"), e.g. "ask" or "think_ahead". */
+    private val feature: String = FEATURE,
 ) : Model {
     init { require(models.isNotEmpty()) { "PrivateModel needs at least one model" } }
 
@@ -60,11 +62,11 @@ class PrivateModel(
         val sealed = try {
             sealer.seal(request)
         } catch (e: Blocked) {
-            ledger.insert(LedgerItem(at = at, feature = FEATURE, consentLevel = "-", model = name, payloadText = "",
+            ledger.insert(LedgerItem(at = at, feature = feature, consentLevel = "-", model = name, payloadText = "",
                 payloadBytes = e.preview.length, responseBytes = 0, assertionReportJson = e.report, status = "blocked"))
             throw LLMException("Kept stopped this before sending: ${e.message}")
         }
-        val id = ledger.insert(LedgerItem(at = at, feature = FEATURE, consentLevel = "answer_fallback", model = name,
+        val id = ledger.insert(LedgerItem(at = at, feature = feature, consentLevel = "answer_fallback", model = name,
             payloadText = sealer.sent, payloadBytes = sealer.sent.length, responseBytes = 0, assertionReportJson = sealer.report, status = "pending"))
         val sealing = (System.nanoTime() - started) / 1e9
         log("cloud request (ADK): ${sealer.tokens.size} name(s) hidden in %.1f s (scope of ${names.size} read in %.1f s; ${sealer.partCount} part(s)), ".format(sealing, scoped) +
@@ -104,10 +106,13 @@ class PrivateModel(
          * privacy rules.
          *
          * @param modelNames The cloud models to try in order, e.g. listOf("gemini-3.8-flash", "gemini-3.5-flash-lite").
+         * @param feature How its requests are labelled in the ledger, e.g. "think_ahead"; "ask" by default.
          */
-        fun firebase(modelNames: List<String>, ledger: LedgerDao, scope: suspend () -> List<ScopeEntity>, guard: HealthGuard): PrivateModel {
+        fun firebase(modelNames: List<String>, ledger: LedgerDao, scope: suspend () -> List<ScopeEntity>, guard: HealthGuard,
+                     feature: String = FEATURE): PrivateModel {
             val firebaseAi = com.google.firebase.Firebase.ai(backend = GenerativeBackend.googleAI())
-            return PrivateModel(modelNames.distinct().map { com.google.adk.firebase.models.Firebase.create(it, firebaseAi) }, ledger, scope, guard)
+            return PrivateModel(modelNames.distinct().map { com.google.adk.firebase.models.Firebase.create(it, firebaseAi) }, ledger, scope, guard,
+                feature = feature)
         }
 
         // Overloaded, or it thought for so long that the request timed out: the lighter model answers instead.

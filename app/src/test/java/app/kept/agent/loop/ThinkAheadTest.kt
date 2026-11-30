@@ -41,10 +41,10 @@ class ThinkAheadTest {
     }
 
     @Test fun theInstructionAsksForOneQuestionAboutTheItem() {
-        val p = ThinkAhead.prompt(ThinkAhead.items(listOf(blood), emptyList(), emptyList(), now, emptySet(), emptySet()).single(), now, "Europe/London")
+        val p = ThinkAhead.prompt(ThinkAhead.items(listOf(blood), emptyList(), emptyList(), now, emptySet(), emptySet()).single(), now)
         assertTrue(p.contains("A reminder they set: \"Blood test\", on Friday 4 December 2026 at 09:15."))
         assertTrue(p.contains("Ask, don't tell"))
-        assertTrue(p.contains("Now: Monday 30 November 2026 at 14:00 (Europe/London)."))
+        assertTrue(p.contains("Now: Monday 30 November 2026 at 14:00."))
     }
 
     private val item = ThinkAhead.Item("todo:31", "Blood test", LocalDateTime.of(2026, 12, 4, 9, 15), "")
@@ -82,5 +82,73 @@ class ThinkAheadTest {
         val sent = "An appointment at [ORG_3]: \"[PERSON_4]'s blood test\""
         assertTrue(ThinkAhead.unknownTokens("Did [ORG_3] say to fast?", sent).isEmpty())
         assertEquals(setOf("[ORG_9]"), ThinkAhead.unknownTokens("Did [ORG_9] say to fast?", sent))
+    }
+
+    @Test fun aLongQuestionIsCutAtAWordNeverMidWord() {
+        val long = "Your passport expires on 20 January 2027, which is less than six weeks after your flight. ".repeat(5).trim()
+        val t = ThinkAhead.parse("""{"say": true, "question": "$long"}""", item, now)
+        assertTrue(t.question.length <= 301); assertTrue(t.question.endsWith("…")); assertFalse(t.question.dropLast(1).endsWith(" "))
+    }
+
+    @Test fun theLookAheadNamesTomorrowsPlansAndWhereTheyLive() {
+        val walk = ThinkAhead.Item("todo:9", "Walk on the Downs", LocalDateTime.of(2026, 12, 1, 10, 0), "")
+        val p = ThinkAhead.lookPrompt(listOf(walk), "Brighton", now)
+        assertTrue(p.contains("- Walk on the Downs at 10:00")); assertTrue(p.contains("They live in Brighton."))
+        assertTrue(p.contains("Otherwise answer exactly: NOTHING"))
+        assertFalse(ThinkAhead.lookPrompt(listOf(walk), null, now).contains("They live in"))
+    }
+
+    @Test fun theLookAheadsAnswerIsReadSafely() {
+        val f = ThinkAhead.parseLook("SAY: Heavy rain is forecast in Brighton from 9am tomorrow.\nWHY: Met Office forecast.")!!
+        assertEquals("Heavy rain is forecast in Brighton from 9am tomorrow.", f.say); assertEquals("Met Office forecast.", f.why)
+        assertNull(ThinkAhead.parseLook("NOTHING"))
+        assertNull(ThinkAhead.parseLook("Nothing notable tomorrow."))
+        assertNull(ThinkAhead.parseLook("The weather looks fine."))
+        assertNull(ThinkAhead.parseLook("SAY:   \nWHY: none"))
+    }
+
+    @Test fun thinkAheadsAgentKeepsHealthLinesOnlyBecauseTheUserTurnedItOn() {
+        val letter = "Please attend:\nBlood test: Friday 4 December 2026 at 9:15\nPlease continue levetiracetam 500 mg twice daily."
+        assertEquals(letter, app.kept.memory.HealthGuard.NONE.strip(letter))
+        assertFalse("every other feature still strips them", app.kept.memory.HealthGuard(emptyList(), emptyList()).strip(letter).contains("levetiracetam"))
+    }
+
+    @Test fun aLookAheadsFindingIsKeptUntilItsPlanHasPassed() {
+        val at = LocalDateTime.of(2026, 12, 1, 10, 0)
+        val look = OutboxMessage(id = 8, key = "look:2026-12-01:42", job = Loop.LOOK, title = "Worth a look before tomorrow: Walk on the Downs",
+            text = "", why = "", createdAt = 0, itemAt = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        assertEquals(listOf(8L), LoopRules.refresh(listOf(look), LoopRules.Items(), now, ahead = emptySet()).current.map { it.id })
+        assertEquals(listOf(8L), LoopRules.refresh(listOf(look), LoopRules.Items(), at.plusHours(1)).stale.map { it.id })
+    }
+
+    @Test fun theFindingNamesThePlanItIsAbout() {
+        val items = listOf(ThinkAhead.Item("todo:1", "Alarm", LocalDateTime.of(2026, 12, 1, 6, 40), ""),
+            ThinkAhead.Item("todo:2", "Walk on the Downs", LocalDateTime.of(2026, 12, 1, 10, 0), ""))
+        assertEquals("Walk on the Downs", ThinkAhead.aboutWhich(items, "Bus drivers strike tomorrow, so plan another way to your walk on the Downs."))
+        assertNull(ThinkAhead.aboutWhich(items, "A storm warning covers the whole region."))
+    }
+
+    @Test fun aHealthAppointmentIsSentOnlyAsAnAppointment() {
+        assertTrue(ThinkAhead.isHealth(ThinkAhead.Item("todo:1", "Blood test", null, "")))
+        val letter = ThinkAhead.items(emptyList(), listOf(ThinkAhead.DocAppointment(5, "Review", LocalDateTime.of(2026, 12, 3, 9, 0), "medical",
+            "Clinic letter", "Please continue levetiracetam twice daily.")), emptyList(), now, emptySet(), emptySet()).single()
+        assertTrue("a medical document counts, even with no health word", ThinkAhead.isHealth(letter))
+        assertFalse(ThinkAhead.isHealth(ThinkAhead.Item("todo:3", "Walk on the Downs", null, "")))
+    }
+
+    @Test fun aFindingsTitleNamesItsDateNotTomorrow() {
+        assertEquals("Tue 1 Dec, 10:00 am", ThinkAhead.whenLabel(LocalDateTime.of(2026, 12, 1, 10, 0)))
+    }
+
+    @Test fun aFindingAboutAReminderThatIsDoneIsDropped() {
+        val look = OutboxMessage(id = 9, key = "look:todo:12:2026-12-01T10:00|77", job = Loop.LOOK, title = "Worth a look", text = "", why = "",
+            createdAt = 0, itemAt = LocalDateTime.of(2026, 12, 1, 10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        assertEquals(listOf(9L), LoopRules.refresh(listOf(look), LoopRules.Items(), now, ahead = setOf("think:todo:12:2026-12-01T10:00")).current.map { it.id })
+        assertEquals(listOf(9L), LoopRules.refresh(listOf(look), LoopRules.Items(), now, ahead = emptySet()).stale.map { it.id })
+    }
+
+    @Test fun theEveningLookStaysAtSixOnThePhonesClock() {
+        assertEquals(LocalDateTime.of(2026, 11, 30, 18, 0), Loop.nextLookAt(LocalDateTime.of(2026, 11, 30, 14, 0)))
+        assertEquals(LocalDateTime.of(2027, 3, 29, 18, 0), Loop.nextLookAt(LocalDateTime.of(2027, 3, 28, 18, 1)))
     }
 }

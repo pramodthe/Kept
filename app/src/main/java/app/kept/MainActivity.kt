@@ -348,7 +348,9 @@ class MainActivity : ComponentActivity() {
                 app.kept.agent.loop.Loop.offer(this@MainActivity, "tap", "$id:acted", app.kept.agent.loop.Loop.REPLY, "$id|${app.kept.agent.loop.Loop.ACTED}")
                 val act = m.act ?: return@launch
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    app.kept.chat.Attach.ofAct(act, m.actTitle ?: m.title, null)?.let { attachRequest.value = it }
+                    // A look-ahead opens its finding in Ask, with the sources and Search suggestions it must be shown with.
+                    if (act == app.kept.agent.loop.Loop.LOOK) attachRequest.value = app.kept.chat.Attach.Look(m.id)
+                    else app.kept.chat.Attach.ofAct(act, m.actTitle ?: m.title, null)?.let { attachRequest.value = it }
                 }
             }
         }

@@ -14,8 +14,9 @@ import io.github.pramodthe.relatememory.Memory
  *
  * @param healthLines The lines of the health notes, e.g. "Rx: Sertraline 50 mg". Compared ignoring case and spacing.
  * @param names Names that only health notes mention, e.g. "Sertraline". Matched as whole words, ignoring case.
+ * @param off True to strip nothing: only for [NONE], the one feature the user allowed to send health lines (Think ahead).
  */
-class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
+class HealthGuard(healthLines: Collection<String>, names: Collection<String>, private val off: Boolean = false) {
     private val lines = healthLines.map(::plain).filter { it.length >= MIN_LINE }.toSet()
     private val name = names.map { it.trim() }.filter { it.length >= 2 }.takeIf { it.isNotEmpty() }
         ?.let { n -> Regex("(?i)(?<![\\p{L}\\p{N}])(?:" + n.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\p{N}])") }
@@ -24,9 +25,9 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
      * Removes the lines described above.
      *
      * @param text Text bound for the cloud, e.g. a tool result with one message per line.
-     * @return The text without those lines; unchanged if it has none of them.
+     * @return The text without those lines; unchanged if it has none of them, or if this guard is [NONE].
      */
-    fun strip(text: String): String = text.lines().filterNot(::isHealth).joinToString("\n")
+    fun strip(text: String): String = if (off) text else text.lines().filterNot(::isHealth).joinToString("\n")
 
     private fun isHealth(line: String): Boolean {
         if (HealthWords.matches(line) || name?.containsMatchIn(line) == true || HEALTH_CATEGORY.containsMatchIn(line)) return true
@@ -35,6 +36,12 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>) {
     }
 
     companion object {
+        /**
+         * Strips nothing: for Think ahead, which the user turned on knowing that health items go to the cloud with every
+         * name hidden (agent-v2.md decision 18). Every other cloud feature keeps its health filter.
+         */
+        val NONE = HealthGuard(emptyList(), emptyList(), off = true)
+
         /** Only the health-word check: for when the health notes can't be read. */
         val WORDS_ONLY = HealthGuard(emptyList(), emptyList())
 

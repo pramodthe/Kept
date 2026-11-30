@@ -115,6 +115,26 @@ class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync
     }.getOrDefault(emptyList())
 
     /**
+     * Where the user lives, as memory knows it: the place of their current "lives in" fact, e.g. "Brighton".
+     *
+     * @return The place's name, with capitals; null if memory doesn't know or can't be read.
+     */
+    suspend fun home(): String? = runCatching {
+        memory.use { m ->
+            val g = m.graphData(KeptMemory.USER)
+            fun kotlinx.serialization.json.JsonObject.str(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            val entities = (g["entities"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            val you = entities.firstOrNull { (it["you"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull == true }?.str("id") ?: return@use null
+            val byId = entities.associateBy { it.str("id") }
+            (g["facts"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                .filter { f -> f.str("source") == you && f.str("ended").isNullOrBlank() && f.str("validUntil").isNullOrBlank() &&
+                    Regex("LIVE|RESID", RegexOption.IGNORE_CASE).containsMatchIn(f.str("type").orEmpty()) }
+                .mapNotNull { f -> byId[f.str("target")]?.takeIf { it.str("type") == "LOCATION" }?.str("name") }
+                .firstOrNull()?.let { WhoIs.display(it, "LOCATION") }
+        }
+    }.getOrNull()
+
+    /**
      * What the user has told Kept about themselves and still holds: likes, dislikes, diet, allergies.
      *
      * @return One short line each, e.g. "allergic to peanuts". Empty if there are none, or if memory can't be read.

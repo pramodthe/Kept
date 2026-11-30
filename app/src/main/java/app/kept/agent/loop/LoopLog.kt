@@ -50,7 +50,8 @@ fun LoopLogDialog(onDismiss: () -> Unit) {
             LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     Text("At most $budget a day now, never 22:00–08:00. Worked out on this phone by rules" +
-                        (if (Loop.thinkEnabled(ctx)) "; Think ahead asks cloud Gemini about new things, with names hidden." else "; nothing is sent."),
+                        (if (Loop.thinkEnabled(ctx)) "; Think ahead asks cloud Gemini about new things with names hidden, and each " +
+                            "evening checks tomorrow's plans with Google Search (place names sent)." else "; nothing is sent."),
                         style = MaterialTheme.typography.bodySmall, color = t.muted)
                 }
                 item { Text("Coming up", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }

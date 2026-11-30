@@ -82,6 +82,8 @@ data class LoopTimer(
  * @property notification The notification it was posted in; several messages can share one.
  * @property outcome What the user did: [Loop.ACTED], [Loop.LATER] or [Loop.IGNORED]; null until then.
  * @property token A random value the notification carries; opening the message from an intent requires it.
+ * @property detail For a look-ahead: the grounded answer as JSON (text, sources, Google's Search suggestions), shown in
+ *   Ask when the user taps it; the notification never shows it (Google requires its sources and suggestions with it).
  * @property itemAt When its item happens (epoch ms), for messages whose wording isn't worked out again before posting
  *   (Think ahead's questions): such a message is dropped once its item has passed. Null for the others.
  */
@@ -106,6 +108,7 @@ data class OutboxMessage(
     @ColumnInfo(name = "outcome_at") val outcomeAt: Long? = null,
     val token: String = java.util.UUID.randomUUID().toString(),
     @ColumnInfo(name = "item_at") val itemAt: Long? = null,
+    val detail: String? = null,
 )
 
 /**
@@ -177,6 +180,8 @@ interface LoopDao {
     @Query("DELETE FROM LoopTimer WHERE `key` IN (:keys) AND fired_at IS NULL") suspend fun deleteUnfired(keys: List<String>)
     /** Removes every timer (check-ins turned off); turning them on again plans afresh. */
     @Query("DELETE FROM LoopTimer") suspend fun deleteTimers()
+    /** Removes one timer, e.g. the evening look-ahead when Think ahead is turned off. */
+    @Query("DELETE FROM LoopTimer WHERE `key` = :key") suspend fun deleteTimers(key: String)
     @Query("UPDATE LoopTimer SET at = :at WHERE active = 1 AND kind = 'follow_up'") suspend fun followUpsDueAt(at: Long)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun queue(m: OutboxMessage): Long
@@ -184,6 +189,13 @@ interface LoopDao {
     @Query("SELECT * FROM OutboxMessage WHERE id = :id") suspend fun message(id: Long): OutboxMessage?
     @Query("UPDATE OutboxMessage SET state = 'sent', sent_at = :at, notification = :notification WHERE id IN (:ids)")
     suspend fun sent(ids: List<Long>, at: Long, notification: Int)
+    /** Removes the queued messages of [jobs], e.g. Think ahead's when it is turned off. */
+    @Query("DELETE FROM OutboxMessage WHERE state = 'queued' AND job IN (:jobs)") suspend fun deleteQueuedJobs(jobs: List<String>)
+    /** Forgets a look-ahead's grounded answer once it has been shown. */
+    @Query("UPDATE OutboxMessage SET detail = NULL WHERE id = :id") suspend fun clearDetail(id: Long)
+    /** Forgets grounded answers whose plan has passed. */
+    @Query("UPDATE OutboxMessage SET detail = NULL WHERE detail IS NOT NULL AND item_at IS NOT NULL AND item_at < :now")
+    suspend fun clearPastDetails(now: Long)
     /** Removes queued messages whose item is gone, so the item can be nudged again if it comes back. */
     @Query("DELETE FROM OutboxMessage WHERE id IN (:ids) AND state = 'queued'") suspend fun deleteQueued(ids: List<Long>)
     /** Saves a queued message's wording, worked out again just before it is posted. */
@@ -216,7 +228,7 @@ interface LoopDao {
  * be rebuilt is the record of what was already said: after such a change, a nudge already shown whose item is still
  * ahead can be shown once more.
  */
-@Database(entities = [InboxEvent::class, LoopTimer::class, OutboxMessage::class, LoopRun::class, Thought::class], version = 1, exportSchema = true)
+@Database(entities = [InboxEvent::class, LoopTimer::class, OutboxMessage::class, LoopRun::class, Thought::class], version = 2, exportSchema = true)
 abstract class LoopDatabase : RoomDatabase() {
     abstract fun loop(): LoopDao
 

@@ -573,6 +573,8 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 4. Every request SHALL be sealed (names as tokens) and recorded in the ledger. WHERE the user turned Think ahead on, health items MAY be included (decision 18).
 5. THE system SHALL put back only names that were sent; IF the answer contains a token that was not sent, THEN the question SHALL be dropped.
 6. A question SHALL be dropped if its item has passed, or its reminder or appointment is done or gone, before it is posted.
+7. THE model SHALL see what memory knows about the item, and MAY search memory before deciding; it SHALL NOT save or learn anything (decision 20).
+8. WHERE Think ahead is on, THE system SHALL look ahead once each evening at tomorrow's plans with Google Search grounding. It SHALL send place names (so the search works) but SHALL hide names of people and organisations. A finding SHALL be shown in Ask with its sources and Google's Search suggestions, never as grounded text in a notification (decision 21).
 
 ### Requirement 23 — Quality and performance benchmarks (P0)
 

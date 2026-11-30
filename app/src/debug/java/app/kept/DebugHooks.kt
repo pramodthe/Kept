@@ -120,6 +120,21 @@ object DebugHooks {
                 intent.removeExtra("loop_in")
                 graph.scope.launch { app.kept.agent.loop.Loop.followUpsIn(activity, s * 1000L) }
             }
+            // --ez loop_look true [--es loop_look_date yyyy-MM-dd]: the evening look-ahead now (at that day; tomorrow by default).
+            if (intent.getBooleanExtra("loop_look", false)) {
+                val day = intent.getStringExtra("loop_look_date").orEmpty()
+                listOf("loop_look", "loop_look_date").forEach(intent::removeExtra)
+                graph.scope.launch { app.kept.agent.loop.Loop.offer(activity, "debug", "look:${System.currentTimeMillis()}", app.kept.agent.loop.Loop.LOOK, day) }
+            }
+            // --ez loop_post_now true: posts the newest queued check-in now, ignoring quiet hours and the budget (tests only).
+            if (intent.getBooleanExtra("loop_post_now", false)) {
+                intent.removeExtra("loop_post_now")
+                graph.scope.launch {
+                    val dao = app.kept.agent.loop.Loop.db(activity)
+                    val m = dao.queued().lastOrNull() ?: return@launch
+                    app.kept.agent.loop.LoopNotifier.post(activity, listOf(m))?.let { dao.sent(listOf(m.id), System.currentTimeMillis(), it) }
+                }
+            }
             // --ez loop_reset true: empties the loop (events, timers, messages, runs, budget) and starts it again.
             if (intent.getBooleanExtra("loop_reset", false)) {
                 intent.removeExtra("loop_reset")
