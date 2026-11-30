@@ -221,7 +221,7 @@ interface LoopDao {
  * be rebuilt is the record of what was already said: after such a change, a nudge already shown whose item is still
  * ahead can be shown once more.
  */
-@Database(entities = [InboxEvent::class, LoopTimer::class, OutboxMessage::class, LoopRun::class, Thought::class], version = 1, exportSchema = true)
+@Database(entities = [InboxEvent::class, LoopTimer::class, OutboxMessage::class, LoopRun::class, Thought::class], version = 2, exportSchema = true)
 abstract class LoopDatabase : RoomDatabase() {
     abstract fun loop(): LoopDao
 
