@@ -23,6 +23,8 @@ data class Policy(
      * model even where [cloudModelName] is set to a lighter one; [cloudFallbackModel] takes over if it is overloaded.
      */
     val memoryModelName: String = "gemini-3.8-flash",
+    /** The cloud model Think ahead thinks with: fast and cheap, as each new item is one request (agent-v2.md §3.9). */
+    val thinkModelName: String = "gemini-4-hydrogen",
     /** Design default was PREVIEW_FAST; on the reference device STABLE already is Nano 4 Fast and PREVIEW_* return 606. */
     val onDeviceModelOption: String = "STABLE",
     val askContextChars: Int = 5_000,
@@ -69,6 +71,7 @@ class PolicyRepository(private val cloudConfigured: Boolean) {
             cloudModelName = str("cloud_model_name", defaults.cloudModelName),
             cloudFallbackModel = str("cloud_fallback_model", defaults.cloudFallbackModel),
             memoryModelName = str("memory_cloud_model", defaults.memoryModelName),
+            thinkModelName = str("think_model", defaults.thinkModelName),
             onDeviceModelOption = str("ondevice_model_option", defaults.onDeviceModelOption),
             askContextChars = rc.getLong("ask_context_chars").toInt().takeIf { it > 0 } ?: defaults.askContextChars,
             ranker = w?.let {

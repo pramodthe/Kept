@@ -36,6 +36,9 @@
 | 14 | An always-on agent | **The loop in §3.8** (one inbox, timers, an outbox), after the article [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents). First planned for after the submission; the user then asked for it the same day, so its first slice is built (§3.8, "Built"). | The loop changes how every job wakes, so it comes before the job kinds (59–68). |
 | 15 | Where the loop's data lives (was D7) | **Its own small database, `loop.db`** (`InboxEvent`, `LoopTimer`, `OutboxMessage`, `LoopRun`), not kept.db. | Adding tables to kept.db means a schema migration, and kept.db wipes itself if one fails. Everything in loop.db can be rebuilt from Kept's records. |
 | 16 | How many nudges a day (was D8) | **Start at 1; +1 after 3 acted on in a row, −1 after 2 put off or ignored in a row; between 1 and 3.** Home's Done and Later count. | Start quiet and earn attention. |
+| 17 | Who decides what to tell the user | **Noticing is the model's, on its own; acting needs the user's tap.** Think ahead (§3.9) lets cloud Gemini decide by itself whether a new item needs a question, and what it is. What happens next (a reminder, anything else) waits for the user's tap, or for a rule in code. | A question can only be useful or ignored; an action can cost something. |
+| 18 | Health items and the cloud, for Think ahead | **Sent with every name hidden, when the user turns on Think ahead** (off by default). The user's reasoning: a blood test with every name hidden says nothing about anyone. Kept's default promise (health never leaves the phone) holds for everyone who doesn't turn it on. | The user's call, 2026-11-30. |
+| 19 | Think ahead's model | **Gemini 4 Hydrogen** (`think_model` in Remote Config): fast, cheap, no billing needed; one request per new item. Gemini 4 Neon is for later, deeper jobs (the weekly review). | Checked: Firebase AI Logic lists both; Neon needs billing. |
 
 ### Pending (the user's call)
 
@@ -366,6 +369,39 @@ Health jobs use rules only in the background and never the cloud (§3.7).
   - **Jobs:** the money-owed follow-up.
   - **Models:** background runs with cloud Gemini (task 72).
   - **Morning brief:** it still posts on its own, not through the outbox.
+
+### 3.9 Think ahead: the agent notices what you forgot (R39)
+
+Rules can remind; they can't notice. Think ahead is the model's own judgement, inside the loop of §3.8: each new item gets one look from cloud Gemini, which decides by itself whether there is one thing the user will probably need to do or know before it that nobody wrote down (decision 17).
+
+```
+reminder set · document read · note about something coming up
+        │  the plan (§3.8) finds items not thought about yet: at most 5 a plan, each once
+        ▼
+THINK event ──▶ seal (names → tokens) ──▶ ledger ──▶ Gemini 4 Hydrogen (JSON) ──▶ names back ──▶ outbox (quiet hours, budget)
+                                                            │
+                                         "say nothing" (most items) · or one question + why + an offered reminder
+```
+
+- **What it looks at:**
+  - open reminders with a time, and appointments found in documents, in the next 30 days;
+  - notes from the last 3 days that mention a time ahead.
+  - Never the reminders it suggested itself.
+- **What it may say:** one short question, never advice ("Did the clinic say to fast?"). The only thing it can offer is a reminder, which opens Ask's preview for Confirm.
+- **Privacy:**
+  - everything goes through `CloudPayload.seal` and the ledger, like every cloud feature;
+  - health items are included only because the user turned it on (decision 18);
+  - Kept puts back only names that were actually sent: an answer with an unknown token is dropped.
+- **Freshness:** a question waits in the outbox like any check-in. It is dropped when its item has passed, or when the reminder is done or deleted.
+- **Built 2026-11-30 (`agent/loop/ThinkAhead.kt`).** On the reference phone it looked at 10 items and stayed quiet on 7. It asked about:
+  - fasting before Maya's blood test;
+  - online check-in for a flight;
+  - a train ticket for a trip in Maya's notes.
+- **Found while building, and fixed:** the hide list hid everyday words that a small model had learned as names ("Blood", "Please"). It also hid "Blood" as a part of "Blood Sciences", so the cloud read "[NAME_6] test". Everyday words are now never names, nor parts of names. First names and common surnames that are also words stay hidden.
+- **Not yet:**
+  - look-ahead at check-ins with outside information (tomorrow's weather, by Gemini's Google Search grounding);
+  - answers to the question becoming memory;
+  - context from the graph (who the item is about).
 
 ## 4. Android constraints
 

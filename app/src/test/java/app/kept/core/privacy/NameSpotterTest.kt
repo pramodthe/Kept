@@ -1,6 +1,7 @@
 package app.kept.core.privacy
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -87,5 +88,15 @@ class NameSpotterTest {
         assertEquals(null, NameSpotter.tidy("Kettle 1.7L stainless"))
         assertEquals("Bank of England", NameSpotter.tidy("Bank of England"))
         assertEquals("Anna smith", NameSpotter.tidy("Anna smith", "person"))
+    }
+
+    @Test fun anEverydayWordAloneIsNeverAName() {
+        assertFalse(NameSpotter.canBeName("Blood"))
+        assertFalse(NameSpotter.canBeName("Please"))
+        assertTrue("a first name that is also a word stays a name", NameSpotter.canBeName("Grace"))
+        assertTrue("a surname that is also a word stays a name", NameSpotter.canBeName("Ward"))
+        assertTrue("a name made of words stays a name", NameSpotter.canBeName("Blood Sciences"))
+        assertFalse("its everyday word isn't hidden on its own", "Blood" in Redactor.nameParts(listOf("Blood Sciences")))
+        assertTrue(Redactor.nameParts(listOf("Sussex Pathology")).contains("Sussex"))
     }
 }

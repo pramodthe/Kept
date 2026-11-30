@@ -20,13 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.kept.core.ui.LocalTokens
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * "What check-ins did" (R38.9): what Kept will look at next and when, and each time it woke, what woke it and what
@@ -49,7 +49,8 @@ fun LoopLogDialog(onDismiss: () -> Unit) {
         text = {
             LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
-                    Text("At most $budget a day now, never 22:00–08:00. Worked out on this phone by rules; nothing is sent.",
+                    Text("At most $budget a day now, never 22:00–08:00. Worked out on this phone by rules" +
+                        (if (Loop.thinkEnabled(ctx)) "; Think ahead asks cloud Gemini about new things, with names hidden." else "; nothing is sent."),
                         style = MaterialTheme.typography.bodySmall, color = t.muted)
                 }
                 item { Text("Coming up", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
