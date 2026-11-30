@@ -213,6 +213,11 @@ private fun KeptSide(chat: ChatViewModel, graph: AppGraph, turn: Turn, onCite: (
                         "lab_test" -> (c["name"] as? String)?.let { chat.ask("Show my $it result") }
                         "med_remind" -> (c["name"] as? String)?.let { n -> chat.ask("Remind me to order my $n repeat on ${c["on"]}") }
                         "lab_explain" -> (c["name"] as? String)?.let { chat.ask("Explain my $it result") }
+                        // A form the user reviewed and submitted: the phone checks the fields and acts.
+                        "submit" -> chat.submitForm(turn, c)
+                        "remind" -> (c["text"] as? String)?.let { chat.ask("Remind me to ${it.trimEnd('.')}") }
+                        // A person on a card: their profile card (memory knows people by name).
+                        "open_entity" -> (c["entityId"] as? String)?.takeIf { it.isNotBlank() }?.let { chat.ask("Who is $it?") }
                     }
                 })
             }
@@ -245,7 +250,7 @@ private fun KeptSide(chat: ChatViewModel, graph: AppGraph, turn: Turn, onCite: (
             if (o is AskOutcome.Found) shown.forEach { c -> Box(Modifier.padding(start = ReplyIndent)) { NotePhoto(graph, c.result.noteId) } }
         }
         val meta = buildList {
-            turn.screen?.let { add("Laid out on this phone") }
+            turn.screen?.let { add(if (it.by == "cloud") "Laid out by cloud Gemini from your data's shape, names hidden" else "Laid out on this phone") }
             (o as? AskOutcome.Answer)?.let { a ->
                 val by = when {
                     a.source == Source.IN_CLOUD && a.seconds != null -> "Answered from memory by cloud Gemini, names hidden"

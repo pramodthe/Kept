@@ -111,10 +111,5 @@ object WhoIs {
     }
 
     // "SIBLING_OF" → "sibling of", "RESIDES_AT" → "lives at".
-    private fun verb(type: String) = when (type.uppercase()) {
-        "RESIDES_AT", "LIVES_IN", "LIVES_AT" -> "lives at"
-        "WORKS_AT", "EMPLOYED_BY" -> "works at"
-        "KNOWS" -> "knows"
-        else -> type.lowercase().replace('_', ' ')
-    }
+    private fun verb(type: String) = MemoryGraph.verb(type)
 }

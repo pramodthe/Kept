@@ -88,6 +88,17 @@ class MemoryAgent(
         if (verdict == "down") m.client.reasoning.factsUsed(KeptMemory.USER, traceId) else null
     }
 
+    /**
+     * Returns true if [text] touches the user's health as their notes show it: a health word, a name only health
+     * notes mention (a medicine such as "Keppra"), a line from a health note, or a question whose closest memories
+     * come from health notes. For features that would send [text] to the cloud. Searches memory each time.
+     */
+    suspend fun aboutHealth(text: String): Boolean {
+        if (app.kept.core.privacy.HealthWords.matches(text)) return true
+        val guard = runCatching { memory.use { m -> HealthGuard.load(m, healthSessions()) } }.getOrDefault(HealthGuard.WORDS_ONLY)
+        return guard.strip(text).isBlank() || privateEvidence(text)
+    }
+
     // True if one of the messages closest to the question comes from a health source (searched on the phone).
     private suspend fun privateEvidence(question: String): Boolean = runCatching {
         val health = healthSessions().toSet()

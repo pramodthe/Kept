@@ -63,7 +63,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 /** Something the chat needs the screen to do: open another page, open the camera, or ask for a permission. */
 sealed interface ChatEvent {
@@ -154,8 +156,8 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
                 keptAction(turn, "${untimed.question} $question")
                 return@launch
             }
-            val handled = forced == null && (lookTomorrow(turn) || prepareFor(turn) || agenda(turn) || whoIs(turn) || textTask(turn, pin) ||
-                medicines(turn) || labs(turn))
+            val handled = forced == null && (lookTomorrow(turn) || prepareFor(turn) || agenda(turn) || whoIs(turn) || form(turn) ||
+                textTask(turn, pin) || medicines(turn) || labs(turn))
             if (!handled) route(turn, request, forced, allowSave, pin)
         }
         return true
@@ -240,6 +242,53 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         turn.screen = GenUiEngine.Screen(app.kept.genui.PersonSurface.messages(profile))
         return true
     }
+
+    // "Plan dinner with Priya on Friday", "log £12 for lunch", "make a note that…": an editable form in a card (R30),
+    // laid out on the phone. Nothing happens until the user submits it. Reminders go through the agent first (keptAction).
+    private suspend fun form(turn: Turn): Boolean {
+        val draft = app.kept.genui.Drafts.of(turn.question, null, java.time.LocalDateTime.now()) ?: return false
+        if ("reminder" in draft) return false
+        turn.status = "Laying out the form on this phone"
+        val (d, sig) = withContext(Dispatchers.IO) { app.kept.genui.Gatherer(graph).gather(turn.question) }
+        val r = cardWriter.onPhone(d, sig) ?: return false
+        Log.i(ROUTER, "\"${turn.question}\" → FORM ${r.parts.joinToString { it.component }} (phone)")
+        turn.screen = r.screen
+        turn.pastFoot = "A form laid out on this phone. Nothing happens until you submit it."
+        return true
+    }
+
+    // A reminder with a time: the agent's plan as an editable form (text, date, time); submitting it is the confirmation.
+    private fun reminderForm(turn: Turn, p: AgentOutcome.Preview) {
+        val d = app.kept.genui.Dataset(buildJsonObject {
+            put("draft", buildJsonObject {
+                put("reminder", buildJsonObject {
+                    put("kind", "draft.reminder"); put("about", "a reminder"); put("text", p.args.text ?: p.summary)
+                    p.args.dueAt?.let { put("when", it) }; p.args.personName?.let { put("person", it) }
+                })
+            })
+        })
+        turn.screen = GenUiEngine.Screen(GenUiEngine.compile(listOf(app.kept.genui.Part("p0", "ReminderForm", "d.draft.reminder", null)), d))
+        turn.pastFoot = "A reminder to check and set. Nothing happens until you tap Set reminder."
+    }
+
+    // Generative UI (R30): a card for what a memory question asks (a person, promises, money, what happened, why),
+    // laid out on the phone at once, then by cloud Gemini from the data's shape with names hidden, which replaces it.
+    private fun designCard(turn: Turn) = launch {
+        val (d, sig) = runCatching { withContext(Dispatchers.IO) { app.kept.genui.Gatherer(graph).gather(turn.question) } }
+            .onFailure { Log.w(TAG, "gather failed: ${it.javaClass.simpleName}") }.getOrNull() ?: return@launch
+        if (!sig.any || d.records().isEmpty()) return@launch
+        cardWriter.onPhone(d, sig)?.let { r ->
+            if (turn.screen == null) turn.screen = r.screen
+            Log.i(ROUTER, "\"${turn.question}\" → CARD ${r.parts.joinToString { it.component }} (phone)")
+        }
+        // The writer sees the question (names hidden): never one about health, which stays on the phone.
+        if (canUseCloud && !graph.memoryAgent.aboutHealth(turn.question)) cardWriter.inCloud(turn.question, d, sig)?.let { r ->
+            turn.screen = r.screen
+            Log.i(ROUTER, "\"${turn.question}\" → CARD ${r.parts.joinToString { it.component }} (cloud)")
+        }
+    }
+
+    private val cardWriter by lazy { app.kept.genui.GenUiWriter(graph) }
 
     // Summarise / rewrite / translate / proofread: on the text itself, not on facts remembered about it.
     private suspend fun textTask(turn: Turn, pin: Focus?): Boolean {
@@ -438,11 +487,22 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
             return true
         }
         if (a is AgentOutcome.Navigate) return false
+        if (a is AgentOutcome.Preview && a.tool == Tool.ADD_ACTION && a.args.dueAt != null) { reminderForm(turn, a); return true }
+        // Gemini Nano wouldn't plan it ("on-device model policy"): a clear "remind me to … at …" still gets its form, read
+        // by rules. The form is the confirmation, so nothing happens unless the user checks it and taps Set reminder.
+        if (a is AgentOutcome.Failed) app.kept.genui.Drafts.of(request, null, java.time.LocalDateTime.now())?.get("reminder")?.let { r ->
+            fun f(k: String) = (r[k] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val text = f("text")?.takeIf { it.isNotBlank() } ?: return@let
+            Log.i(ROUTER, "\"$request\" → reminder form from rules (the agent couldn't plan it)")
+            reminderForm(turn, AgentOutcome.Preview("rules", Tool.ADD_ACTION, app.kept.agent.tasks.PlanArgs(text = text, dueAt = f("when")), "Remind me to $text", null, "rules"))
+            return true
+        }
         turn.agent = a
         return true
     }
 
     private suspend fun memory(turn: Turn, pin: Focus?) {
+        if (pin == null) designCard(turn)
         turn.outcome = try {
             graph.ask.ask(turn.question, history = history(turn), focus = pin, onParsed = { turn.status = "Answering from your notes" })
         } catch (e: CancellationException) {
@@ -628,6 +688,65 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
             if (needsNotifications) events.send(ChatEvent.AskNotificationPermission)
             turn.auditId = graph.agent.execute(preview)
             if (turn.auditId != null) briefDone(turn)
+        }
+    }
+
+    /**
+     * Acts on a form in a card (A2UI): the user reviewed the fields and tapped its button, so this is their
+     * confirmation. The fields are checked here, on the phone; nothing in the card runs anything itself.
+     *
+     * A reminder is set like a confirmed one; an event opens the calendar app filled in, to save there; a note is
+     * saved; an expense is saved as a note ("Spent £12.50 on lunch."). What happened is shown under the card.
+     */
+    fun submitForm(turn: Turn, f: Map<String, Any?>) {
+        launch {
+            turn.done = runCatching { formAction(turn, f).also { briefDone(turn) } }
+                .onFailure { Log.w(ROUTER, "form submit failed: ${it.javaClass.simpleName}") }
+                .getOrElse { "I couldn't do that. Check the fields and try again." }
+        }
+    }
+
+    // What a submitted form does; the text shown under it, or null when a card already says it (a reminder's Done card).
+    private suspend fun formAction(turn: Turn, f: Map<String, Any?>): String? {
+        fun v(k: String) = f[k]?.toString()?.trim().orEmpty()
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", java.util.Locale.UK)
+        return when (v("form")) {
+            "reminder" -> {
+                require(v("text").isNotBlank()) { "empty reminder" }
+                val at = java.time.LocalDateTime.parse(v("when"))
+                if (ContextCompat.checkSelfPermission(graph.context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    events.send(ChatEvent.AskNotificationPermission)
+                val p = AgentOutcome.Preview(java.util.UUID.randomUUID().toString(), app.kept.agent.tasks.Tool.ADD_ACTION,
+                    app.kept.agent.tasks.PlanArgs(text = v("text"), dueAt = at.toString()),
+                    "Remind me to ${v("text").let { t -> if (t.getOrNull(1)?.isUpperCase() == true) t else t.replaceFirstChar { it.lowercase() } }}, ${at.format(fmt)}", null, "genui")
+                // The usual Done card, with Undo and See to-dos.
+                turn.auditId = graph.agent.execute(p)
+                turn.agent = p
+                null
+            }
+            "event" -> {
+                require(v("title").isNotBlank()) { "empty event" }
+                val at = java.time.LocalDateTime.parse(v("when")).atZone(java.time.ZoneId.systemDefault())
+                val i = android.content.Intent(android.content.Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                    .putExtra(android.provider.CalendarContract.Events.TITLE, v("title"))
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, at.toInstant().toEpochMilli())
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, at.plusHours(1).toInstant().toEpochMilli())
+                    .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, v("place"))
+                    .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, if (v("with").isNotBlank()) "With ${v("with")}" else "")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                graph.context.startActivity(i)
+                "Opened in your calendar to save: ${v("title")}, ${at.toLocalDateTime().format(fmt)}."
+            }
+            "note" -> { require(v("text").isNotBlank()) { "empty note" }; graph.notes.addText(v("text"), java.time.LocalDate.now()); "Saved to your notes." }
+            "expense" -> {
+                val amt = v("amount").removePrefix("£").toDouble()
+                require(amt > 0 && v("what").isNotBlank()) { "bad expense" }
+                // "Lunch" reads "lunch" inside a sentence; a name or a shop in capitals ("ARGOS", "Fernhill Books") stays.
+                val what = v("what").let { w -> if (w.getOrNull(1)?.isUpperCase() == true || ' ' in w && w.split(' ').drop(1).any { it.firstOrNull()?.isUpperCase() == true }) w else w.replaceFirstChar { it.lowercase() } }
+                graph.notes.addText("Spent £%.2f on %s.".format(java.util.Locale.UK, amt, what), java.time.LocalDate.parse(v("date")))
+                "Logged £%.2f for %s.".format(java.util.Locale.UK, amt, what)
+            }
+            else -> error("unknown form")
         }
     }
 

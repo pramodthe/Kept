@@ -105,6 +105,15 @@ class NoteMemory(private val memory: KeptMemory, private val sources: SourceSync
     }.getOrNull()
 
     /**
+     * Returns memory's graph (people, places, facts with their words and notes) for Kept's cards.
+     *
+     * Reads the whole graph each time: fine for a person's memory (hundreds of facts), not for a large shared one.
+     *
+     * @return The graph; null if memory can't be read.
+     */
+    suspend fun graph(): MemoryGraph? = runCatching { memory.use { m -> MemoryGraph.parse(m.graphData(KeptMemory.USER)) } }.getOrNull()
+
+    /**
      * The people memory knows by name, most recently added first (for the home screen and Ask's suggestions). Names a
      * small model learned from a sentence's opening verb are tidied ("Paid Priya" is Priya, "Told" is no one), and each
      * person comes once. Empty if none.

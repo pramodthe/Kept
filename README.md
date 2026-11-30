@@ -378,12 +378,25 @@ Generic "things" Kept learned later (a sofa, a kettle) are not counted, because 
 
 ## Cards: the component catalog
 
-Health, lab-report and medicine answers come with a card, and so does *"Who is Priya?"*: a profile card from memory. The phone lays these out itself from its own records; no model writes the screen. A screen is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`.
+Answers come with a card when a card shows it better: a person, how two people are connected, what you still need to do, what you spent, what happened last week, why you decided something, and health, lab-report and medicine answers. A request to do something gets an editable form: *"Remind me to call Priya tomorrow at 6pm"*, *"Plan dinner with Priya on Friday"*, *"Log £12.50 for lunch"*, *"Make a note that…"*. Nothing happens until you tap the form's button.
+
+How a card is made (generative UI, R30):
+
+1. **Gather, on the phone.** `Gatherer` collects the records the question could need, from memory's graph (people, facts with your own words and the note each came from) and Kept's records (to-dos, receipts, notes).
+2. **Lay out at once, on the phone.** A default card appears straight away.
+3. **Write, in the cloud.** Gemini 4 Hydrogen sees only the data's *shape* (paths, kinds, counts), with names hidden as tokens, and writes which components show which records, e.g. `who = PersonHeader(d.person)`. It never writes a value: the phone fills every name, number and quote. The request is in *What left this phone* as "genui".
+4. **Check.** `Gate` refuses any component that isn't listed or doesn't accept that data, with one repair round. Health, lab and medicine cards are never offered to the writer.
+
+A card is sent as **A2UI v0.9** messages and rendered natively by Jetpack `androidx.a2ui` with Kept's own Compose catalog (`KeptCatalog`, id `https://kept.app/a2ui/catalogs/kept/v2`). Each component takes one `data` binding and an optional `title`. The footnote under a card says who laid it out. In debug builds, `--ez catalog_tour true` shows all 29 components in Ask, filled from the phone's data.
 
 | Group | Components | What they show |
 |---|---|---|
 | Layout | `Column`, `Heading` | Stacks and section headings |
-| People | `PersonCard` | One person from memory: who they are to you, each fact with the words it came from |
+| People | `PersonCard`, `PersonHeader`, `RelationChips`, `PeopleTable`, `PathView` | One person from memory with each fact and the words it came from; a compact header; how they're linked to others; everyone you know; how two people are connected |
+| Memories | `FactList`, `Timeline`, `QuoteCard`, `DecisionCard`, `StatTiles` | Dated memories as a list or a timeline; your own words as evidence; a decision with its reason and what it led to; headline numbers |
+| To-dos | `PromiseList` | Open to-dos and reminders, each with a remind button |
+| Money | `MoneySummary`, `BarChart`, `PurchaseList` | Spending from receipts and "spent £…" notes: total, by week, each purchase |
+| Forms | `ReminderForm`, `EventForm`, `NoteForm`, `ExpenseForm` | Editable drafts; submitting one is the confirmation (a reminder gets the usual Done card with Undo; an event opens your calendar filled in) |
 | Home | `DailyBrief` | The suggestion cards on Home |
 | Health | `HealthToday`, `MealList`, `Macros`, `HealthWeek`, `WeightTrend` | One day of eating and movement, the meals logged, protein / carbs / fat, seven days, weight over time |
 | Documents | `LabReport`, `LabTest`, `MedicineList` | One blood-test report, one result over time, the medicines on your prescriptions |
