@@ -33,7 +33,9 @@
 
 | # | Question | Decision | Why |
 |---|---|---|---|
-| 14 | An always-on agent | **Plan now, build after the submission:** the loop in §3.8 (one inbox, timers, an outbox), after the article [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents). | The loop changes how every job wakes, so it comes before the job kinds (59–68), and not while the entry is being judged. |
+| 14 | An always-on agent | **The loop in §3.8** (one inbox, timers, an outbox), after the article [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents). First planned for after the submission; the user then asked for it the same day, so its first slice is built (§3.8, "Built"). | The loop changes how every job wakes, so it comes before the job kinds (59–68). |
+| 15 | Where the loop's data lives (was D7) | **Its own small database, `loop.db`** (`InboxEvent`, `LoopTimer`, `OutboxMessage`, `LoopRun`), not kept.db. | Adding tables to kept.db means a schema migration, and kept.db wipes itself if one fails. Everything in loop.db can be rebuilt from Kept's records. |
+| 16 | How many nudges a day (was D8) | **Start at 1; +1 after 3 acted on in a row, −1 after 2 put off or ignored in a row; between 1 and 3.** Home's Done and Later count. | Start quiet and earn attention. |
 
 ### Pending (the user's call)
 
@@ -45,8 +47,8 @@
 | D4 | Library changes (§6) | The user builds them in the relate-memory repo · Claude writes a proposal there first | The user's call. Kept's side is written against the interfaces in §6 either way. |
 | D5 | Fall watch | In scope (needs an emergency contact and a permanent notification) · later | Last, after the other jobs. |
 | D6 | Where job state lives | (a) Kept's own Room table · (b) ADK session state, as in the blog post | (a): steps must change without a model and be testable as plain functions. ADK sessions are used for the model turns a job asks for. |
-| D7 | Where inbox events live | (a) a new `InboxEvent` table · (b) widen `ProcessingQueue`'s `Job` table | (a): `Job` rows belong to a note (a foreign key that deletes them with it); inbox events often have no note (an alarm, a tap, a Health Connect change). The new table copies `Job`'s de-dup key, attempts and backoff. |
-| D8 | How many nudges a day | (a) start at 1 a day; +1 after the user acts on 3 in a row, −1 after 2 ignored or Later in a row, between 1 and 3 · (b) a fixed 3 a day (R34.7's limit) | (a), as the article advises: start quiet and earn attention. Alerts (a missed dose, a fall) are never counted. |
+| ~~D7~~ | Where inbox events live (made: decision 15) | (a) a new `InboxEvent` table · (b) widen `ProcessingQueue`'s `Job` table | (a): `Job` rows belong to a note (a foreign key that deletes them with it); inbox events often have no note (an alarm, a tap, a Health Connect change). The new table copies `Job`'s de-dup key, attempts and backoff. |
+| ~~D8~~ | How many nudges a day (made: decision 16) | (a) start at 1 a day; +1 after the user acts on 3 in a row, −1 after 2 ignored or Later in a row, between 1 and 3 · (b) a fixed 3 a day (R34.7's limit) | (a), as the article advises: start quiet and earn attention. Alerts (a missed dose, a fall) are never counted. |
 
 ## 1. Where Kept is today (2026-11-29)
 
@@ -334,6 +336,36 @@ Health jobs use rules only in the background and never the cloud (§3.7).
 | The ledger and decision traces | A **Runs** view: each wake-up's event, job, step, model and message (or none) |
 
 **First jobs on the loop (rules only, nothing sent):** the day before an appointment found in a document; 7 days before a prescription's repeat is due; the day someone said they would pay the user back (from the graph's fact and its quote).
+
+**Built (2026-11-30, first slice, `agent/loop/`).** Opt-in as **Check-ins** on the You page.
+- **The loop:** the inbox with de-duplication and a lease, the one worker, follow-up and schedule timers (a check-in every 3 hours), the outbox, and "What check-ins did".
+- **Pacing:** quiet hours, the daily budget (decision 16), and merging up to 2 messages per notification.
+- **Answers:** Open (shows Ask's preview) and Not now; swiping a notification away counts as ignored.
+- **Jobs:** the appointment and repeat jobs.
+- **Privacy:**
+  - Delete everything empties loop.db and removes check-ins still showing.
+  - Check-ins are hidden on a secure lock screen (whatever the phone's lock-screen setting) and stay on the phone (not mirrored to a watch).
+  - A notification opens its message only with that message's random token.
+- **Reviewed** before merging; the fixes:
+  - a message held overnight is worded again when shown;
+  - a failed read of the records changes nothing;
+  - no retry loop when notifications are off;
+  - Android 12's notification check;
+  - follow-ups of a document restored from the trash come back;
+  - a merged notification's answer counts once.
+- **Checked on the reference phone with Kept in the background:**
+  - it woke on its timer and posted one merged nudge;
+  - its button opened the calendar preview;
+  - Not now and the budget were recorded;
+  - turning it off and on planned again;
+  - opening Kept twice in an hour planned once.
+- **Tests:** `LoopRulesTest`, and B15.7 as `LoopReplayTest` (30 days: 4 notifications, none in quiet hours, none repeated, none stale).
+- **Not yet:**
+  - **Exact alarms:** timers use WorkManager, so a nudge can be minutes late while the phone dozes.
+  - **Inbox tests:** B15.8's database cases (a lease running out, two kicks) were only checked by reading loop.db on the phone, not by JVM tests (Room needs a device).
+  - **Jobs:** the money-owed follow-up.
+  - **Models:** background runs with cloud Gemini (task 72).
+  - **Morning brief:** it still posts on its own, not through the outbox.
 
 ## 4. Android constraints
 

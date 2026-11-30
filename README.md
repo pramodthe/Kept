@@ -23,6 +23,8 @@ Every note and document is a **source** of that graph: edit a note and memory fo
 
 Kept then brings things back to you. **Kept suggests** what's due, what a letter says is coming and the meal you haven't logged, each with one tap: *Remind me*, *Add to calendar*, *Log lunch*. Ask anything and get a cited answer. When you want something done (a reminder, a to-do), Kept shows exactly what it will do and waits for you to confirm.
 
+Turn on **Check-ins** and Kept also wakes by itself, the way an always-on agent does: it sleeps, wakes for a short run when a timer is due, a note arrives or you answer it, and then sends one nudge, nothing, or a question. The evening before an appointment in a letter, or a week before a repeat prescription is due, a notification asks *Add to calendar?* or *Remind me?*. Its button opens the usual preview, so nothing happens until you confirm. It starts at one nudge a day and only sends more if you act on them, never between 22:00 and 08:00, and drops a nudge if you already did the thing. In the background it uses rules only (Gemini Nano can't run there), so nothing leaves the phone. *You → What check-ins did* lists what's coming up and every time it woke.
+
 Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, **health**, or general questions.
 
 It also keeps a **private health log**: snap a meal and Gemini estimates its calories and nutrition; steps and active calories come from Health Connect; your profile, goals and history stay on the phone.
@@ -193,6 +195,7 @@ The box isn't only inside the app:
 - **Quick Settings tile**: pull down, tap *Ask Kept*, speak. If the phone is locked, it asks you to unlock first.
 - **Your digital assistant**: pick Kept in *Settings › Default apps › Digital assistant app*, and the phone's assist gesture opens Kept, already listening.
 - **Morning brief** (off until you turn it on in *You*): at 8:00, one notification with what Kept suggests today. It is made on the phone, and stays silent when there's nothing to say.
+- **Check-ins** (off until you turn it on in *You*): Kept's always-on loop (see above, and [`spec/agent-v2.md` §3.8](spec/agent-v2.md)). One inbox, one WorkManager worker, timers, and an outbox with quiet hours and a daily budget, in its own small database (`loop.db`).
 
 Kept never adds these on its own: *You › Kept everywhere* opens Android's own prompt for each one, and you confirm there.
 
@@ -712,7 +715,8 @@ testdata/maya/           the synthetic golden set
 | Removed in the relate-memory rewrite (in git history before PR #2) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
 | Context graph | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
 | Ask's memory agent | Google ADK for Kotlin with relate-memory's ADK memory service; every request sealed (names as tokens, health left out); typical answers 8–12 s on the reference phone; questions whose answer is in a health note are answered on the phone from the notes |
-| Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; an agent that acts on its own (observe → decide); adding or re-typing an edge by hand |
+| Check-ins (always-on loop) | Working on the reference device: woke by itself with Kept in the background, posted one merged nudge, its button opened the preview, *Not now* and the budget recorded; 30 days of Maya replayed with a fake clock (B15.7) |
+| Not done | Plans that mix agents or need a model to plan them ("plan dinner and remind me to buy flowers"); connectors to outside tools (MCP); smart-home lights; background check-ins that use a model (today they use rules only), money-owed follow-ups, and medicine-dose and fall watches (agent-v2.md §3.3–3.6); adding or re-typing an edge by hand |
 
 ## Disclosure
 

@@ -156,7 +156,11 @@ class AppGraph private constructor(val context: Context) {
         app.kept.core.privacy.CloudScope.source = { cloudScope() }
         // Allergies, diets and dislikes the user told Kept reach the health agent (which answers on the phone).
         health.aboutUser = { noteMemory.aboutMe() }
-        queue.onNoteReady = { note -> noteToMemory(note.id) }
+        queue.onNoteReady = { note ->
+            noteToMemory(note.id)
+            // Check-ins: a new or changed note may hold an appointment or a prescription (agent-v2.md §3.8).
+            app.kept.agent.loop.Loop.offer(context, "note", "ready:${note.id}:${note.text.hashCode()}", app.kept.agent.loop.Loop.PLAN)
+        }
         scope.launch {
             // Memory's sources: move from the first design once, then bring every source up to date and learn.
             launch {
@@ -169,6 +173,7 @@ class AppGraph private constructor(val context: Context) {
                 }.onFailure { android.util.Log.w(app.kept.memory.sources.SourceSync.TAG, "source sync failed", it) }
             }
             queue.recover()
+            launch { runCatching { app.kept.agent.loop.Loop.start(context) }.onFailure { android.util.Log.w(app.kept.agent.loop.Loop.TAG, "start failed", it) } }
             launch(Dispatchers.Main) { policy.start() }
             launch { policy.policy.collect { ranker.weights = it.ranker } }
             reembedIfModelChanged()
@@ -176,7 +181,11 @@ class AppGraph private constructor(val context: Context) {
             // The memory file is closed while the app is in the background: Android can kill the process without warning.
             launch(Dispatchers.Main) {
                 ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = memory.onForeground()
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                        memory.onForeground()
+                        // Check-in work that needs Gemini Nano waits for the foreground: this is it.
+                        if (app.kept.agent.loop.Loop.enabled(context)) app.kept.agent.loop.Loop.kick(context)
+                    }
                     override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { scope.launch { memory.onBackground() } }
                 })
             }

@@ -92,6 +92,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
+        <!-- Check-ins (agent/loop): "Not now" and swiping a check-in away come back here. Only Kept's own notifications reach it. -->
+        <receiver android:name=".agent.loop.NudgeReceiver" android:exported="false" />
         <!-- Kept from anywhere: a home-screen widget and a Quick Settings tile (capture/Everywhere.kt). -->
         <receiver
             android:name=".capture.TellWidget"

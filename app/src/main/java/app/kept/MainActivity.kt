@@ -246,7 +246,12 @@ class MainActivity : ComponentActivity() {
                                         app.kept.genui.KeptSurfaceHost(shown, onEvent = { e ->
                                             val c = e.context
                                             when (e.type) {
-                                                "brief" -> { briefer.mark("${c["key"]}", "${c["action"]}"); version++ }
+                                                "brief" -> {
+                                                    briefer.mark("${c["key"]}", "${c["action"]}"); version++
+                                                    // Done and Later on Home are answers too: they move the check-ins' daily budget.
+                                                    if (app.kept.agent.loop.Loop.enabled(applicationContext)) app.kept.agent.loop.Loop.answered(applicationContext,
+                                                        if (c["action"] == "done") app.kept.agent.loop.Loop.ACTED else app.kept.agent.loop.Loop.LATER)
+                                                }
                                                 // One tap on a suggestion: the conversation shows exactly what will happen, for Confirm.
                                                 "brief_act" -> {
                                                     val act = "${c["act"]}"; val key = "${c["key"]}"
@@ -330,6 +335,23 @@ class MainActivity : ComponentActivity() {
             app.kept.chat.Attach.ofAct(act, intent.getStringExtra("kept_title").orEmpty(), intent.getStringExtra("kept_key"))?.let { attachRequest.value = it }
         }
         intent.getStringExtra("open")?.let { openRequest.value = it }
+        // A check-in's notification (agent/loop): a message id and its random token. The action comes from the loop's
+        // database, only for a message that was really shown and only with its token, so another app can't open, answer
+        // or hide a check-in by guessing ids. Opening it counts as acting on it.
+        intent.getLongExtra(app.kept.agent.loop.LoopNotifier.EXTRA, -1L).takeIf { it > 0 }?.let { id ->
+            val token = intent.getStringExtra(app.kept.agent.loop.LoopNotifier.TOKEN)
+            listOf(app.kept.agent.loop.LoopNotifier.EXTRA, app.kept.agent.loop.LoopNotifier.TOKEN).forEach { intent.removeExtra(it) }
+            graph.scope.launch {
+                val m = app.kept.agent.loop.Loop.db(this@MainActivity).message(id)?.takeIf { it.state == "sent" && token != null && it.token == token }
+                    ?: return@launch
+                m.notification?.let { app.kept.agent.loop.LoopNotifier.cancel(this@MainActivity, it) }
+                app.kept.agent.loop.Loop.offer(this@MainActivity, "tap", "$id:acted", app.kept.agent.loop.Loop.REPLY, "$id|${app.kept.agent.loop.Loop.ACTED}")
+                val act = m.act ?: return@launch
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    app.kept.chat.Attach.ofAct(act, m.actTitle ?: m.title, null)?.let { attachRequest.value = it }
+                }
+            }
+        }
         listOf("attach", "say", "attach_uri", "attach_mime", "kept_act", "kept_title", "kept_key", "open").forEach { intent.removeExtra(it) }
         // Debug/demo: --es document <path under the app's external files dir> (a PDF or an image), kept today.
         intent.getStringExtra("document")?.let { path ->
