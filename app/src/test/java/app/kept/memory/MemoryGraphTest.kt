@@ -64,4 +64,39 @@ class MemoryGraphTest {
         assertEquals(listOf("", "knows", "knows"), path.map { it.second })
         assertNull(g.path(g.entity("d")!!, g.entity("c")!!))
     }
+
+    @Test fun whatTheUserToldReadsFromTheirSide() {
+        val told = MemoryGraph.parse(Json.parseToJsonElement("""
+            {"entities": [
+              {"id": "u", "name": "user", "type": "PERSON", "aliases": [], "you": true},
+              {"id": "n", "name": "Pramod", "type": "PERSON", "aliases": [], "you": false},
+              {"id": "r", "name": "engineer", "type": "OBJECT", "aliases": [], "you": false},
+              {"id": "g", "name": "Google", "type": "ORGANIZATION", "aliases": [], "you": false}],
+             "facts": [
+              {"id": "a", "type": "ALIAS_OF", "source": "n", "target": "u", "chat": "source:me:said-17"},
+              {"id": "b", "type": "WORKS_AS", "source": "u", "target": "r", "chat": "source:me:said-17"},
+              {"id": "c", "type": "WANTS_TO_WORK_AT", "source": "u", "target": "g", "chat": "source:me:said-18"}],
+             "preferences": [{"id": "p", "category": "career", "text": "wants to work for Google as an AI researcher",
+               "validUntil": null, "replacedBy": null, "chat": "source:me:said-18"}]}
+        """).jsonObject)
+        assertEquals(listOf("You are called Pramod", "You work as an engineer", "You want to work at Google"), told.facts.map { told.sentence(it) })
+        assertEquals(listOf("an", "an", "a", "a"), listOf("engineer", "AI researcher", "nurse", "UX designer").map { MemoryGraph.article(it) })
+        // The name folded into the user's aliases, the other entry gone.
+        val folded = MemoryGraph.parse(Json.parseToJsonElement("""
+            {"entities": [{"id": "u", "name": "user", "type": "PERSON", "aliases": ["Pramod"], "you": true}],
+             "facts": [{"id": "a", "type": "ALIAS_OF", "source": "u", "target": "gone"}]}
+        """).jsonObject)
+        assertEquals("You are called Pramod", folded.sentence(folded.facts.single()))
+        assertEquals("the user's own name is not another person", emptyList<String>(), told.people.map { told.display(it) })
+        assertEquals("source:me:said-18", told.preferences.single().origin)
+        assertEquals("source:me:said-17", told.fact("b")!!.origin)
+    }
+
+    @Test fun keptsOntologyParsesAndHasTheUsersWorkAndGoals() {
+        val yaml = java.io.File("src/main/assets/" + KeptOntology.ASSET).readText()
+        val o = KeptOntology.parse(yaml)
+        val text = o.toString()
+        listOf("WORKS_AS", "WORKS_IN", "STUDIED_AT", "INTERESTED_IN", "WANTS_TO_BE", "WANTS_TO_WORK_AT", "EMPLOYED_BY", "ALIAS_OF", "Role", "Field")
+            .forEach { assertTrue(it, it in text) }
+    }
 }

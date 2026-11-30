@@ -37,6 +37,10 @@ class Turn(val question: String, photo: String? = null, val at: Long = System.cu
     var auditId by mutableStateOf<Long?>(null)
     var undone by mutableStateOf(false)
     var done by mutableStateOf<String?>(null)
+    /** What memory learned from something the user told Kept, as sentences ("You work at a construction company"). */
+    var learned by mutableStateOf<List<String>>(emptyList())
+    /** While memory is still learning from what the user told Kept, or if it couldn't yet: a line saying so. */
+    var learning by mutableStateOf<String?>(null)
     /** True once a form in this turn's card was submitted; false again if it failed and came back to fix. */
     var formSent = false
     /** Set when the router sent this turn to the device agent or the general agent. */

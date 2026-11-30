@@ -79,6 +79,8 @@ object ConversationStore {
         val health: Boolean = false,
         /** A phone command ("vibrate", "battery level"): kept out of memory's chat, as its result is only true for a moment. */
         val device: Boolean = false,
+        /** What memory learned from something the user told Kept, as sentences. */
+        val learned: List<String> = emptyList(),
     )
 
     private fun file(c: Context) = File(c.filesDir, FILE)
@@ -148,6 +150,7 @@ object ConversationStore {
             calls = (o as? AskOutcome.Answer)?.calls.orEmpty(), seconds = (o as? AskOutcome.Answer)?.seconds,
             health = t.health != null || t.screen != null || HealthWords.matches(t.question),
             device = t.device != null,
+            learned = t.learned,
         )
     }
 
@@ -234,6 +237,7 @@ object ConversationStore {
     internal fun restore(s: Stored): Turn = Turn(s.question, s.photo, s.at).apply {
         busy = false
         restored = true
+        learned = s.learned
         marker = s.marker
         outcome = when {
             s.answer != null -> AskOutcome.Answer(s.answer, runCatching { Source.valueOf(s.source ?: "") }.getOrDefault(Source.ON_DEVICE),

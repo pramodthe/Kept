@@ -21,7 +21,11 @@ import kotlinx.coroutines.withContext
  * @param llm Extracts facts from messages.
  * @param embedder Turns text into vectors; the file is tied to it and refuses another one later.
  */
-class KeptMemory(private val file: File, private val llm: ChatModel, private val embedder: Embedder) {
+class KeptMemory(
+    private val file: File, private val llm: ChatModel, private val embedder: Embedder,
+    /** What memory may store; the library's "personal" ontology if null. Kept's adds the user's work and goals. */
+    private val ontology: io.github.pramodthe.relatememory.ontology.Ontology? = null,
+) {
     private val gate = Mutex()
     private var memory: Memory? = null
     private var users = 0
@@ -41,7 +45,10 @@ class KeptMemory(private val file: File, private val llm: ChatModel, private val
             // Opening must not be cancelled half way: a cancelled caller (a screen that went away) would drop the
             // opened memory without closing it, and the file would stay locked for the rest of the process, so every
             // later open would fail ("internal error").
-            val opened = memory ?: withContext(NonCancellable) { Memory.open(file.path, llm = llm, embedder = embedder) }.also { memory = it }
+            val opened = memory ?: withContext(NonCancellable) {
+                if (ontology != null) Memory.open(file.path, llm = llm, embedder = embedder, ontology = ontology)
+                else Memory.open(file.path, llm = llm, embedder = embedder)
+            }.also { memory = it }
             users++
             opened
         }

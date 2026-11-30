@@ -18,7 +18,14 @@ import java.time.LocalDate
  * @property entities Everything memory knows by name, the user included (marked [Entity.you]).
  * @property facts Every fact, current and replaced; see [Fact.current].
  */
-class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
+class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>, val preferences: List<Preference> = emptyList()) {
+    /**
+     * Something the user likes, dislikes or wants, in memory's words, e.g. "wants to work for Google as an AI researcher".
+     *
+     * @property origin Where memory learned it, e.g. "source:me:said-1764…".
+     */
+    data class Preference(val id: String, val category: String?, val text: String, val current: Boolean, val origin: String?)
+
     /**
      * Something memory knows by name.
      *
@@ -36,10 +43,11 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
      * @property replacedBy The id of the fact that replaced it, if any.
      * @property quote The user's own words it came from, if memory kept them.
      * @property noteId The Kept note it was learned from, if it came from a note.
+     * @property origin Where memory learned it, as memory names it, e.g. "source:me:note-206" or "source:me:said-1764…".
      */
     data class Fact(
         val id: String, val type: String, val source: String, val target: String?, val value: String?, val from: LocalDate?,
-        val current: Boolean, val replacedBy: String?, val quote: String?, val noteId: Long?,
+        val current: Boolean, val replacedBy: String?, val quote: String?, val noteId: Long?, val origin: String? = null,
     )
 
     private val byId = entities.associateBy { it.id }
@@ -59,9 +67,16 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
      * A relation word learned as a person ("sister") is not a person.
      */
     val people: List<Entity> by lazy {
-        // A name learned from a sentence's opening verb that names no one ("Told") is not a person.
-        entities.filter { it.type == "PERSON" && !it.you && !generic(it.name) && NameSpotter.tidy(it.name, "person") != null }
+        // A name learned from a sentence's opening verb that names no one ("Told") is not a person, and the user's own
+        // name ("my name is Pramod": user ALIAS_OF Pramod) is the user.
+        entities.filter { it.type == "PERSON" && !it.you && !generic(it.name) && NameSpotter.tidy(it.name, "person") != null && it.id !in yourNames }
             .distinctBy { display(it).lowercase() }
+    }
+
+    // The entities that are the user's own name: what "user ALIAS_OF …" points at.
+    private val yourNames: Set<String> by lazy {
+        val me = entities.filter { it.you }.map { it.id }.toSet()
+        facts.filter { it.type == "ALIAS_OF" && it.current && (it.source in me || it.target in me) }.mapNotNull { if (it.source in me) it.target else it.source }.toSet()
     }
 
     private val shown = HashMap<String, String>()
@@ -96,9 +111,20 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
      * @return The sentence; null if its source is unknown.
      */
     fun sentence(f: Fact): String? {
+        // The user's own name reads from the user's side, whichever way memory stored it: "You are called Pramod".
+        // Memory may fold the name into the user's own aliases and drop the other entry: then the alias is the name.
+        if (f.type == "ALIAS_OF") {
+            val me = entity(f.source)?.takeIf { it.you } ?: entity(f.target)?.takeIf { it.you }
+            if (me != null) {
+                val other = entity(if (me.id == f.source) f.target else f.source)?.let(::display) ?: me.aliases.lastOrNull()
+                return other?.let { "You are called $it" }
+            }
+        }
         val source = nameOf(f.source) ?: return null
         val target = entity(f.target)?.let { if (it.you) "you" else display(it) } ?: f.value?.takeIf { it.isNotBlank() } ?: return null
-        return "$source ${verb(f.type, source == "You")} $target"
+        // A role reads with its article: "You work as an engineer", "You want to be an AI researcher".
+        val role = f.type in setOf("WORKS_AS", "WANTS_TO_BE") && entity(f.target)?.type != "PERSON"
+        return "$source ${verb(f.type, source == "You")} ${if (role) article(target) + " " + target else target}"
     }
 
     /**
@@ -168,9 +194,13 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
                 Fact(f.str("id") ?: return@mapNotNull null, f.str("type").orEmpty(), f.str("source") ?: return@mapNotNull null,
                     f.str("target"), f.str("value"), day(f.str("validFrom")) ?: day(f.str("saidAt")),
                     f.str("validUntil") == null && f.str("ended") == null && f.str("replacedBy") == null, f.str("replacedBy"),
-                    f.str("quote"), f.str("chat")?.let { NOTE.find(it)?.groupValues?.get(1)?.toLongOrNull() })
+                    f.str("quote"), f.str("chat")?.let { NOTE.find(it)?.groupValues?.get(1)?.toLongOrNull() }, f.str("chat"))
             }
-            return MemoryGraph(entities, facts)
+            val preferences = (g["preferences"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { p ->
+                Preference(p.str("id") ?: return@mapNotNull null, p.str("category"), p.str("text") ?: return@mapNotNull null,
+                    p.str("validUntil") == null && p.str("replacedBy") == null, p.str("chat"))
+            }
+            return MemoryGraph(entities, facts, preferences)
         }
 
         /**
@@ -185,12 +215,25 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
             "USES" -> if (you) "use" else "uses"
             "OWNS" -> if (you) "own" else "owns"
             "PLANS_TO_VISIT" -> if (you) "plan to visit" else "plans to visit"
+            "WORKS_AS" -> if (you) "work as" else "works as"
+            "WORKS_IN" -> if (you) "work in" else "works in"
+            "INTERESTED_IN" -> if (you) "are interested in" else "is interested in"
+            "WANTS_TO_BE" -> if (you) "want to be" else "wants to be"
+            "WANTS_TO_WORK_AT" -> if (you) "want to work at" else "wants to work at"
+            "ALIAS_OF" -> if (you) "are called" else "is also called"
             "PARTICIPATED_IN" -> "took part in"
             "LOCATED_AT" -> "at"
             "OCCURRED_AT" -> "happened at"
             "HEADQUARTERS_AT" -> "based at"
             "RELATED_TO" -> "linked to"
             else -> type.lowercase().replace('_', ' ')
+        }
+
+        /** Returns "a" or "an" for [word] as it sounds: "an engineer", "an AI researcher", "a nurse", "a UX designer". */
+        fun article(word: String): String {
+            val w = word.trim().split(' ').first()
+            val acronym = w.length > 1 && w.all { it.isUpperCase() }
+            return if ((acronym && w.first() in "AEFHILMNORSX") || (!acronym && w.firstOrNull()?.lowercaseChar() in setOf('a', 'e', 'i', 'o', 'u'))) "an" else "a"
         }
 
         // A relation word learned as a person ("sister") names nobody.
