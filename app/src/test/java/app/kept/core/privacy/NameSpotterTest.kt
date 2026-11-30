@@ -100,4 +100,42 @@ class NameSpotterTest {
         assertFalse("its everyday word isn't hidden on its own", "Blood" in Redactor.nameParts(listOf("Blood Sciences")))
         assertTrue(Redactor.nameParts(listOf("Sussex Pathology")).contains("Sussex"))
     }
+
+    @Test fun aFormsLabelsAreNotNames() {
+        listOf("PLACE", "EXPIRY", "SURNAME", "GIVEN NAMES", "PERSONAL ID", "PLACE OF BIRTH", "HOLDER'S SIGNATURE", "DATE OF EXPIRY")
+            .forEach { assertFalse(it, NameSpotter.canBeName(it)) }
+        assertTrue("a real name is still a name", NameSpotter.canBeName("Kemp Town"))
+    }
+
+    @Test fun aKnownPersonsEverydaySurnameIsStillHidden() {
+        val sarah = ScopeEntity(1, "person", "Sarah Low", listOf("Sarah Low"))
+        val sealed = CloudPayload.seal("Ask Dr Low about fasting.", listOf(sarah), ConsentLevel.ONE_ITEM)
+        assertTrue(sealed is CloudPayload.Outcome.Sealed)
+        assertFalse((sealed as CloudPayload.Outcome.Sealed).payload.text.contains("Low"))
+    }
+
+    @Test fun keptsOwnTokensAreNeverTakenForAName() {
+        // "PLACE" learned as a name by mistake must not break "[PLACE_1]" nor trip the leak check.
+        val scope = listOf(ScopeEntity(1, "place", "Brighton", listOf("Brighton")), ScopeEntity(2, "name", "PLACE", listOf("PLACE")))
+        val sealed = CloudPayload.seal("I live in Brighton. Place of birth: Poznan.", scope, ConsentLevel.ONE_ITEM)
+        assertTrue(sealed is CloudPayload.Outcome.Sealed)
+        val text = (sealed as CloudPayload.Outcome.Sealed).payload.text
+        assertTrue(text, text.contains("[PLACE_1]")); assertFalse(text, text.contains("[[" ))
+    }
+
+    @Test fun aReadableWordIsntHiddenAsAPartButTheWholeNameIs() {
+        val clinic = ScopeEntity(1, "org", "Brighton Fertility Clinic", listOf("Brighton Fertility Clinic"))
+        val sealed = CloudPayload.seal("Scan at Brighton Fertility Clinic. Weather in Brighton?", listOf(clinic), ConsentLevel.ONE_ITEM,
+            readable = listOf("Brighton")) as CloudPayload.Outcome.Sealed
+        assertFalse(sealed.payload.text.contains("Fertility")); assertTrue(sealed.payload.text.contains("Weather in Brighton?"))
+    }
+
+    @Test fun aTokenStoredAsANameIsNeverOne() {
+        assertFalse(NameSpotter.canBeName("[PLACE_13]"))
+        // Memory stored "[PLACE_13]" as a place; with 13 places the request has a real [PLACE_13] token, which must pass.
+        val scope = CloudScope.build(emptyList(), listOf(Triple("[PLACE_13]", "LOCATION", emptyList<String>())) +
+            (1..13).map { Triple("Town$it", "LOCATION", emptyList<String>()) })
+        val text = (1..13).joinToString(", ") { "Town$it" }
+        assertTrue(CloudPayload.seal(text, scope, ConsentLevel.ONE_ITEM) is CloudPayload.Outcome.Sealed)
+    }
 }

@@ -189,6 +189,13 @@ interface LoopDao {
     @Query("SELECT * FROM OutboxMessage WHERE id = :id") suspend fun message(id: Long): OutboxMessage?
     @Query("UPDATE OutboxMessage SET state = 'sent', sent_at = :at, notification = :notification WHERE id IN (:ids)")
     suspend fun sent(ids: List<Long>, at: Long, notification: Int)
+    /** Removes the queued messages of [jobs], e.g. Think ahead's when it is turned off. */
+    @Query("DELETE FROM OutboxMessage WHERE state = 'queued' AND job IN (:jobs)") suspend fun deleteQueuedJobs(jobs: List<String>)
+    /** Forgets a look-ahead's grounded answer once it has been shown. */
+    @Query("UPDATE OutboxMessage SET detail = NULL WHERE id = :id") suspend fun clearDetail(id: Long)
+    /** Forgets grounded answers whose plan has passed. */
+    @Query("UPDATE OutboxMessage SET detail = NULL WHERE detail IS NOT NULL AND item_at IS NOT NULL AND item_at < :now")
+    suspend fun clearPastDetails(now: Long)
     /** Removes queued messages whose item is gone, so the item can be nudged again if it comes back. */
     @Query("DELETE FROM OutboxMessage WHERE id IN (:ids) AND state = 'queued'") suspend fun deleteQueued(ids: List<Long>)
     /** Saves a queued message's wording, worked out again just before it is posted. */

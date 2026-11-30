@@ -165,7 +165,9 @@ object ConversationStore {
             }
         }
         t.general?.let { g ->
-            (g.web as? GeneralAgent.Reply.Web)?.let { lines += it.text } ?: when (val r = g.reply) {
+            // A Google Search answer may only be shown with its sources and Search suggestions, which aren't saved: the
+            // saved conversation says that a search was done, not what it found.
+            (g.web as? GeneralAgent.Reply.Web)?.let { lines += "Searched with Google (the answer was shown with its sources then; ask again to see it)." } ?: when (val r = g.reply) {
                 is GeneralAgent.Reply.Text -> lines += r.text
                 is GeneralAgent.Reply.Failed -> lines += r.reason
                 GeneralAgent.Reply.NeedsWeb -> lines += "That needed a web search."

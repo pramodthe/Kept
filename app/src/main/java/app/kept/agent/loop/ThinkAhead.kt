@@ -23,8 +23,11 @@ import kotlinx.serialization.json.jsonObject
  * Hydrogen by default) and records it in the ledger.
  */
 object ThinkAhead {
-    /** One thing to think about. [key] is stable for the item; [at] is when it happens, if known. */
-    data class Item(val key: String, val what: String, val at: LocalDateTime?, val describe: String)
+    /**
+     * One thing to think about. [key] is stable for the item; [at] is when it happens, if known; [health] is true for a
+     * health item (a health word, or a medical document or prescription), whose title the look-ahead never sends.
+     */
+    data class Item(val key: String, val what: String, val at: LocalDateTime?, val describe: String, val health: Boolean = false)
 
     /** What the model said: a [question] and [why], or nothing ([say] false); optionally a reminder to offer. */
     data class Thought(val say: Boolean, val question: String = "", val why: String = "", val remindTitle: String? = null,
@@ -59,16 +62,19 @@ object ThinkAhead {
         val until = now.plusDays(DAYS_AHEAD)
         fun ahead(t: LocalDateTime?) = t != null && t.isAfter(now) && t.isBefore(until)
         val fromTodos = todos.filter { ahead(it.dueAt) && it.text.trim().lowercase() !in ownTitles }.map { t ->
-            Item("todo:${t.id}:${t.dueAt}", t.text.trim(), t.dueAt, "A reminder they set: \"${t.text.trim()}\", on ${t.dueAt!!.format(WHEN)}.")
+            Item("todo:${t.id}:${t.dueAt}", t.text.trim(), t.dueAt, "A reminder they set: \"${t.text.trim()}\", on ${t.dueAt!!.format(WHEN)}.",
+                app.kept.core.privacy.HealthWords.matches(t.text))
         }
         val fromDocs = docs.filter { ahead(it.at) }.map { d ->
             Item("appt:${d.noteId}:${d.at}", d.what, d.at,
                 "An appointment in a document they kept (${d.type ?: "document"}${d.title?.let { ", \"$it\"" } ?: ""}): \"${d.what}\" on ${d.at.format(WHEN)}. " +
-                    "The document says:\n\"\"\"\n${d.text.trim().take(DOC_CHARS)}\n\"\"\"")
+                    "The document says:\n\"\"\"\n${d.text.trim().take(DOC_CHARS)}\n\"\"\"",
+                app.kept.core.privacy.HealthWords.matches(d.what + "\n" + d.text, d.type))
         }
         val fromNotes = notes.filter { ahead(it.mentions) && it.written.isAfter(now.minusDays(3)) }.map { n ->
             Item("note:${n.id}:${n.text.hashCode()}", n.text.trim().take(60), n.mentions,
-                "A note they wrote on ${n.written.format(WHEN)}:\n\"\"\"\n${n.text.trim().take(NOTE_CHARS)}\n\"\"\"")
+                "A note they wrote on ${n.written.format(WHEN)}:\n\"\"\"\n${n.text.trim().take(NOTE_CHARS)}\n\"\"\"",
+                app.kept.core.privacy.HealthWords.matches(n.text))
         }
         return (fromTodos + fromDocs + fromNotes).filter { it.key !in thought }.distinctBy { it.key }
             .sortedBy { it.at }.take(limit)
@@ -81,7 +87,7 @@ object ThinkAhead {
      * Returns the instruction for the model about [item], at [now]: [rules] followed by [question]. For one plain
      * request; the agent with memory takes the two apart. The caller seals it before it leaves the phone.
      */
-    fun prompt(item: Item, now: LocalDateTime, zone: String): String = rules() + "\n\n" + question(item, now, zone)
+    fun prompt(item: Item, now: LocalDateTime): String = rules() + "\n\n" + question(item, now)
 
     /** What the model must do and how to answer: the same for every item. */
     fun rules(): String = """
@@ -108,9 +114,17 @@ object ThinkAhead {
      * Returns the short message about [item] itself: what it is, when, and now. It is also what memory is searched with
      * before the model thinks, so it names only the item.
      */
-    fun question(item: Item, now: LocalDateTime, zone: String): String =
-        // The zone is left out: "Europe/London" would be hidden as two names, and the time is local anyway.
+    fun question(item: Item, now: LocalDateTime): String =
+        // No time zone: "Europe/London" would be hidden as two names, and the time is the phone's own anyway.
         "Now: ${now.format(WHEN)}.\nThe thing: ${item.describe}\nWhat, if anything, should they do or know before it?"
+
+    /** Returns true if [item] is about health ([Item.health], or a health word in its title). */
+    fun isHealth(item: Item): Boolean = item.health || app.kept.core.privacy.HealthWords.matches(item.what)
+
+    private val LABEL = DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.UK)
+
+    /** Returns [at] as a date that stays right whenever it is read, e.g. "Tue 1 Dec, 10:00 am". */
+    fun whenLabel(at: LocalDateTime): String = at.format(LABEL).replace("AM", "am").replace("PM", "pm")
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -149,7 +163,7 @@ object ThinkAhead {
      * knows), and the format to answer in. Sent to cloud Gemini with Google Search grounding; the caller seals it, with
      * places left readable so the search can use them.
      */
-    fun lookPrompt(items: List<Item>, home: String?, now: LocalDateTime, zone: String): String = buildString {
+    fun lookPrompt(items: List<Item>, home: String?, now: LocalDateTime): String = buildString {
         appendLine("You help one person get ready for tomorrow. It is ${now.format(WHEN)}, their local time.")
         appendLine("Tomorrow they have:")
         items.forEach { appendLine("- ${it.what}" + (it.at?.let { a -> " at ${a.toLocalTime()}" } ?: "")) }

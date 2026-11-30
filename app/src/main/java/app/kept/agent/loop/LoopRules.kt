@@ -108,7 +108,9 @@ object LoopRules {
             // Think ahead's questions and the look-ahead's findings carry their own wording: kept until their item has
             // passed or is gone.
             if (q.job == Loop.THINK || q.job == Loop.LOOK) {
-                val gone = ahead != null && (q.key.startsWith("think:todo:") || q.key.startsWith("think:appt:")) && q.key !in ahead
+                // The reminder or appointment it is about: "think:todo:31:…", or a finding's "look:todo:31:…|<hash>".
+                val about = if (q.job == Loop.LOOK) "think:" + q.key.removePrefix("look:").substringBefore('|') else q.key
+                val gone = ahead != null && (about.startsWith("think:todo:") || about.startsWith("think:appt:")) && about !in ahead
                 if (!gone && (q.itemAt == null || q.itemAt > nowMs)) current += q else stale += q
                 continue
             }

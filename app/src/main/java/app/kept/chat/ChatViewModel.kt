@@ -512,6 +512,8 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         turn.general = g
         g.reply = GeneralAgent.Reply.Text("Kept looked ahead at this with Google Search and found something worth knowing.", cloud = true, by = "lookahead")
         g.web = GeneralAgent.Reply.Web(str(o["text"]).orEmpty(), sources, queries, str(o["widget"]))
+        // Shown once, with its sources and Search suggestions; then forgotten (it is never kept longer than needed).
+        runCatching { app.kept.agent.loop.Loop.db(graph.context).clearDetail(messageId) }
     }
 
     /** "Add to calendar": the device agent's calendar event, filled in from a suggestion or a document. [at] is ISO local. */

@@ -51,9 +51,12 @@ object NameSpotter {
      * Returns true for an everyday word that, alone, is never a name: "Blood", "Please", "Test", "Dear". A small model
      * learns such words as names when they open a line ("Blood test: Friday…"), and hiding them hides the word
      * everywhere, so the cloud reads "[NAME_6] test". Words that are also first names (May, Grace, Will, Rose, Mark)
-     * are not on the list, nor are common surnames (Price, Ward, Page): those stay hidden, to be safe.
+     * are not on the list. Some words on it are also surnames (Best, Low, Child): alone they aren't names, but the
+     * surname of a person memory knows is still hidden as part of that person's name (see Redactor.nameParts).
      */
     fun isEveryday(word: String) = word.trim().lowercase() in EVERYDAY
+
+    private val TOKEN_LIKE = Regex("\\[[A-Za-z]+_\\d+]")
 
     private val EVERYDAY = setOf(
         "please", "thank", "thanks", "dear", "yours", "sincerely", "regards", "hello", "hi", "hey", "kind", "best",
@@ -76,6 +79,8 @@ object NameSpotter {
         "usually", "soon", "later", "early", "late", "since", "until", "because", "however", "yesterday's", "today's",
         "medicine", "medicines", "prescription", "repeat", "pharmacy", "results", "range", "high", "low", "normal",
         "visa", "passport", "contactless", "debit",
+        "place", "type", "code", "sex", "issue", "birth", "expiry", "surname", "nationality", "authority", "republic",
+        "given", "names", "signature", "holder", "holder's", "personal", "id", "data", "kod", "typ",
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third",
     )
 
@@ -101,8 +106,12 @@ object NameSpotter {
     fun canBeName(text: String): Boolean {
         val t = text.trim()
         if (t.length < 2 || t.lowercase() in ORDINARY || t.lowercase() in OPENERS) return false
-        // "Blood" (of "Blood test"), "Please" (of "Please attend"): an everyday word alone is never a name.
-        if (' ' !in t && isEveryday(t)) return false
+        // "[PLACE_13]": one of Kept's own tokens that memory stored as a name when it came back unrestored. As a name it
+        // would match the real token in every request, and the leak check would stop them all.
+        if (TOKEN_LIKE.containsMatchIn(t)) return false
+        // "Blood" (of "Blood test"), "Please" (of "Please attend"): an everyday word alone is never a name, nor are a
+        // form's labels made only of such words ("GIVEN NAMES", "PERSONAL ID", "PLACE OF BIRTH").
+        if (t.split(Regex("\\s+")).all { w -> w.trim('\'', '’').let { isEveryday(it) || it.lowercase() in ORDINARY } }) return false
         // "£950", "24": an amount or a number is never a name.
         if (t.count { it.isLetter() } < 2) return false
         // "Which country", "What time": a question's opening words are never a name.

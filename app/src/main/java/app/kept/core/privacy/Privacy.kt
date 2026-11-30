@@ -67,21 +67,27 @@ object Redactor {
     /**
      * The distinctive parts of these names: capitalised words of three letters or more that aren't [GENERIC] and
      * aren't already one of the names. "Aunt Carol" → Carol; "WAITROSE & PARTNERS" → WAITROSE; "Kemp Town" → Kemp.
+     *
+     * @param skipEveryday Leave out everyday words ("Blood" of "Blood Sciences"); false for a person, whose surname is
+     *     hidden even when it is one ("Low" of "Sarah Low").
      */
-    fun nameParts(names: Collection<String>): List<String> {
+    fun nameParts(names: Collection<String>, skipEveryday: Boolean = true): List<String> {
         val whole = names.map { it.trim().lowercase() }.toSet()
         return names.flatMap { n -> n.split(Regex("[\\s\\-&/,.()]+")) }
             .map { it.trim('\'', '’').removeSuffix("'s").removeSuffix("’s").removeSuffix("'S").removeSuffix("’S") }
             .filter { it.length >= 3 && it.first().isLetter() && it.first().isUpperCase() && it.lowercase() !in GENERIC && it.lowercase() !in whole &&
-                !NameSpotter.isEveryday(it) }
+                !(skipEveryday && NameSpotter.isEveryday(it)) }
             .distinctBy { it.lowercase() }
     }
 
     /** A part, matched only where it starts with a capital letter, never inside a token like [PERSON_1]. */
     internal fun partRegex(part: String) = compiled("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(part) + "(?:[’']s)?(?![\\p{L}\\p{N}])", ignoreCase = true)
 
-    /** An alias as a whole word, with or without "'s". */
-    internal fun aliasRegex(alias: String) = compiled("(?<![\\p{L}\\p{N}])" + Regex.escape(alias) + "(?:[’']s)?(?![\\p{L}\\p{N}])", ignoreCase = true)
+    /**
+     * An alias as a whole word, with or without "'s". Never inside a token Kept already put in ("PLACE" of "[PLACE_3]"):
+     * a word learned as a name by mistake would break the token, and the leak check would see the name in it.
+     */
+    internal fun aliasRegex(alias: String) = compiled("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(alias) + "(?:[’']s)?(?![\\p{L}\\p{N}_])", ignoreCase = true)
 
     // Sealing one request runs the same few hundred name patterns over every part: each is compiled once.
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
@@ -93,7 +99,11 @@ object Redactor {
     }
     private const val CACHE_MAX = 20_000
 
-    fun redact(text: String, scope: List<ScopeEntity>, withRelationshipLabels: Boolean = true): Redacted {
+    /**
+     * @param readable Words never hidden as a part of a longer name, lower case, e.g. the home town for a weather search
+     *     ("brighton" of "Brighton Churchill Square"). A whole alias is still replaced.
+     */
+    fun redact(text: String, scope: List<ScopeEntity>, withRelationshipLabels: Boolean = true, readable: Set<String> = emptySet()): Redacted {
         // One token per entity, however the caller built the list: the same name in two lists is one entity, and two
         // entities never share a token because each list numbered its own ids from -1 (which made "Hotel Avenida" come
         // back as another name).
@@ -116,7 +126,9 @@ object Redactor {
         }.sortedByDescending { it.first.length }
 
         val patterns = replacements.map { (alias, e) -> alias to tokenOf.getValue(e.id) }
-        val parts = entities.filter { it.type in PART_TYPES }.flatMap { e -> nameParts(e.aliases + e.canonical).map { it to e } }
+        // A person's surname is hidden even when it is an everyday word ("Low" of "Sarah Low"); other names skip those.
+        val parts = entities.filter { it.type in PART_TYPES }.flatMap { e -> nameParts(e.aliases + e.canonical, skipEveryday = e.type != "person").map { it to e } }
+            .filter { (p, _) -> p.lowercase() !in readable }
             .filter { (p, _) -> replacements.none { it.first.equals(p, ignoreCase = true) } }
             .distinctBy { it.first.lowercase() }.sortedByDescending { it.first.length }
             .map { (p, e) -> p to tokenOf.getValue(e.id) }
@@ -190,7 +202,8 @@ object LeakAssertions {
         // Each check runs only where the name's letters are (the same result, much faster).
         knownAliases.map { it.trim() }.filter { it.length >= 3 }.distinct().forEach { a ->
             val al = a.lowercase()
-            if (al in lower && Redactor.compiled("(?<![\\p{L}\\p{N}])" + Regex.escape(al) + "(?![\\p{L}\\p{N}])", ignoreCase = false).containsMatchIn(lower))
+            // Not inside Kept's own tokens: "place" in "[place_3]" is the token, not a name.
+            if (al in lower && Redactor.compiled("(?<![\\p{L}\\p{N}\\[_])" + Regex.escape(al) + "(?![\\p{L}\\p{N}_])", ignoreCase = false).containsMatchIn(lower))
                 f += "A1 alias leaked: ${a.take(1)}…"
         }
         nameParts.distinct().forEach { p ->
@@ -244,10 +257,13 @@ class CloudPayload private constructor(
         fun seal(
             rawPrompt: String, scope: List<ScopeEntity>, consent: ConsentLevel,
             quotes: Collection<String> = emptyList(), maxChars: Int = LeakAssertions.DEFAULT_MAX_CHARS,
+            readable: Collection<String> = emptyList(),
         ): Outcome {
-            val r = Redactor.redact(rawPrompt, scope)
+            val keep = readable.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+            val r = Redactor.redact(rawPrompt, scope, readable = keep)
             val aliases = scope.flatMap { it.aliases + it.canonical }
-            val parts = scope.filter { it.type in Redactor.PART_TYPES }.flatMap { Redactor.nameParts(it.aliases + it.canonical) }
+            val parts = scope.filter { it.type in Redactor.PART_TYPES }
+                .flatMap { Redactor.nameParts(it.aliases + it.canonical, skipEveryday = it.type != "person") }.filter { it.lowercase() !in keep }
             val report = LeakAssertions.check(r.text, aliases, if (consent == ConsentLevel.STRUCTURE) quotes else emptyList(), maxChars, parts)
             return if (report.passed) Outcome.Sealed(CloudPayload(r.text, r.map, consent, report)) else Outcome.Blocked(report, r.text)
         }

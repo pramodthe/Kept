@@ -417,10 +417,26 @@ THINK event ──▶ seal (names → tokens) ──▶ ledger ──▶ Gemini 
   - "Visa", "ONE" and other everyday words had been learned as names;
   - the home town hid as a part of longer names;
   - look-ahead findings were dropped as "gone" by the outbox.
+- **Reviewed before merging** (PR #38); fixed:
+  - **The look-ahead's readable town** had un-hidden any name containing it. Now only places and the town itself are readable. People and organisations stay hidden whole, and `CloudPayload.seal(readable = …)` only stops the town being hidden as a part.
+  - **Grounded text** is never logged or saved in the chat, and the stored answer is deleted once shown or once its plan has passed.
+  - **A finding is tied to its plan:** it's keyed by the plan, dropped if the plan is done, and its title carries a fixed date.
+  - **A known person's everyday-word surname** ("Low") is still hidden.
+  - **Smaller fixes:**
+    - the evening look stays at 18:00 across clock changes;
+    - turning Think ahead off drops its queued messages;
+    - offline at 18:00, it tries again until 22:00;
+    - a non-JSON answer falls back to the plain request;
+    - health titles are sent only as "An appointment".
+- **Found with a synthetic passport (SynID research dataset, local test only):**
+  - The document's ALL-CAPS labels (PLACE, EXPIRY, GIVEN NAMES…) were learned as names. They are everyday words now, and a name made only of them isn't one.
+  - A token memory stored as a place, `[PLACE_13]`, made the leak check stop every request. Hiding and checking now skip Kept's own tokens, and a token-shaped string is never a name.
+  - With those fixed, memory showed Gemini the passport (valid until 2034), and it correctly asked nothing about it.
 - **Not yet:**
   - answers to the question becoming memory;
   - Google Maps grounding (travel times);
-  - choosing a different look-ahead hour.
+  - choosing a different look-ahead hour;
+  - stopping memory learning from storing an unrestored token as an entity (the hide list now ignores such entries).
 
 ## 4. Android constraints
 

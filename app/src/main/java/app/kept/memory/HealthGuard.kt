@@ -14,6 +14,7 @@ import io.github.pramodthe.relatememory.Memory
  *
  * @param healthLines The lines of the health notes, e.g. "Rx: Sertraline 50 mg". Compared ignoring case and spacing.
  * @param names Names that only health notes mention, e.g. "Sertraline". Matched as whole words, ignoring case.
+ * @param off True to strip nothing: only for [NONE], the one feature the user allowed to send health lines (Think ahead).
  */
 class HealthGuard(healthLines: Collection<String>, names: Collection<String>, private val off: Boolean = false) {
     private val lines = healthLines.map(::plain).filter { it.length >= MIN_LINE }.toSet()
@@ -24,7 +25,7 @@ class HealthGuard(healthLines: Collection<String>, names: Collection<String>, pr
      * Removes the lines described above.
      *
      * @param text Text bound for the cloud, e.g. a tool result with one message per line.
-     * @return The text without those lines; unchanged if it has none of them.
+     * @return The text without those lines; unchanged if it has none of them, or if this guard is [NONE].
      */
     fun strip(text: String): String = if (off) text else text.lines().filterNot(::isHealth).joinToString("\n")
 
