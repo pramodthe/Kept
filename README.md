@@ -59,9 +59,11 @@ Built for **#BuildHybridAI 2026** (Android). Apache-2.0.
 </p>
 
 **See it:**
-- **Landing page:** [fb-ailogic26vrt-3254.web.app](https://fb-ailogic26vrt-3254.web.app/) on Firebase Hosting (the source is in [`site/`](site/)), with Maya's memory as an interactive graph.
+- **Landing page:** [pramodthe.github.io/Kept](https://pramodthe.github.io/Kept/) on GitHub Pages (the source is in [`site/`](site/)), with Maya's memory as an interactive graph.
 - **Demo video (2:28):** [`site/assets/demo.mp4`](site/assets/demo.mp4): the app on a real Android phone, silent with captions, synthetic data.
 - **APK:** [Releases](https://github.com/pramodthe/Kept/releases/latest) (arm64, Android 12+, needs a phone with Gemini Nano; see [Setup](#setup)).
+
+> **Cloud features need a Firebase project, and the APK's one is temporary.** The release APK is connected to `fb-ailogic26vrt-3254`, a temporary Firebase project from the hackathon's account quota, which may be switched off after the hackathon. If the cloud features stop answering (memory learning with names hidden, Ask's memory agent, meal photos, web search, Think ahead), build Kept with your own Firebase project; the free plan is enough. See [Use your own Firebase project](#use-your-own-firebase-project).
 
 <a href="site/assets/demo.mp4"><img src="site/assets/demo-poster.jpg" width="240" alt="The demo video: Maya's memory graph, with every fact linked to the words it came from"></a>
 
@@ -340,7 +342,7 @@ Estimates are for everyday tracking, not medical advice. Photo estimates can be 
 
 ### Memory: the graph, and a Cypher browser
 
-The Memory screen opens on **Graph**: relate-memory's own memory graph viewer, styled like the rest of Kept. People, places and things are linked by the facts about them. Tap one to see what memory knows and the exact words each fact came from (a note by its name, a chat by its date), with changed facts kept as history. Search, filter by kind or topic, and step the **timeline** back to see memory as it was after an earlier note. It runs offline in a WebView with network loads blocked. [Maya's graph](https://fb-ailogic26vrt-3254.web.app/graph/) is live on the landing page.
+The Memory screen opens on **Graph**: relate-memory's own memory graph viewer, styled like the rest of Kept. People, places and things are linked by the facts about them. Tap one to see what memory knows and the exact words each fact came from (a note by its name, a chat by its date), with changed facts kept as history. Search, filter by kind or topic, and step the **timeline** back to see memory as it was after an earlier note. It runs offline in a WebView with network loads blocked. [Maya's graph](https://pramodthe.github.io/Kept/graph/) is live on the landing page.
 
 **Cypher** switches to a small **graph browser over the stored graph**, in the manner of the Neo4j Browser: you write a Cypher query, and it draws the nodes and relationships that come back, exactly as they are stored.
 
@@ -477,7 +479,7 @@ Kept's long-term memory is [relate-memory](https://github.com/pramodthe/relate-m
 - **Facts quote their words.** A model proposes entities, facts and preferences; the library keeps a fact only if its evidence quote is found in the source's exact words. Each fact links to the source it came from.
 - **Memory follows your notes.** Editing a note forgets what its old text taught and learns the new text; a fact it had ended becomes current again. Deleting a note forgets only its facts (what something else also said stays). A source with an author (an email from Anna) never changes *your* facts or preferences. These six behaviours are checked on the phone by `SourceEvidenceTest`.
 - **Where learning runs.** A health source is learned by Gemini Nano on the phone. Any other part is learned by cloud Gemini after the phone has hidden every name in it. Learning runs in a WorkManager job and while Kept is on screen (Gemini Nano only runs in the foreground).
-- **The graph screen** is relate-memory's own viewer (`graphHtml`) in a WebView with network loads blocked, restyled to Kept's look from outside the library (`GraphSkin`): Maya's version is live on the [landing page](https://fb-ailogic26vrt-3254.web.app/).
+- **The graph screen** is relate-memory's own viewer (`graphHtml`) in a WebView with network loads blocked, restyled to Kept's look from outside the library (`GraphSkin`): Maya's version is live on the [landing page](https://pramodthe.github.io/Kept/).
 
 ### Ask's memory agent: Google ADK + relate-memory
 
@@ -532,7 +534,7 @@ Kept had two hard requirements: **your raw words must stay on the phone**, and *
 | **App Check** | Attests the app on every AI Logic request | Only Kept can spend Kept's quota |
 | **Remote Config** | `memory_cloud_model`, `cloud_model_name`, `cloud_fallback_model`, `ondevice_model_option`, `ask_context_chars`, `ranker_weights` | Change models and tuning live, during judging too |
 | **Authentication** (anonymous) | A per-install identity, no account, no personal data | Config and quotas per install, without sign-up |
-| **Hosting** | The [landing page](https://fb-ailogic26vrt-3254.web.app/) (`site/`, `firebase.json`) | One command to publish |
+| **Hosting** | The landing page (`site/`, `firebase.json`), also published on [GitHub Pages](https://pramodthe.github.io/Kept/) | One command to publish |
 | *Not used* | Firestore, Storage, Analytics, Crashlytics | Nothing of yours is stored off the phone, and nothing tracks you |
 
 ### How Firebase AI Logic hybrid inference is used
@@ -659,11 +661,7 @@ git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywh
    - Optionally, tap **Try it with Maya's notes** on the welcome screen (or You → The AI on this phone → **Load Maya's demo memory**).
    - For documents and health records, add Maya's synthetic documents from [`testdata/maya/documents`](testdata/maya/documents) (a clinic letter, lab reports, prescriptions, receipts) in **Documents → Add document**.
    - Without the cloud, notes are organised by Gemini Nano alone.
-2. **With cloud features (cloud organising with names hidden, meal photos, web search, cloud fallback, Remote Config):**
-   - Create a Firebase project and add an Android app with package `app.kept`.
-   - Enable **Firebase AI Logic** (Gemini Developer API), **App Check** and **Remote Config**.
-   - Put `google-services.json` in `app/` (it is git-ignored) and rebuild.
-   - Register the App Check debug token printed in Logcat (`DebugAppCheckProvider`) in the console.
+2. **With cloud features** (memory learning with names hidden, Ask's memory agent, meal photos, web search, Think ahead, cloud fallback, Remote Config): connect Kept to your own Firebase project, as described in [Use your own Firebase project](#use-your-own-firebase-project) below.
 3. **Optional: FunctionGemma for phone actions.** The model is gated on Hugging Face (Gemma terms), so Kept can't download it for you. Phone actions work without it.
    - Accept the terms on [litert-community/functiongemma-270m-ft-mobile-actions](https://huggingface.co/litert-community/functiongemma-270m-ft-mobile-actions).
    - Download `mobile_actions_q8_ekv1024.litertlm` (about 290 MB).
@@ -687,6 +685,26 @@ git clone https://github.com/pramodthe/relate-memory ../learn_neo4j   # or anywh
    Or use Home → ⋯ → *Model lab*.
 
 The debug build is arm64-v8a only (Kept needs a Gemini Nano phone, and Relate is built for arm64).
+
+### Use your own Firebase project
+
+The release APK uses the hackathon's temporary Firebase project. To run Kept's cloud features on a project of your own (the free Spark plan is enough):
+
+1. In the [Firebase console](https://console.firebase.google.com/), **create a project** and **add an Android app** with the package name `app.kept`.
+2. **Download its `google-services.json` into `app/`.** It is git-ignored. Without it, Kept still builds and runs, on the phone only.
+3. **Turn on Firebase AI Logic with the Gemini Developer API:** console → AI Logic → Get started, or from the repository root:
+   ```bash
+   npx -y firebase-tools@latest init ailogic --project <your-project-id>
+   ```
+4. **Turn on anonymous sign-in:** Authentication → Sign-in method → Anonymous. Kept uses it for a per-install identity, with no account and no personal data.
+5. **Optional: publish the Remote Config template**, which picks the cloud models. Kept has the same values built in, so this only matters if you want to change them later:
+   ```bash
+   npx -y firebase-tools@latest deploy --only remoteconfig --project <your-project-id>
+   ```
+6. **Build and install** as in [Setup](#setup): `./gradlew :app:installDebug`.
+7. **Register the App Check debug token.** This build uses App Check's debug provider. Open Kept once, find the debug secret it prints in Logcat (`adb logcat | grep DebugAppCheckProvider`), and add it in the console under App Check → Apps → Manage debug tokens. You need it once you turn on App Check enforcement for AI Logic, which is off until you turn it on.
+
+Then open Kept and load Maya's demo memory (step 1 of [Setup](#setup)) to try the cloud features with synthetic data.
 
 ## Project layout
 
@@ -730,7 +748,7 @@ app/src/main/java/app/kept/        packaged by feature; core/ knows no feature (
 Each feature keeps its prompts, answer schema and model calls in one *Model.kt next to its code.
 app/src/debug/           adb test hooks (DebugHooks), memory checks, the catalogue tour, the benchmarks and model lab
 site/                    the landing page (static, no network requests), with Maya's interactive graph and the demo video;
-                         served by Firebase Hosting (firebase.json)
+                         served by GitHub Pages (the gh-pages branch) and Firebase Hosting (firebase.json)
 docs/                    how a note becomes memory, what memory may store, screenshots
 bench/results/           benchmark reports
 spec/                    requirements, design, tasks
@@ -746,7 +764,7 @@ testdata/maya/           the synthetic golden set
 | Router + device agent (40 phone tools, several steps per message, three tiers, undo) + general agent + voice input | Working on the reference device (FunctionGemma path built; needs the model file to run) |
 | Health: profile and goals, meals from a photo (Gemini in the cloud, Nano fallback) or words, Health Connect + step counter, weight, health agent | Working on the reference device; photo estimates not yet benchmarked |
 | UI v3: Home, Notes, note page, assistant, Cypher graph browser (expand / collapse / hide, ring actions, live layout, node and relationship details), You | Working on the reference device |
-| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on project `fb-ailogic26vrt-3254` |
+| Firebase: AI Logic (Gemini Developer API), App Check (debug provider with a registered token), Remote Config, Anonymous Auth | Working on the hackathon's temporary project `fb-ailogic26vrt-3254`, which the release APK uses and which may be switched off after the hackathon; see [Use your own Firebase project](#use-your-own-firebase-project) |
 | Cloud model | Remote Config selects `gemini-3.5-flash-lite`, with automatic fallback on overload |
 | Removed in the relate-memory rewrite (in git history before PR #2) | Reflect, Deep look, the person page and people list, the review screen, answer screens written by cloud Gemini (person, path, timeline, promise, money and decision cards, and the reminder / event / note / expense forms), to-dos and decisions extracted from notes |
 | Context graph | Built on [relate-memory](https://github.com/pramodthe/relate-memory) 0.2.0 sources: every note and document is a source, learned a part at a time (health ones on the phone only); editing a note updates what memory knows, deleting it forgets only its facts. Calendar and starred contacts behind Settings switches. Spec: [`spec/agent-v2.md`](spec/agent-v2.md) |
