@@ -99,19 +99,49 @@ class LoopRunner(private val graph: AppGraph) {
     /**
      * Thinks ahead about one item ([ThinkAhead]) and queues the question if there is one. Each item is thought about once.
      *
-     * First with the context graph ([app.kept.memory.adk.ThinkAgent]): cloud Gemini (the policy's think model, Gemini 4
-     * Hydrogen by default) sees what memory knows about the item and may search it, through the same privacy wrapper as
-     * Ask's agent. If that fails for any reason (memory unreadable, a request the privacy checks stopped, quota, an
-     * answer that isn't JSON), one sealed request with the item alone ([plainThink]); the log says which ("item only").
-     *
      * @return What happened, for the log. Throws (to be retried) while offline or if the request fails.
      */
     private suspend fun think(key: String): String {
         if (!Loop.thinkEnabled(context)) return "Think ahead is off: skipped"
-        val item = thinkItems(emptySet(), emptySet(), limit = Int.MAX_VALUE).firstOrNull { it.key == key }
-            ?: return "Nothing to think about: done or gone"
+        val item = upcoming().firstOrNull { it.key == key } ?: return "Nothing to think about: done or gone"
         if (!app.kept.core.ai.Online.now(context)) throw IllegalStateException("offline")
         val now = LocalDateTime.now()
+        val r = thinkAbout(item, now) ?: run {
+            dao.thought(Thought(item.key, System.currentTimeMillis(), false, "-"))
+            return "Not sent: Kept stopped it, a name would have left the phone"
+        }
+        val t = r.thought
+        dao.thought(Thought(item.key, System.currentTimeMillis(), t.say, r.used, t.question.takeIf { t.say }))
+        if (!t.say) return "Thought about “${item.what}”: nothing to add · ${r.used}"
+        if (r.guessed) return "Thought about “${item.what}”: the answer named something that wasn't sent, so Kept said nothing · ${r.used}"
+        val at = t.remindAt
+        dao.queue(OutboxMessage(key = "think:${item.key}", job = Loop.THINK, title = t.question,
+            text = t.why.ifBlank { "About “${item.what}”." },
+            actLabel = if (t.remindTitle != null && at != null) "Remind me ${LoopRules.dayTime(at, now)}" else null,
+            act = at?.let { "remind:$it" }, actTitle = t.remindTitle,
+            why = "You added “${item.what.take(50)}”, and Kept looked ahead (${r.used}, names hidden).",
+            createdAt = System.currentTimeMillis(), itemAt = item.at?.let(Loop::ms)))
+        return "Thought about “${item.what}”: asked “${t.question}” · ${r.used}"
+    }
+
+    /**
+     * What one look at an item found: the [thought] with real names back in it, the model used ([used], e.g.
+     * "gemini-4-hydrogen, with memory (2 searches)"), and [guessed] true if the answer named something that wasn't sent
+     * (then nothing should be said).
+     */
+    data class Thinking(val thought: ThinkAhead.Thought, val used: String, val guessed: Boolean)
+
+    /**
+     * One look at [item], for the loop or for a question in Ask ("anything to sort out before my flight?").
+     *
+     * First with the context graph ([app.kept.memory.adk.ThinkAgent]): cloud Gemini (the policy's think model, Gemini 4
+     * Hydrogen by default) sees what memory knows about the item and may search it, through the same privacy wrapper as
+     * Ask's agent. If that fails for any reason (memory unreadable, a request the privacy checks stopped, quota, an
+     * answer that isn't JSON), one sealed request with the item alone ([plainThink]); [Thinking.used] says which.
+     *
+     * @return What it found; null if the privacy checks stopped even the plain request. Throws if the request fails.
+     */
+    suspend fun thinkAbout(item: ThinkAhead.Item, now: LocalDateTime): Thinking? {
         val viaMemory = runCatching { graph.thinkAgent.think(ThinkAhead.rules(), ThinkAhead.question(item, now), item.key) }
             .onFailure { Loop.log("think with memory failed: ${it.javaClass.simpleName}") }.getOrNull()
             // "I don't know." (out of search rounds) or prose instead of JSON: the plain request decides instead.
@@ -120,45 +150,27 @@ class LoopRunner(private val graph: AppGraph) {
             Triple(viaMemory.text, graph.policy.current.thinkModelName + ", with memory (" +
                 (if (viaMemory.tools.isEmpty()) "no searches" else viaMemory.tools.size.let { "$it search${if (it == 1) "" else "es"}" }) + ")",
                 { s: String -> s })
-        } else plainThink(ThinkAhead.prompt(item, now), item) ?: return "Not sent: Kept stopped it, a name would have left the phone"
+        } else plainThink(ThinkAhead.prompt(item, now), item) ?: return null
         val t = ThinkAhead.parse(answer, item, now)
-        dao.thought(Thought(item.key, System.currentTimeMillis(), t.say, used, t.question.takeIf { t.say }))
-        if (!t.say) return "Thought about “${item.what}”: nothing to add · $used"
-        // A token left in the answer is one that wasn't sent: it would be put back as a guess, so nothing is said.
-        if (ThinkAhead.unknownTokens(names(t.question + " " + t.why + " " + t.remindTitle.orEmpty()), "").isNotEmpty())
-            return "Thought about “${item.what}”: the answer named something that wasn't sent, so Kept said nothing · $used"
-        val question = names(t.question)
-        val title = t.remindTitle?.let(names)
-        val at = t.remindAt
-        dao.queue(OutboxMessage(key = "think:${item.key}", job = Loop.THINK, title = question,
-            text = names(t.why).ifBlank { "About “${item.what}”." },
-            actLabel = if (title != null && at != null) "Remind me ${LoopRules.dayTime(at, now)}" else null,
-            act = at?.let { "remind:$it" }, actTitle = title,
-            why = "You added “${item.what.take(50)}”, and Kept looked ahead ($used, names hidden).",
-            createdAt = System.currentTimeMillis(), itemAt = item.at?.let(Loop::ms)))
-        return "Thought about “${item.what}”: asked “$question” · $used"
+        if (!t.say) return Thinking(t, used, false)
+        val back = t.copy(question = names(t.question), why = names(t.why), remindTitle = t.remindTitle?.let(names))
+        // A token left in the answer is one that wasn't sent: putting a name back would be a guess.
+        return Thinking(back, used, ThinkAhead.unknownTokens(back.question + " " + back.why + " " + back.remindTitle.orEmpty(), "").isNotEmpty())
     }
 
     /**
-     * The evening look-ahead: tomorrow's reminders and appointments (or those of [day]), checked against today's
-     * information with Google Search grounding (cloud Gemini), recorded in the ledger as "look_ahead".
-     *
-     * What is sent: each plan's title (a health appointment's only as "An appointment") and time, and the home town.
-     * Place names and the home town stay readable so the search can use them; names of people and organisations are
-     * always hidden, even when they contain the town ("Brighton Fertility Clinic").
-     *
-     * A finding is queued in Kept's own words, tied to the plan it is about; the grounded answer, with the sources and
-     * Google's Search suggestions it must be shown with, opens in Ask when the user taps it, and is never logged.
-     * Offline, it tries again every 30 minutes until 22:00.
+     * The evening look-ahead: tomorrow's reminders and appointments (or those of [day]) checked with Google Search
+     * ([lookAt]), and a finding queued in Kept's own words, tied to its plan. Offline, it tries again every 30 minutes
+     * until 22:00.
      *
      * @param day The day to look at; tomorrow if null.
-     * @return What happened, for the log. Throws (to be retried) if the search fails.
+     * @return What happened, for the log, never the search's own words. Throws (to be retried) if the search fails.
      */
     private suspend fun look(day: LocalDate? = null): String {
         if (!Loop.thinkEnabled(context)) return "Think ahead is off: skipped"
         val now = LocalDateTime.now()
         val date = day ?: now.toLocalDate().plusDays(1)
-        val items = thinkItems(emptySet(), emptySet(), limit = Int.MAX_VALUE).filter { it.at?.toLocalDate() == date }
+        val items = upcoming().filter { it.at?.toLocalDate() == date }
         if (items.isEmpty()) return "Looked ahead at ${date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}: nothing planned to look up"
         if (!app.kept.core.ai.Online.now(context)) {
             val again = now.plusMinutes(30)
@@ -166,6 +178,39 @@ class LoopRunner(private val graph: AppGraph) {
             Loop.lookAgainAt(context, again)
             return "Offline: will look again at ${again.toLocalTime().withSecond(0).withNano(0)}"
         }
+        val r = lookAt(items, now) ?: return "Not sent: Kept stopped it, a name would have left the phone"
+        val found = r.found ?: return "Looked ahead at ${items.size} plan(s)${r.home?.let { " around $it" }.orEmpty()} with Google Search: nothing worth saying · ${r.model}"
+        val plan = r.plan!!
+        dao.queue(OutboxMessage(key = "look:${plan.key}|${found.say.hashCode()}", job = Loop.LOOK,
+            title = "Worth a look before ${r.about} · ${ThinkAhead.whenLabel(plan.at!!)}",
+            text = "Kept checked today's weather and news for it. Tap to see what it found, with its sources.",
+            actLabel = "See what it found", act = Loop.LOOK, actTitle = r.about,
+            why = "Looked up with Google Search by Gemini; names of people hidden.",
+            createdAt = System.currentTimeMillis(), itemAt = plan.at.let(Loop::ms), detail = r.detail))
+        // In Kept's own words: the grounded answer is shown only with its sources and Search suggestions, in Ask.
+        return "Looked ahead at ${items.size} plan(s) with Google Search: found something about “${r.about}” · ${r.model}"
+    }
+
+    /**
+     * What a look-ahead found. [found] is null when there was nothing worth saying. Otherwise [web] is the grounded
+     * answer (to be shown only with its sources and Search suggestions), [detail] the same as JSON for the outbox,
+     * [plan] the plan it is about and [about] its title (or "your plans").
+     */
+    data class Looked(val found: ThinkAhead.Found?, val web: app.kept.agent.general.WebGrounded?, val detail: String?,
+                      val plan: ThinkAhead.Item?, val about: String, val home: String?, val model: String)
+
+    /**
+     * Checks [items] against today's information with Google Search grounding (cloud Gemini), for the evening
+     * look-ahead or a question in Ask ("anything I should know before tomorrow?"). Recorded in the ledger as
+     * "look_ahead".
+     *
+     * What is sent: each plan's title (a health appointment's only as "An appointment") and time, and the home town.
+     * Place names and the home town stay readable so the search can use them; names of people and organisations are
+     * always hidden, even when they contain the town ("Brighton Fertility Clinic").
+     *
+     * @return What it found; null if the privacy checks stopped the request. Throws if the search fails.
+     */
+    suspend fun lookAt(items: List<ThinkAhead.Item>, now: LocalDateTime): Looked? {
         val home = graph.noteMemory.home()
         // A health appointment is sent only as "An appointment": the search needs when, not what for.
         val sent = items.map { if (ThinkAhead.isHealth(it)) it.copy(what = "An appointment") else it }
@@ -181,19 +226,20 @@ class LoopRunner(private val graph: AppGraph) {
             val b = sealed as app.kept.core.privacy.CloudPayload.Outcome.Blocked
             ledger.insert(app.kept.core.data.LedgerItem(at = System.currentTimeMillis(), feature = LOOK_FEATURE, consentLevel = "-", model = "-",
                 payloadText = "", payloadBytes = b.redactedPreview.length, responseBytes = 0, assertionReportJson = b.report.toJson(), status = "blocked"))
-            return "Not sent: Kept stopped it, a name would have left the phone"
+            return null
         }
         val id = ledger.insert(app.kept.core.data.LedgerItem(at = System.currentTimeMillis(), feature = LOOK_FEATURE, consentLevel = "one_item",
             model = graph.ai.cloudModel, payloadText = payload.text, payloadBytes = payload.text.length, responseBytes = 0,
             assertionReportJson = payload.report.toJson(), status = "pending"))
         val web = try { graph.ai.webSearch(payload).value }
             catch (e: Exception) { ledger.fail(id, graph.ai.cloudModel); throw e }
-        ledger.finalize(id, "sent", payload.text, web.text.length, graph.ai.lastCloudModel)
-        val found = ThinkAhead.parseLook(web.text)
-            ?: return "Looked ahead at ${items.size} plan(s)${home?.let { " around $it" }.orEmpty()} with Google Search: nothing worth saying · ${graph.ai.lastCloudModel}"
+        val model = graph.ai.lastCloudModel
+        ledger.finalize(id, "sent", payload.text, web.text.length, model)
+        val found = ThinkAhead.parseLook(web.text) ?: return Looked(null, null, null, null, "", home, model)
         fun names(s: String) = app.kept.core.privacy.Rehydrator.apply(s, payload.map)
+        val text = names(found.say) + (if (found.why.isNotBlank()) "\n\n" + names(found.why) else "")
         val detail = kotlinx.serialization.json.buildJsonObject {
-            put("text", kotlinx.serialization.json.JsonPrimitive(names(found.say) + (if (found.why.isNotBlank()) "\n\n" + names(found.why) else "")))
+            put("text", kotlinx.serialization.json.JsonPrimitive(text))
             put("widget", kotlinx.serialization.json.JsonPrimitive(web.widget))
             put("queries", kotlinx.serialization.json.JsonArray(web.queries.map { kotlinx.serialization.json.JsonPrimitive(it) }))
             put("sources", kotlinx.serialization.json.JsonArray(web.sources.map { s -> kotlinx.serialization.json.buildJsonObject {
@@ -202,16 +248,9 @@ class LoopRunner(private val graph: AppGraph) {
         }.toString()
         // The plan the finding is about (matched on what was sent, shown with its real title), else the first one.
         val matched = ThinkAhead.aboutWhich(sent, found.say)?.let { w -> sent.indexOfFirst { it.what == w } }?.takeIf { it >= 0 }
-        val plan = items[matched ?: items.indices.minBy { items[it].at!! }]
+        val plan = items[matched ?: items.indices.minBy { items[it].at ?: LocalDateTime.MAX }]
         val about = if (matched != null || items.size == 1) plan.what else "your plans"
-        dao.queue(OutboxMessage(key = "look:${plan.key}|${found.say.hashCode()}", job = Loop.LOOK,
-            title = "Worth a look before $about · ${ThinkAhead.whenLabel(plan.at!!)}",
-            text = "Kept checked today's weather and news for it. Tap to see what it found, with its sources.",
-            actLabel = "See what it found", act = Loop.LOOK, actTitle = about,
-            why = "Looked up with Google Search by Gemini; names of people hidden.",
-            createdAt = System.currentTimeMillis(), itemAt = plan.at.let(Loop::ms), detail = detail))
-        // In Kept's own words: the grounded answer is shown only with its sources and Search suggestions, in Ask.
-        return "Looked ahead at ${items.size} plan(s) with Google Search: found something about “$about” · ${graph.ai.lastCloudModel}"
+        return Looked(ThinkAhead.Found(names(found.say), names(found.why)), web.copy(text = text), detail, plan, about, home, model)
     }
 
     /**
@@ -253,6 +292,9 @@ class LoopRunner(private val graph: AppGraph) {
      * The items Think ahead can look at, read now: reminders with a time, appointments in documents, and notes from
      * the last 3 days that mention a time ahead ([ThinkAhead.items]).
      */
+    /** Every reminder, appointment and note ahead that Think ahead can look at, not filtered by what it thought about. */
+    suspend fun upcoming(): List<ThinkAhead.Item> = thinkItems(emptySet(), emptySet(), limit = Int.MAX_VALUE)
+
     private suspend fun thinkItems(thought: Set<String>, own: Set<String>, limit: Int = ThinkAhead.MAX_PER_PLAN): List<ThinkAhead.Item> =
         withContext(Dispatchers.IO) {
             val now = LocalDateTime.now()
@@ -307,7 +349,7 @@ class LoopRunner(private val graph: AppGraph) {
         val now = LocalDateTime.now()
         // Reminders and appointments still ahead, for Think ahead's questions (one about a finished reminder is dropped).
         val ahead = if (queued.any { it.job == Loop.THINK || it.job == Loop.LOOK })
-            thinkItems(emptySet(), emptySet(), limit = Int.MAX_VALUE).map { "think:${it.key}" }.toSet() else null
+            upcoming().map { "think:${it.key}" }.toSet() else null
         val r = LoopRules.refresh(queued, items, now, ahead)
         if (r.stale.isNotEmpty()) {
             dao.deleteQueued(r.stale.map { it.id })

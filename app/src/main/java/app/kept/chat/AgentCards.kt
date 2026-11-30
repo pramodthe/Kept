@@ -346,6 +346,7 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan
                         "agenda" -> "From your to-dos and documents · on this phone"
                         "memory" -> "From your memory, word for word · on this phone"
                         "lookahead" -> "Looked up with Google Search by Gemini · names of people hidden"
+                        "thinkahead" -> "Thought ahead by Gemini with your memory · names hidden · in What left this phone"
                         else -> "Answered on this phone by Gemini Nano · not from your notes"
                     })
                 }
@@ -373,7 +374,7 @@ fun GeneralCard(g: GeneralTurn, canUseCloud: Boolean, plan: GeneralAgent.WebPlan
             if (panel) WebPanel(g, plan, onSearch)
             if (r !is GeneralAgent.Reply.NeedsWeb && !panel) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The web only for the model's general answers: not the clock, nor answers from the user's own to-dos and memory.
-                if (canUseCloud && g.web == null && r is GeneralAgent.Reply.Text && r.by !in setOf("clock", "agenda", "memory"))
+                if (canUseCloud && g.web == null && r is GeneralAgent.Reply.Text && r.by !in setOf("clock", "agenda", "memory", "thinkahead", "lookahead"))
                     Chip(Icons.Outlined.Language, "Search the web") { g.webOpen = true }
                 if (r !is GeneralAgent.Reply.Text || r.by != "clock") Chip(Icons.Outlined.Search, "Search my notes", onSearchNotes)
             }

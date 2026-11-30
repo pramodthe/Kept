@@ -154,7 +154,8 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
                 keptAction(turn, "${untimed.question} $question")
                 return@launch
             }
-            val handled = forced == null && (agenda(turn) || whoIs(turn) || textTask(turn, pin) || medicines(turn) || labs(turn))
+            val handled = forced == null && (lookTomorrow(turn) || prepareFor(turn) || agenda(turn) || whoIs(turn) || textTask(turn, pin) ||
+                medicines(turn) || labs(turn))
             if (!handled) route(turn, request, forced, allowSave, pin)
         }
         return true
@@ -170,6 +171,60 @@ class ChatViewModel(private val graph: AppGraph) : ViewModel() {
         val g = GeneralTurn(turn.question)
         turn.general = g
         g.reply = GeneralAgent.Reply.Text(app.kept.agent.Agenda.answer(items, now), cloud = false, by = "agenda")
+        return true
+    }
+
+    // "Is there anything I should sort out before my flight to Lisbon?": Think ahead's agent on that plan, with the
+    // context graph (as the loop does for each new item). Only with Think ahead on, which allows its health items.
+    private suspend fun prepareFor(turn: Turn): Boolean {
+        // Offline, Ask's usual route answers on the phone instead of waiting for a connection timeout.
+        if (!app.kept.agent.loop.Loop.thinkEnabled(graph.context) || !app.kept.core.ai.Online.now(graph.context)) return false
+        val phrase = app.kept.agent.loop.ThinkAhead.asksBefore(turn.question) ?: return false
+        val runner = app.kept.agent.loop.LoopRunner(graph)
+        val item = app.kept.agent.loop.ThinkAhead.match(phrase, runner.upcoming()) ?: return false
+        turn.status = "Thinking ahead about “${item.what}”, with your memory"
+        val r = runCatching { runner.thinkAbout(item, java.time.LocalDateTime.now()) }.getOrNull() ?: return false
+        Log.i(ROUTER, "\"${turn.question}\" → THINK_AHEAD (${r.used})")
+        val t = r.thought
+        val text = if (t.say && !r.guessed) t.question + (t.why.takeIf { it.isNotBlank() }?.let { "\n\n$it" } ?: "") +
+            (t.remindTitle?.let { "\n\nIf it helps: say \"remind me to ${it.replaceFirstChar { c -> c.lowercase() }}\"." } ?: "")
+            else "Nothing stands out for “${item.what}”: your memory has nothing that needs sorting before it."
+        val g = GeneralTurn(turn.question)
+        turn.general = g
+        g.reply = GeneralAgent.Reply.Text(text, cloud = true, by = "thinkahead")
+        return true
+    }
+
+    // "Anything I should know before tomorrow?": the evening look-ahead, now. Tomorrow's plans checked against today's
+    // weather and news with Google Search; a finding is shown with its sources and Search suggestions, as required.
+    private suspend fun lookTomorrow(turn: Turn): Boolean {
+        if (!app.kept.agent.loop.Loop.thinkEnabled(graph.context) || !app.kept.agent.loop.ThinkAhead.asksTomorrow(turn.question) ||
+            !app.kept.core.ai.Online.now(graph.context)) return false
+        val runner = app.kept.agent.loop.LoopRunner(graph)
+        val tomorrow = java.time.LocalDate.now().plusDays(1)
+        val items = runner.upcoming().filter { it.at?.toLocalDate() == tomorrow }.sortedBy { it.at }
+        val g = GeneralTurn(turn.question)
+        turn.general = g
+        Log.i(ROUTER, "\"${turn.question}\" → LOOK_AHEAD (${items.size} plan(s))")
+        if (items.isEmpty()) {
+            g.reply = GeneralAgent.Reply.Text("Nothing is planned for tomorrow in your reminders or documents, so there's nothing to look up.",
+                cloud = false, by = "agenda")
+            return true
+        }
+        val plans = items.joinToString("; ") { "${it.what} at ${it.at!!.toLocalTime()}" }
+        turn.status = "Looking ahead at tomorrow with Google Search"
+        val r = runCatching { runner.lookAt(items, java.time.LocalDateTime.now()) }.getOrNull()
+        when {
+            r?.found != null && r.web != null -> {
+                g.reply = GeneralAgent.Reply.Text("Tomorrow: $plans. Kept checked today's weather and news for them and found something " +
+                    "worth knowing about “${r.about}”:", cloud = true, by = "lookahead")
+                g.web = GeneralAgent.Reply.Web(r.web.text, r.web.sources, r.web.queries, r.web.widget)
+            }
+            r != null -> g.reply = GeneralAgent.Reply.Text("Tomorrow: $plans. Kept checked today's weather and news for them with Google " +
+                "Search: nothing worth knowing.", cloud = true, by = "lookahead")
+            else -> g.reply = GeneralAgent.Reply.Text("Tomorrow: $plans. Kept didn't look them up: the privacy check stopped the search.",
+                cloud = false, by = "lookahead")
+        }
         return true
     }
 
