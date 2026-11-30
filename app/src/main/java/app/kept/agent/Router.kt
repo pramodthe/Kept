@@ -102,7 +102,8 @@ object RouterRules {
     fun nameKeys(aliases: Collection<String>): List<String> =
         (aliases + app.kept.core.privacy.Redactor.nameParts(aliases)).map { it.lowercase() }.distinct()
 
-    private val BRIEF = Regex("^(?:please )?(?:prepare me for|prep me for|brief me on|catch me up on|get me ready for|what happened\\b)|\\bbefore i (?:see|meet)\\b")
+    // Anchored at the start: "remind me to buy flowers before I see Priya" stays a reminder.
+    private val BRIEF = Regex("^(?:please )?(?:prepare me for|prep me for|brief me on|catch me up on|get me ready for)\\b")
 
     fun quick(text: String, names: Collection<String>): Intent? {
         val raw = text.lowercase().replace('’', '\'').trim()

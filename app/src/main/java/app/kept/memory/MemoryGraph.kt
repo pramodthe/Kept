@@ -59,22 +59,29 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
      * A relation word learned as a person ("sister") is not a person.
      */
     val people: List<Entity> by lazy {
-        entities.filter { it.type == "PERSON" && !it.you && !generic(it.name) }
+        // A name learned from a sentence's opening verb that names no one ("Told") is not a person.
+        entities.filter { it.type == "PERSON" && !it.you && !generic(it.name) && NameSpotter.tidy(it.name, "person") != null }
             .distinctBy { display(it).lowercase() }
     }
 
+    private val shown = HashMap<String, String>()
+
     /** Returns how [e] reads: "You" for the user, the tidied name for a person, capitals for a lower-case name. */
-    fun display(e: Entity): String = when {
-        e.you -> "You"
-        e.type == "PERSON" -> WhoIs.display(NameSpotter.tidy(e.name, "person") ?: e.name, e.type)
-        else -> WhoIs.display(e.name, e.type)
+    fun display(e: Entity): String = shown.getOrPut(e.id) {
+        when {
+            e.you -> "You"
+            e.type == "PERSON" -> WhoIs.display(NameSpotter.tidy(e.name, "person") ?: e.name, e.type)
+            else -> WhoIs.display(e.name, e.type)
+        }
     }
+
+    private val byShownName by lazy { entities.groupBy({ display(it).lowercase() }, { it.id }).mapValues { it.value.toSet() } }
 
     /** Returns the name of the entity with [id] as it reads; null if there is none. */
     fun nameOf(id: String?): String? = entity(id)?.let(::display)
 
     /** Every entity that reads as [e] does (the same person learned twice, e.g. "Priya" and "Paid Priya"). */
-    fun same(e: Entity): Set<String> = display(e).lowercase().let { n -> entities.filter { display(it).lowercase() == n }.map { it.id }.toSet() }
+    fun same(e: Entity): Set<String> = byShownName[display(e).lowercase()] ?: setOf(e.id)
 
     /** Returns the facts about [e] (as source or target), current ones only unless [all], newest first. */
     fun factsOf(e: Entity, all: Boolean = false): List<Fact> {
@@ -132,8 +139,9 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>) {
                 if (other in goal) {
                     val steps = mutableListOf<Pair<Entity, String>>()
                     var cur = other
-                    while (cur !in start) { val (p, how) = prev.getValue(cur); steps += entity(cur)!! to how; cur = p }
-                    steps += entity(cur)!! to ""
+                    // A fact can name an entity memory dropped (no name): then there is no path to show.
+                    while (cur !in start) { val (p, how) = prev.getValue(cur); steps += (entity(cur) ?: return null) to how; cur = p }
+                    steps += (entity(cur) ?: return null) to ""
                     return steps.reversed()
                 }
                 next += other

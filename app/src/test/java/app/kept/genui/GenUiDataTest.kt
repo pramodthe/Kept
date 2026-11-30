@@ -48,6 +48,18 @@ class GenUiDataTest {
         assertEquals("The boiler code is 4471", Drafts.of("Make a note that the boiler code is 4471", null, now)!!["note"]!!["text"].toString().trim('"'))
         assertNull("a statement is saved, not drafted", Drafts.of("I spent £12 on lunch", null, now))
         assertNull(Drafts.of("What did I spend last month?", null, now))
+        // Not requests a form fits: statements, phone commands, reminders, notes and to-dos with an amount.
+        listOf("Book club is at Rosa's on Friday", "Plan B is to take the train tomorrow", "Set up an alarm for 7am",
+            "Schedule a reminder to call mum at 6pm", "Add a note: paid Tom £20", "Add a to-do to pay the £80 gas bill",
+            "Book a reminder for Friday").forEach { assertNull(it, Drafts.of(it, null, now)) }
+        assertEquals("The sofa", Drafts.of("Log £1,250 for the sofa", null, now)!!["expense"]!!["what"].toString().trim('"'))
+        assertEquals("1250.00", Drafts.of("Add an expense of £1,250 for the sofa", null, now)!!["expense"]!!["amount"].toString().trim('"'))
+    }
+
+    @Test fun aFormIsKnownByItsComponents() {
+        val d = Dataset(buildJsonObject { put("x", buildJsonObject { put("kind", "draft.note") }) })
+        assertTrue(GenCatalog.hasForm(GenUiEngine.compile(listOf(Part("p", "NoteForm", "d.x", null)), d)))
+        assertTrue(!GenCatalog.hasForm(GenUiEngine.compile(listOf(Part("p", "Heading", null, "Hi")), d)))
     }
 
     @Test fun theGateAdmitsOnlyListedComponentsOnPathsTheyAccept() {
@@ -58,6 +70,7 @@ class GenUiDataTest {
         })
         val r = Gate.check("""
             who = PersonCard(d.person, "About [PERSON_1]")
+            total = QuoteCard(d.person.quotes, "You spent £500")
             said = QuoteCard(d.person.quotes)
             spend = MoneySummary(d.person)
             labs = LabReport(d.money)
@@ -67,7 +80,8 @@ class GenUiDataTest {
         """.trimIndent(), d)
         assertEquals(listOf("PersonCard", "QuoteCard", "Heading"), r.parts.map { it.component })
         assertEquals("About [PERSON_1]", r.parts.first().title)
-        assertEquals(4, r.errors.size)
+        assertNull("a title with an amount is dropped, the part kept", r.parts[1].title)
+        assertEquals(5, r.errors.size)
         assertTrue(r.errors.any { "accepts money" in it })
         assertTrue("health cards are never the writer's", r.errors.any { "unknown component LabReport" in it })
     }

@@ -215,7 +215,10 @@ private fun KeptSide(chat: ChatViewModel, graph: AppGraph, turn: Turn, onCite: (
                         "lab_explain" -> (c["name"] as? String)?.let { chat.ask("Explain my $it result") }
                         // A form the user reviewed and submitted: the phone checks the fields and acts.
                         "submit" -> chat.submitForm(turn, c)
-                        "remind" -> (c["text"] as? String)?.let { chat.ask("Remind me to ${it.trimEnd('.')}") }
+                        // The bell on an open to-do: a time for that to-do, not a second one.
+                        "remind" -> (c["text"] as? String)?.let { text ->
+                            (c["actionId"] as? Number)?.toLong()?.let { chat.remindExisting(it, text) } ?: chat.ask("Remind me to ${text.trimEnd('.')}")
+                        }
                         // A person on a card: their profile card (memory knows people by name).
                         "open_entity" -> (c["entityId"] as? String)?.takeIf { it.isNotBlank() }?.let { chat.ask("Who is $it?") }
                     }

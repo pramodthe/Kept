@@ -10,6 +10,7 @@ import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +71,18 @@ class ConversationStoreTest {
         listOf("\"name\":\"Priya\"", "\"subtitle\":\"Your best friend\"", "\"quote\":\"Priya is my best friend\"", "\"more\":2").forEach {
             assertTrue("card data has $it", it in data)
         }
+    }
+
+    @Test fun aFormComesBackAsItsRecordNotAsButtons() {
+        val d = app.kept.genui.Dataset(kotlinx.serialization.json.buildJsonObject {
+            put("r", kotlinx.serialization.json.buildJsonObject { put("kind", kotlinx.serialization.json.JsonPrimitive("draft.reminder")) })
+        })
+        val form = app.kept.genui.GenUiEngine.Screen(app.kept.genui.GenUiEngine.compile(listOf(app.kept.genui.Part("p", "ReminderForm", "d.r", null)), d))
+        val offered = roundTrip(Turn("Remind me to call Priya at 6", at = 5L).apply { busy = false; screen = form })
+        assertNull(offered.screen)
+        assertEquals("Offered a form; it wasn't submitted.", offered.pastReply)
+        val done = roundTrip(Turn("Log £12.50 for lunch", at = 6L).apply { busy = false; screen = form; this.done = "Logged £12.50 for lunch." })
+        assertNull(done.screen)
+        assertEquals("Logged £12.50 for lunch.", done.pastReply)
     }
 }

@@ -142,7 +142,8 @@ object ConversationStore {
             docLabel = docs?.query?.label, docNewest = docs?.query?.newest ?: false, docAbout = docs?.query?.about.orEmpty(),
             screen = screen?.messages, screenBy = screen?.by,
             savedNoteId = t.saved?.noteId, savedText = t.saved?.text, savedPhoto = t.saved?.photoPath, savedUndone = t.saved?.undone ?: false,
-            reply = t.pastReply ?: summary(t), replyFoot = t.pastFoot ?: summaryFoot(t),
+            reply = t.pastReply ?: summary(t) ?: "Offered a form; it wasn't submitted.".takeIf { screen != null && app.kept.genui.GenCatalog.hasForm(screen.messages) },
+            replyFoot = t.pastFoot ?: summaryFoot(t),
             trace = (o as? AskOutcome.Answer)?.traceId, feedback = t.feedback,
             calls = (o as? AskOutcome.Answer)?.calls.orEmpty(), seconds = (o as? AskOutcome.Answer)?.seconds,
             health = t.health != null || t.screen != null || HealthWords.matches(t.question),
@@ -246,7 +247,9 @@ object ConversationStore {
             else -> null
         }
         // A card saved by an earlier version may use a component that is gone: the turn then comes back without it.
-        screen = s.screen?.takeIf { drawable(it, app.kept.genui.KeptCatalog.names) }?.let { app.kept.genui.GenUiEngine.Screen(it, s.screenBy ?: "phone") }
+        // A form comes back as its record (what was done, or that it wasn't), never as live buttons to tap again.
+        screen = s.screen?.takeIf { drawable(it, app.kept.genui.KeptCatalog.names) && !app.kept.genui.GenCatalog.hasForm(it) }
+            ?.let { app.kept.genui.GenUiEngine.Screen(it, s.screenBy ?: "phone") }
         saved = s.savedNoteId?.let { SavedTurn(it, s.savedText.orEmpty(), s.savedPhoto, reading = false).also { sv -> sv.undone = s.savedUndone } }
         pastReply = s.reply
         pastFoot = s.replyFoot

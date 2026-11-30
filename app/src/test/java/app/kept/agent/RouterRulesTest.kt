@@ -149,4 +149,10 @@ class RouterRulesTest {
         // Not kept: chit-chat and requests that happen to contain a past-tense word.
         listOf("That sounded good", "I need to get the car serviced").forEach { assertTrue(it, r(it) != Intent.SAVE) }
     }
+
+    @Test fun aBriefingIsForMemoryButAReminderStaysAReminder() {
+        listOf("Prepare me for Priya", "Catch me up on Daniel", "Brief me on Rosa").forEach { assertEquals(it, Intent.MEMORY, RouterRules.quick(it, names)) }
+        assertNotEquals(Intent.MEMORY, RouterRules.quick("Remind me to buy flowers before I see Priya", names))
+        assertNotEquals("a world question isn't a briefing", Intent.MEMORY, RouterRules.quick("What happened in the election?", names))
+    }
 }

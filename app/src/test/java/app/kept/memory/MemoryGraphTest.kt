@@ -19,6 +19,7 @@ class MemoryGraphTest {
           {"id": "c", "name": "Aunt Carol", "type": "PERSON", "aliases": [], "you": false},
           {"id": "c2", "name": "Carol", "type": "PERSON", "aliases": [], "you": false},
           {"id": "s", "name": "sister", "type": "PERSON", "aliases": [], "you": false},
+          {"id": "t", "name": "Told", "type": "PERSON", "aliases": [], "you": false},
           {"id": "h", "name": "hove", "type": "LOCATION", "aliases": [], "you": false}],
          "facts": [
           {"id": "f1", "type": "KNOWS", "source": "p", "target": "u", "value": null, "validFrom": "2026-11-02T12:00:00+00:00",
@@ -53,6 +54,7 @@ class MemoryGraphTest {
         assertEquals("a name inside a longer one is the longer one's", listOf("Aunt Carol"), g.peopleIn("Call Aunt Carol").map { g.display(it) })
         assertEquals("an alias names them", listOf("Priya"), g.peopleIn("what about my best friend").map { g.display(it) })
         assertTrue("a relation word is nobody", g.peopleIn("my sister").isEmpty())
+        assertEquals("a sentence's opening verb is nobody", listOf("Priya"), g.peopleIn("What I told Priya").map { g.display(it) })
         assertEquals(listOf("best friend"), g.aliasesOf(g.entity("p")!!))
     }
 
