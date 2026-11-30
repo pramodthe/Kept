@@ -107,6 +107,8 @@ object LoopRules {
         for (q in queued) {
             // Think ahead's questions and the look-ahead's findings carry their own wording: kept until their item has
             // passed or is gone.
+            // Connect the dots' questions keep their wording until they expire (a week).
+            if (q.job == Loop.CONNECT) { if (q.itemAt == null || q.itemAt > nowMs) current += q else stale += q; continue }
             if (q.job == Loop.THINK || q.job == Loop.LOOK) {
                 // The reminder or appointment it is about: "think:todo:31:…", or a finding's "look:todo:31:…|<hash>".
                 val about = if (q.job == Loop.LOOK) "think:" + q.key.removePrefix("look:").substringBefore('|') else q.key
@@ -161,8 +163,9 @@ object Pacing {
      * @param now The phone's time; [nowMs] the same instant in epoch ms (for [OutboxMessage.notBefore]).
      * @param sentToday Notifications the loop already posted today.
      * @param budget Today's budget of notifications (D8), 1 to 3.
-     * @return Alerts always; otherwise up to [MAX_MERGED] messages if outside quiet hours and under budget. Empty
-     *   [Decision.post] when nothing may go now, with when to look again.
+     * @return Alerts always; otherwise up to [MAX_MERGED] messages if outside quiet hours and under budget. A Connect
+     *   the dots question goes on its own, so its Yes and No buttons fit. Empty [Decision.post] when nothing may go
+     *   now, with when to look again.
      */
     fun decide(queued: List<OutboxMessage>, now: LocalDateTime, nowMs: Long, sentToday: Int, budget: Int): Decision {
         val ready = queued.filter { it.notBefore <= nowMs }
@@ -173,7 +176,7 @@ object Pacing {
         if (ready.isEmpty()) return Decision(emptyList(), later)
         if (quiet(now)) return Decision(emptyList(), nextMorning(now))
         if (sentToday >= budget) return Decision(emptyList(), now.toLocalDate().plusDays(1).atTime(QUIET_UNTIL, 0))
-        val post = ready.take(MAX_MERGED)
+        val post = if (ready.first().job == Loop.CONNECT) ready.take(1) else ready.filter { it.job != Loop.CONNECT }.take(MAX_MERGED)
         // More than fits in one notification: again now if the budget allows another today, else tomorrow morning.
         val rest = if (sentToday + 1 < budget) now else now.toLocalDate().plusDays(1).atTime(QUIET_UNTIL, 0)
         return Decision(post, if (ready.size > post.size) rest else later)

@@ -40,17 +40,18 @@ class ThinkAgent(private val memory: KeptMemory, private val model: () -> Model)
      * @param question The short message about the item ([app.kept.agent.loop.ThinkAhead.question]), with real names (the
      *     model wrapper hides them). Memory is searched with it before the model thinks, so it names only the item.
      * @param key The item's key, e.g. "todo:31:2026-12-04T09:15", for its session.
+     * @param instruction Who the agent is; Think ahead's own by default ([CONNECT] for Connect the dots).
      * @return The final answer, with names put back, and the tools used.
      * @throws LLMException If the model couldn't answer.
      */
-    suspend fun think(rules: String, question: String, key: String): Answer = memory.use { m ->
+    suspend fun think(rules: String, question: String, key: String, instruction: String = INSTRUCTION): Answer = memory.use { m ->
         val started = System.nanoTime()
         // Learns nothing from the turn; ten matches up front, as Ask's agent.
         val service = RelateMemoryService(m, shareAcrossApps = true, learn = false, searchLimit = AdkMemoryAgent.SEARCH_LIMIT)
         val agent = LlmAgent(
             name = AGENT,
             model = AdkMemoryAgent.Limited(model()),
-            instruction = service.agentInstruction(INSTRUCTION + "\n\n" + rules),
+            instruction = service.agentInstruction(instruction + "\n\n" + rules),
             tools = listOf(PreloadMemoryTool()) + service.tools(includeSummary = false),
         )
         var reply = ""
@@ -73,9 +74,14 @@ class ThinkAgent(private val memory: KeptMemory, private val model: () -> Model)
         Answer(reply, tools)
     }
 
-    private companion object {
-        const val AGENT = "think_ahead"
-        const val INSTRUCTION = "You are Kept, a private assistant looking ahead for one person. Their memory (notes, " +
+    companion object {
+        private const val AGENT = "think_ahead"
+        /** Connect the dots' agent: a friend who knows the user through small pieces, searching memory for links. */
+        const val CONNECT = "You are Kept, a private assistant that gets to know one person gradually, through the small things " +
+            "they write and save. Their memory (notes, documents, calendar, chats) is shown below and can be searched with your " +
+            "tools. Names are hidden as tokens such as [PERSON_1]: write a token exactly as it appears in tool arguments, and " +
+            "never guess the real name."
+        private const val INSTRUCTION = "You are Kept, a private assistant looking ahead for one person. Their memory (notes, " +
             "documents, calendar, chats) is shown below and can be searched with your tools. Before you decide, search memory " +
             "(with all_sessions set to true) for what this kind of thing depends on, e.g. for a trip: passport, visa, " +
             "tickets, bookings; for a medical test: preparation, what they were told; for an event: who is coming, what " +

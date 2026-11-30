@@ -215,6 +215,17 @@ interface LoopDao {
     /** Titles of the reminders Think ahead offered (lower case), so it never thinks about its own suggestions. */
     @Query("SELECT lower(act_title) FROM OutboxMessage WHERE job = 'think' AND act_title IS NOT NULL") suspend fun thinkTitles(): List<String>
 
+    /** A question asked before, with what happened to it. */
+    data class Asked(val title: String, val state: String, val outcome: String?)
+    /** The questions of [job] asked or waiting since [since] (epoch ms), with their state, newest first. */
+    @Query("SELECT title, state, outcome FROM OutboxMessage WHERE job = :job AND created_at >= :since ORDER BY created_at DESC LIMIT 5")
+    suspend fun recentAsked(job: String, since: Long): List<Asked>
+    /** The titles of [job]'s messages asked or waiting since [since] (epoch ms), newest first. */
+    @Query("SELECT title FROM OutboxMessage WHERE job = :job AND created_at >= :since ORDER BY created_at DESC")
+    suspend fun recentQuestions(job: String, since: Long): List<String>
+    /** How many thoughts there were since [since] (epoch ms) whose key starts with [prefix], e.g. "connect:". */
+    @Query("SELECT COUNT(*) FROM Thought WHERE `key` LIKE :prefix || '%' AND at >= :since") suspend fun thoughtsSince(prefix: String, since: Long): Int
+
     @Insert suspend fun log(r: LoopRun)
     @Query("SELECT * FROM LoopRun ORDER BY at DESC, id DESC LIMIT :n") suspend fun runs(n: Int): List<LoopRun>
     @Query("DELETE FROM LoopRun WHERE at < :before") suspend fun pruneRuns(before: Long)

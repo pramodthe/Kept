@@ -41,6 +41,7 @@
 | 19 | Think ahead's model | **Gemini 4 Hydrogen** (`think_model` in Remote Config): fast, cheap, no billing needed; one request per new item. Gemini 4 Neon is for later, deeper jobs (the weekly review). | Checked: Firebase AI Logic lists both; Neon needs billing. |
 | 20 | Think ahead and the context graph | **Think with memory at hand.** A small ADK agent (`ThinkAgent`): memory preloaded for the item, up to 3 rounds of memory searches the model chooses, no learning or saving. It goes through the same privacy wrapper as Ask's agent, with its health filter off (decision 18). A plain request with the item alone is the fallback. | The user's point: a detail in memory (a passport's expiry) can matter more than the item itself. Checked on the phone: with memory, it asked about the passport; without, about check-in. |
 | 21 | The evening look-ahead | **Google Search grounding, once a day at 18:00, for tomorrow's plans.** Place names and the home town stay readable (the search needs them); people and organisations stay hidden. A finding's notification uses Kept's own words; the grounded answer opens in Ask **with its sources and Google's Search suggestions**, which Google requires for grounded results. | The user's rain example: notify without being asked. |
+| 22 | Connect the dots | **Each new note is connected with memory by the same agent; two or more pieces from different days may become one yes-or-no question, and the answer is kept as a note.** No new store: memory learns the answer the way it learns any note. At most 12 notes a day; one question at a time, on its own notification. | The user's second-brain example: a business idea, an article on AI startups and unhappiness at work, on three days, become "Are you considering starting your own AI company?" |
 
 ### Pending (the user's call)
 
@@ -436,10 +437,26 @@ THINK event ──▶ seal (names → tokens) ──▶ ledger ──▶ Gemini 
   - A token memory stored as a place, `[PLACE_13]`, made the leak check stop every request. Hiding and checking now skip Kept's own tokens, and a token-shaped string is never a name.
   - With those fixed, memory showed Gemini the passport (valid until 2034), and it correctly asked nothing about it.
 - **Not yet:**
-  - answers to the question becoming memory;
+  - answers to Think ahead's question becoming memory (Connect the dots does this, §3.10);
   - Google Maps grounding (travel times);
   - choosing a different look-ahead hour;
   - stopping memory learning from storing an unrestored token as an entity (the hide list now ignores such entries).
+
+### 3.10 Connect the dots: a few pieces, put together (R40)
+
+The idea (the user's): a second brain doesn't need to record a whole life. It needs to remember small pieces, connect them into the bigger picture, and ask when something is missing, the way a friend gets to know you through occasional conversations.
+
+- **When:** each note that is ready (written, saved or edited; not a document, not Kept's own answer notes), with Think ahead on. The note offers a CONNECT event to the loop (§3.8).
+- **How:** `LoopRunner.connect` runs `ThinkAgent` with its own instruction (`ThinkAgent.CONNECT`) and `ThinkAhead.connectRules`. The agent sees what memory preloads for the note and searches memory (all sessions) for other pieces from other days. It answers JSON: say or not, one question, the pieces (each with its day), why.
+- **Checks in code:** fewer than two pieces, or pieces all from one day, are not a connection (`parseConnect`); a token that wasn't sent drops the question; the same question isn't queued twice in 14 days.
+- **One at a time:** the agent is shown its recent questions with their state (waiting, yes, no, put off). A sharper guess replaces the one still waiting. A Connect question is posted on its own notification (Pacing), so **Yes**, **No** and **Not now** fit. It expires after a week, and it's dropped if its note is deleted.
+- **The answer becomes memory:** Yes or No adds a note, *"Kept asked me on 30 November 2026: “…” I said yes."*, which memory learns like any other. It counts as acting on the check-in (the budget, decision 16).
+- **Limits:** at most 12 notes connected a day (`Loop.CONNECT_PER_DAY`, counted by thoughts, not skips). Never about health, sexuality, religion, politics or other people's private lives (the instruction). Documents aren't connected yet; their dated items go to Think ahead.
+- **Tested on the reference phone (2026-11-30):** three notes, backdated to Monday, Wednesday and Friday, added one by one.
+  - After the first, it linked the business wish with a freelance contract from May.
+  - After the third, it asked *"Since you're unhappy with your job, are you thinking of turning your freelance work into a startup or starting something new?"*, naming all three days.
+  - Yes saved the answer note; Ask then answered *"What am I planning to do about my work?"* from it.
+  - The first run showed the need for the waiting question to be refined: the later notes said "nothing to ask" because a question was already waiting. Showing the agent its waiting question fixed it.
 
 ## 4. Android constraints
 

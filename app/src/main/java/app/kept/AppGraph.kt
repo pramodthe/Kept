@@ -168,6 +168,9 @@ class AppGraph private constructor(val context: Context) {
             noteToMemory(note.id)
             // Check-ins: a new or changed note may hold an appointment or a prescription (agent-v2.md §3.8).
             app.kept.agent.loop.Loop.offer(context, "note", "ready:${note.id}:${note.text.hashCode()}", app.kept.agent.loop.Loop.PLAN)
+            // Connect the dots: does this new piece connect with earlier ones? (Only with Think ahead on.)
+            if (app.kept.agent.loop.Loop.thinkEnabled(context))
+                app.kept.agent.loop.Loop.offer(context, "note", "connect:${note.id}:${note.text.hashCode()}", app.kept.agent.loop.Loop.CONNECT, "${note.id}")
         }
         scope.launch {
             // Memory's sources: move from the first design once, then bring every source up to date and learn.

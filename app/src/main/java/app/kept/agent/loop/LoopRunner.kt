@@ -68,6 +68,7 @@ class LoopRunner(private val graph: AppGraph) {
         Loop.FIRE -> fire(e.payload)
         Loop.REPLY -> reply(e.payload)
         Loop.THINK -> think(e.payload)
+        Loop.CONNECT -> connect(e.payload.toLongOrNull() ?: -1L)
         Loop.LOOK -> look(e.payload.takeIf { it.isNotBlank() && it != Loop.LOOKAHEAD }?.let { runCatching { LocalDate.parse(it) }.getOrNull() })
         Loop.DISPATCH -> "Looked at what waits to be shown"
         else -> "Unknown kind ${e.kind}: skipped"
@@ -254,6 +255,54 @@ class LoopRunner(private val graph: AppGraph) {
     }
 
     /**
+     * Connect the dots (agent-v2.md §3.10): looks in memory for earlier pieces that connect with the new note [noteId]
+     * and, if two or more from different days add up to something unsaid, queues one gentle question naming each piece
+     * and its date, with Yes and No. Most notes connect to nothing; then nothing is said.
+     *
+     * Needs memory (the agent with the context graph); without it, nothing is asked. At most [Loop.CONNECT_PER_DAY]
+     * notes a day; a document, a note in the trash and Kept's own answer notes are skipped.
+     *
+     * @return What happened, for the log. Throws (to be retried) while offline.
+     */
+    private suspend fun connect(noteId: Long): String {
+        if (!Loop.thinkEnabled(context)) return "Think ahead is off: skipped"
+        val note = graph.db.notes().get(noteId) ?: return "Nothing to connect: the note is gone"
+        if (note.trashedAt != null || note.kind == app.kept.core.data.Note.Kind.DOCUMENT || note.text.isBlank() ||
+            note.text.startsWith(ThinkAhead.ANSWER_MARK)) return "Nothing to connect: not a note to think about"
+        val key = "connect:${note.id}:${note.text.hashCode()}"
+        if (key in dao.thoughtKeys()) return "Already connected this note"
+        if (dao.thoughtsSince("connect:", Loop.startOfToday()) >= Loop.CONNECT_PER_DAY) return "Not today: ${Loop.CONNECT_PER_DAY} notes connected already"
+        if (!app.kept.core.ai.Online.now(context)) throw IllegalStateException("offline")
+        val now = LocalDateTime.now()
+        val written = LocalDateTime.ofInstant(Instant.ofEpochMilli(note.createdAt), ZoneId.systemDefault())
+            .let { w -> runCatching { LocalDate.parse(note.noteDate).atTime(w.toLocalTime()) }.getOrDefault(w) }
+        val answer = runCatching {
+            graph.thinkAgent.think(ThinkAhead.connectRules(), ThinkAhead.connectQuestion(note.text, written, now,
+                dao.recentAsked(Loop.CONNECT, Loop.ms(now.minusDays(14))).map { a -> "“${a.title}” (" + when {
+                    a.state == "queued" -> "still waiting"; a.outcome == Loop.YES -> "they said yes"; a.outcome == Loop.NO -> "they said no"
+                    a.outcome == Loop.LATER -> "they put it off"; else -> "shown, not answered" } + ")" }), key,
+                instruction = app.kept.memory.adk.ThinkAgent.CONNECT)
+        }.onFailure { Loop.log("connect failed: ${it.javaClass.simpleName}") }.getOrNull()
+            ?: return "Couldn't look in memory just now; nothing asked"
+        val used = graph.policy.current.thinkModelName + ", with memory (" +
+            (if (answer.tools.isEmpty()) "no searches" else answer.tools.size.let { "$it search${if (it == 1) "" else "es"}" }) + ")"
+        val insight = ThinkAhead.parseConnect(answer.text)
+        dao.thought(Thought(key, System.currentTimeMillis(), insight.say, used, insight.question.takeIf { insight.say }))
+        val about = note.text.trim().take(50)
+        if (!insight.say) return "Connected “$about”: nothing to ask · $used"
+        if (ThinkAhead.unknownTokens(insight.question + " " + insight.pieces.joinToString(" ") { it.what }, "").isNotEmpty())
+            return "Connected “$about”: the answer named something that wasn't sent, so Kept said nothing · $used"
+        if (insight.question in dao.recentQuestions(Loop.CONNECT, Loop.ms(now.minusDays(14)))) return "Connected “$about”: already asked that · $used"
+        // A better guess replaces the one still waiting: one Connect the dots question at a time.
+        dao.deleteQueuedJobs(listOf(Loop.CONNECT))
+        dao.queue(OutboxMessage(key = "connect:${note.id}", job = Loop.CONNECT, title = insight.question,
+            text = insight.pieces.joinToString("\n") { "• ${it.`when`}: ${it.what}" },
+            why = "Kept connected things you told it, by itself ($used, names hidden). Yes or No is kept as a note.",
+            createdAt = System.currentTimeMillis(), itemAt = Loop.ms(now.plusDays(7))))
+        return "Connected “$about”: asked “${insight.question}” · $used"
+    }
+
+    /**
      * Think ahead without memory: one sealed request with the item alone, recorded in the ledger. Uses the policy's
      * think model, or Kept's usual cloud model if this project can't use it.
      *
@@ -331,9 +380,16 @@ class LoopRunner(private val graph: AppGraph) {
         val at = System.currentTimeMillis()
         val recorded = ids.filter { dao.outcome(it, outcome, at) > 0 }
         if (recorded.isEmpty()) return "Answer already recorded"
-        Loop.answered(context, outcome)
+        // Yes or No to Connect the dots is acting on it; the answer becomes a note, so memory learns it.
+        Loop.answered(context, if (outcome == Loop.YES || outcome == Loop.NO) Loop.ACTED else outcome)
+        if (outcome == Loop.YES || outcome == Loop.NO) for (id in recorded) {
+            val m = dao.message(id)?.takeIf { it.job == Loop.CONNECT } ?: continue
+            val today = LocalDate.now()
+            graph.notes.addText(ThinkAhead.answerNote(m.title, outcome == Loop.YES, today), today)
+        }
         val titles = recorded.mapNotNull { dao.message(it)?.title }.joinToString(" · ").ifBlank { "a message" }
-        return "You ${when (outcome) { Loop.ACTED -> "opened"; Loop.LATER -> "put off"; else -> "dismissed" }}: $titles" +
+        return "You ${when (outcome) { Loop.ACTED -> "opened"; Loop.LATER -> "put off"; Loop.YES -> "said yes to"; Loop.NO -> "said no to"
+            else -> "dismissed" }}: $titles" +
             " · ${Loop.budget(context).budget} a day now"
     }
 
@@ -343,7 +399,13 @@ class LoopRunner(private val graph: AppGraph) {
      * next check-in, or Kept coming on screen, tries again.
      */
     private suspend fun dispatch() {
-        val queued = dao.queued()
+        val waiting = dao.queued()
+        if (waiting.isEmpty()) return
+        // A Connect the dots question whose note was deleted is dropped, so it never quotes a note that's gone.
+        val deleted = waiting.filter { q -> q.job == Loop.CONNECT &&
+            graph.db.notes().get(q.key.substringAfter(':').toLongOrNull() ?: -1L)?.takeIf { it.trashedAt == null } == null }
+        if (deleted.isNotEmpty()) { dao.deleteQueued(deleted.map { it.id }); log("Dropped a question: its note was deleted") }
+        val queued = waiting - deleted.toSet()
         if (queued.isEmpty()) return
         val items = items() ?: return
         val now = LocalDateTime.now()

@@ -3,7 +3,7 @@
 > **Kept — Remembers for you. Tells no one.**
 >
 > Spec set: **requirements.md** (what & why) · [design.md](design.md) (how) · [agent-v2.md](agent-v2.md) (how, for R32–R39)
-> Version 0.11 · 2026-11-30 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15 · v0.10: **always-on loop** R38, B15.7–B15.8 · v0.11: **think ahead** R39) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
+> Version 0.12 · 2026-11-30 (v0.5: **context graph** R25–R26, B10 · v0.6: **second brain**, R27–R28, B11 · v0.7: **context-graph agent** R29 · v0.8: **generative UI via A2UI** R30 and **device actions** R31, B13 · v0.9: **agent v2**: ADK runtime, context graph from data, durable jobs, autonomy levels, health and safety watches, decision traces, R32–R37, B15 · v0.10: **always-on loop** R38, B15.7–B15.8 · v0.11: **think ahead** R39 · v0.12: **connect the dots** R40) · Target: #BuildHybridAI 2026 (Devpost), deadline **Nov 30, 2026, 2:00 PM PT** (internal: Nov 29)
 > Platform: Android · Reference device: realme GT 7 Pro (Snapdragon 8 Elite; on the Gemini Nano 4 device list)
 
 ---
@@ -576,6 +576,18 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 7. THE model SHALL see what memory knows about the item, and MAY search memory before deciding; it SHALL NOT save or learn anything (decision 20).
 8. WHERE Think ahead is on, THE system SHALL look ahead once each evening at tomorrow's plans with Google Search grounding. It SHALL send place names (so the search works) but SHALL hide names of people and organisations. A finding SHALL be shown in Ask with its sources and Google's Search suggestions, never as grounded text in a notification (decision 21).
 9. WHERE Think ahead is on and the phone is online, WHEN the user asks in Ask what to sort out before a plan ("…before my flight to Lisbon?"), THE system SHALL answer with Think ahead's agent and memory about the plan the question names; WHEN they ask what to know about tomorrow, THE system SHALL run the look-ahead then and show a finding with its sources and Search suggestions. Otherwise the question goes to Ask's usual route.
+
+### Requirement 40 — Connect the dots: a few pieces, put together (v2)
+
+**User story:** As a user, I want Kept to connect small things I tell it on different days and ask me about what they suggest, so it gets to know me through occasional notes rather than by watching everything.
+
+1. WHERE Think ahead is on, WHEN a note is written, saved or edited, THE system SHALL let the model search memory for earlier pieces that connect with it, and decide by itself whether to ask anything.
+2. A question SHALL rest on at least two pieces from different days, each named with its day; otherwise THE system SHALL say nothing.
+3. THE question SHALL ask, not assert, and SHALL NOT guess about health, sexuality, religion, politics or other people's private lives.
+4. THE system SHALL keep at most one Connect question waiting; a sharper guess SHALL replace it. THE same question SHALL NOT be asked twice in 14 days. A question SHALL be dropped after a week, or when its note is deleted.
+5. A Connect question SHALL be posted on its own notification, with Yes, No and Not now, through the outbox (R38.5).
+6. WHEN the user answers Yes or No, THE system SHALL keep the question and answer as a note, so memory learns it; that note SHALL NOT itself be connected.
+7. Every request SHALL be sealed (names as tokens) and recorded in the ledger (R39.4, R39.5); at most 12 notes SHALL be connected a day.
 
 ### Requirement 23 — Quality and performance benchmarks (P0)
 

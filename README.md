@@ -36,6 +36,15 @@ Every evening at 18:00 it also **looks ahead at tomorrow** with **Google Search 
 
 The principle: **noticing is the AI's to do on its own; acting needs your tap.** The question comes as a check-in, so it follows the same quiet hours and daily budget, and it is dropped if the reminder is done first. Each request is in *What left this phone*.
 
+**Connect the dots.** A second brain doesn't need to watch your whole life. It needs to remember the small things you tell it, connect them, and ask when something is missing. Each time you write or save a note, the same agent searches memory for earlier pieces that connect with it. Usually it says nothing. When two or more pieces from different days add up to something you haven't said, it asks one gentle question. On the reference phone, three notes on three days gave:
+
+> *"Since you're unhappy with your job, are you thinking of turning your freelance work into a startup or starting something new?"*
+> • Monday 23 November: you said you really want to start your own business
+> • Wednesday 25 November: you saved an article about how startups are being built
+> • Friday 27 November: you said you're unhappy with your current job
+
+It is a guess, so it asks, with **Yes** and **No** on the notification. Your answer is kept as a note, so memory learns it: asked afterwards *"What am I planning to do about my work?"*, Kept answered from it. A new piece that sharpens a question still waiting replaces it; one you already answered isn't asked again. It never guesses about health, sexuality, religion, politics or other people's private lives, looks at no more than 12 notes a day, and runs only with Think ahead on.
+
 Kept also **controls the phone** when you talk to it: "turn on the flashlight", "set an alarm for 6:30", "what's on my calendar tomorrow?", "text Daniel I'm running late". A router on the phone sends each message to the right agent: device, memory, notes and to-dos, **health**, or general questions.
 
 It also keeps a **private health log**: snap a meal and Gemini estimates its calories and nutrition; steps and active calories come from Health Connect; your profile, goals and history stay on the phone.
