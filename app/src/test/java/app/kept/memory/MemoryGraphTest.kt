@@ -45,8 +45,14 @@ class MemoryGraphTest {
 
     @Test fun factsReadAsSentences() {
         assertEquals("Priya knows you", g.sentence(g.fact("f1")!!))
-        assertEquals("You live at Hove", g.sentence(g.fact("f3")!!))
-        assertEquals("You live at Brighton", g.sentence(g.fact("f4")!!))
+        assertEquals("You live in Hove", g.sentence(g.fact("f3")!!))
+        assertEquals("You live in Brighton", g.sentence(g.fact("f4")!!))
+        val family = MemoryGraph.parse(Json.parseToJsonElement("""
+            {"entities": [{"id": "u", "name": "user", "type": "PERSON", "aliases": [], "you": true},
+                          {"id": "a", "name": "Anna", "type": "PERSON", "aliases": ["sister"], "you": false}],
+             "facts": [{"id": "s", "type": "SIBLING_OF", "source": "a", "target": "u"}]}
+        """).jsonObject)
+        assertEquals("Anna is your sibling", family.sentence(family.facts.single()))
     }
 
     @Test fun peopleAreFoundInTheOrderNamedAndOnce() {

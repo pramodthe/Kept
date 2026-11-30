@@ -54,6 +54,28 @@ object DebugHooks {
                 android.util.Log.i("KeptDebug", "graph exported: ${html.length} + ${data.length} chars")
             }
         }
+        // --ez wipe_for_test true: memory stops reading the calendar and contacts, then Settings' Delete everything runs
+        // (memory, chat, notes, ledger, check-ins). For testing memory from scratch. Restart Kept afterwards.
+        if (intent.getBooleanExtra("wipe_for_test", false)) {
+            intent.removeExtra("wipe_for_test")
+            graph.scope.launch {
+                app.kept.memory.MemoryPrefs.setCalendar(activity, false)
+                app.kept.memory.MemoryPrefs.setContacts(activity, false)
+                runCatching { app.kept.settings.deleteEverything(activity.applicationContext, graph) }
+                    .onSuccess { android.util.Log.i("KeptDebug", "wipe_for_test: everything deleted; calendar and contacts off") }
+                    .onFailure { android.util.Log.w("KeptDebug", "wipe_for_test failed", it) }
+            }
+        }
+        // --ez memory_inspect true: what the real memory holds, read only (see ShortTermCheck.inspect); tag KeptSTM.
+        if (intent.getBooleanExtra("memory_inspect", false)) {
+            intent.removeExtra("memory_inspect")
+            graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.kept.memory.ShortTermCheck.inspect(graph) }.onFailure { android.util.Log.w("KeptSTM", "inspect failed", it) } }
+        }
+        // --ez stm_check true: short-term memory checked in a scratch file (see ShortTermCheck); tag KeptSTM.
+        if (intent.getBooleanExtra("stm_check", false)) {
+            intent.removeExtra("stm_check")
+            graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) { app.kept.memory.ShortTermCheck.run(graph) }
+        }
         // --es forget_source <id>: memory forgets one source and what was learned only from it (e.g. a "said-…" chat message).
         intent.getStringExtra("forget_source")?.let { id ->
             intent.removeExtra("forget_source")

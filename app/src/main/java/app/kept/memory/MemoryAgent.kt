@@ -33,6 +33,8 @@ class MemoryAgent(
     private val phone: KeptChatModel,
     private val names: KeptChatModel,
     private val healthSessions: suspend () -> List<String>,
+    /** The memory session the chat writes to now (see MemoryPrefs.chatSession). */
+    private val session: () -> String = { KeptMemory.CHAT },
     private val inCloud: () -> Boolean,
 ) : AskAgent {
     /**
@@ -106,27 +108,47 @@ class MemoryAgent(
             .messages.take(PRIVATE_CHECK).any { it.sessionId in health }
     }.onFailure { Log.w(KeptMemory.TAG, "couldn't check for health matches", it) }.getOrDefault(false)
 
-    private suspend fun inTheCloud(question: String): AskAgent.Reply {
+    /**
+     * Something the user told Kept in the chat ("My sister Anna lives in Melbourne"): Kept replies, the turn is saved in
+     * the chat session, and memory learns from that chat message, so each fact links to the message that stated it.
+     * About health, it stays on the phone: Gemini Nano replies and learns there.
+     *
+     * @return The reply, with the ids of the facts learned ([AskAgent.Reply.learned]; empty if nothing new).
+     * @throws io.github.pramodthe.relatememory.providers.LLMException If no model could reply.
+     */
+    suspend fun tell(text: String): AskAgent.Reply {
+        val q = text.trim()
+        if (inCloud() && !aboutHealth(q)) {
+            val reply = runCatching { inTheCloud(q, learn = true) }
+                .onFailure { if (it is CancellationException) throw it; Log.w(KeptMemory.TAG, "cloud agent failed to take what was told; the phone learns it", it) }
+                .getOrNull()
+            if (reply != null) return reply
+            dropUnanswered(q)
+        }
+        return run(q, phone, tools = false, learn = true)
+    }
+
+    private suspend fun inTheCloud(question: String, learn: Boolean = false): AskAgent.Reply {
         // Before anything is saved or sent: what came from health sources is known, and the phone has checked the names.
         val health = runCatching { memory.use { m -> HealthGuard.load(m, healthSessions()) } }
             .onFailure { Log.w(KeptMemory.TAG, "couldn't read the health notes; leaving out health words only", it) }
             .getOrDefault(HealthGuard.WORDS_ONLY)
         names.checkNames(question)
-        return cloud.ask(question, health)
+        return cloud.ask(question, health, session(), learn)
     }
 
-    private suspend fun run(question: String, llm: KeptChatModel, tools: Boolean): AskAgent.Reply = memory.use { m ->
+    private suspend fun run(question: String, llm: KeptChatModel, tools: Boolean, learn: Boolean = false): AskAgent.Reply = memory.use { m ->
         val started = System.nanoTime()
-        // Facts are learned from notes, not from chat turns, so the agent does not write long-term memory itself.
-        val turn = Agent(m.client, llm, userId = KeptMemory.USER, useTools = tools, writeMemory = false)
-            .handleTurn(KeptMemory.CHAT, question)
+        // [learn]: the user told Kept something, so the agent writes long-term memory from this turn; a question doesn't.
+        val turn = Agent(m.client, llm, userId = KeptMemory.USER, useTools = tools, writeMemory = learn)
+            .handleTurn(session(), question)
         val seconds = (System.nanoTime() - started) / 1e9
-        val saved = m.client.shortTerm.getLast(KeptMemory.USER, KeptMemory.CHAT, 2)
+        val saved = m.client.shortTerm.getLast(KeptMemory.USER, session(), 2)
             .filter { (it.role == "user" && it.content == question) || (it.role == "assistant" && it.content == turn.reply) }
         Log.i(KeptMemory.TAG, "agent (${if (tools) "cloud" else "phone"}, %.1f s): ${turn.toolCalls.size} tool call(s)".format(seconds) +
             turn.toolCalls.joinToString("") { "; ${it.name}(${it.arguments.take(60)}) -> ${if (it.found) "found" else "nothing"}" })
         AskAgent.Reply(turn.reply.trim(), turn.traceId, turn.toolCalls.map { ToolUse(it.step, it.name, it.arguments, it.result, it.found) },
-            onPhone = !tools, seconds = seconds, savedIds = saved.map { it.id })
+            onPhone = !tools, seconds = seconds, savedIds = saved.map { it.id }, learned = turn.memoryUpdate?.relations?.mapNotNull { it.id }.orEmpty())
     }
 
     // Removes a turn that found nothing (its question and answer) from the chat: a later turn would read the question as
@@ -139,7 +161,7 @@ class MemoryAgent(
 
     // After a failed turn: removes its question if nothing answered it (the library saves the question first).
     private suspend fun dropUnanswered(question: String) {
-        val last = runCatching { memory.use { m -> m.client.shortTerm.getLast(KeptMemory.USER, KeptMemory.CHAT, 1) } }.getOrNull()
+        val last = runCatching { memory.use { m -> m.client.shortTerm.getLast(KeptMemory.USER, session(), 1) } }.getOrNull()
         last?.lastOrNull()?.takeIf { it.role == "user" && it.content == question }?.let { discard(listOf(it.id)) }
     }
 

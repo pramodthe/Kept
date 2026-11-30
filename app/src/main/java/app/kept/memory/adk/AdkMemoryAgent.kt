@@ -62,13 +62,15 @@ class AdkMemoryAgent(
      * @return The answer, its trace id (for 👍/👎), the tool calls and the ids of the saved messages.
      * @throws LLMException If the model couldn't answer.
      */
-    suspend fun ask(question: String, health: HealthGuard): AskAgent.Reply = memory.use { m ->
+    suspend fun ask(question: String, health: HealthGuard, session: String = KeptMemory.CHAT, learn: Boolean = false): AskAgent.Reply = memory.use { m ->
         val started = System.nanoTime()
         // One memory across apps, so the agent's memory user is Kept's user: the one every source is saved under.
         // A plain question teaches nothing new; learning from it would cost two model calls before the answer shows.
         // Ten matches up front (the library's default is five): most questions are then answered without a tool round.
-        // What the user tells Kept is learned as a source of its own (see ChatViewModel.told), so the turn teaches nothing twice.
-        val service = RelateMemoryService(m, shareAcrossApps = true, learn = false, searchLimit = SEARCH_LIMIT)
+        // [learn]: the user told Kept something, so memory learns from this turn's messages (relate-memory's own flow:
+        // each fact links to the chat message that stated it). A question teaches nothing, and learning would cost two
+        // model calls before the answer shows.
+        val service = RelateMemoryService(m, shareAcrossApps = true, learn = learn, searchLimit = SEARCH_LIMIT)
         check(service.memoryUserId(APP, KeptMemory.USER) == KeptMemory.USER) { "the agent would read another memory user" }
         var remembered: RememberedTurn? = null
         val agent = LlmAgent(
@@ -85,9 +87,9 @@ class AdkMemoryAgent(
         var reply = ""
         InMemoryRunner(agent, appName = APP, memoryService = service).use { runner ->
             // The chat's earlier turns, from memory (ADK's in-memory sessions don't outlive the process).
-            service.openSession(runner.sessionService, APP, KeptMemory.USER, KeptMemory.CHAT, AGENT)
+            service.openSession(runner.sessionService, APP, KeptMemory.USER, session, AGENT)
             runner.runAsync(
-                userId = KeptMemory.USER, sessionId = KeptMemory.CHAT,
+                userId = KeptMemory.USER, sessionId = session,
                 newMessage = Content(role = "user", parts = listOf(Part(text = question))),
                 // Memory's tools keep per-call state, so a round's calls run one after another.
                 runConfig = RunConfig(maxLlmCalls = MAX_ROUNDS + 2, toolExecutionMode = ToolExecutionMode.SEQUENTIAL),
@@ -104,7 +106,8 @@ class AdkMemoryAgent(
             "; learned ${turn?.saved?.update?.relations?.size ?: 0} fact(s)")
         // The chat shows plain text: Markdown's bold and headings would show as "**" and "#".
         AskAgent.Reply(plain(reply), turn?.traceId, turn?.calls.orEmpty().map { ToolUse(it.step, it.name, it.arguments, it.result, it.found) },
-            onPhone = false, seconds = seconds, savedIds = turn?.saved?.messages?.map { it.id }.orEmpty())
+            onPhone = false, seconds = seconds, savedIds = turn?.saved?.messages?.map { it.id }.orEmpty(),
+            learned = turn?.saved?.update?.relations?.mapNotNull { it.id }.orEmpty())
     }
 
     /**

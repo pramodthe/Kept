@@ -37,7 +37,9 @@ interface AskAgent {
      * @property savedIds The question and answer as saved in memory's chat.
      */
     data class Reply(val text: String, val traceId: String?, val calls: List<ToolUse>, val onPhone: Boolean, val seconds: Double,
-                     val savedIds: List<String> = emptyList())
+                     val savedIds: List<String> = emptyList(),
+                     /** The facts memory learned from this turn (their ids); empty for a question, which teaches nothing. */
+                     val learned: List<String> = emptyList())
 
     /** Answers [question] from memory. */
     suspend fun ask(question: String): Reply

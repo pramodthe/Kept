@@ -117,7 +117,7 @@ class AppGraph private constructor(val context: Context) {
             scope = { cloudScope() }, guard = app.kept.memory.HealthGuard.NONE, feature = "think_ahead")
     }
     val memoryAgent = app.kept.memory.MemoryAgent(memory, cloud = adkMemoryAgent, phone = phoneAgentModel, names = memoryModel,
-        healthSessions = { sources.healthSessions() }) { memoryInCloud() }
+        healthSessions = { sources.healthSessions() }, session = { app.kept.memory.MemoryPrefs.chatSession(context) }) { memoryInCloud() }
 
     /**
      * Returns true if memory may use cloud Gemini now: the cloud is set up, the user chose cloud for memory in

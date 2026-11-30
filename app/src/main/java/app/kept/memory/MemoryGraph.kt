@@ -120,6 +120,12 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>, val prefere
                 return other?.let { "You are called $it" }
             }
         }
+        // Family reads as what they are to the other person: "Anna is your sibling", "Anna is a sibling of Tom".
+        FAMILY[f.type]?.let { role ->
+            val s = nameOf(f.source) ?: return null
+            val t = entity(f.target) ?: return null
+            return if (t.you) "$s is your $role" else if (entity(f.source)?.you == true) "You are a $role of ${display(t)}" else "$s is a $role of ${display(t)}"
+        }
         val source = nameOf(f.source) ?: return null
         val target = entity(f.target)?.let { if (it.you) "you" else display(it) } ?: f.value?.takeIf { it.isNotBlank() } ?: return null
         // A role reads with its article: "You work as an engineer", "You want to be an AI researcher".
@@ -179,6 +185,7 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>, val prefere
 
     companion object {
         private val NOTE = Regex("note-(\\d+)")
+        private val FAMILY = mapOf("SIBLING_OF" to "sibling", "PARENT_OF" to "parent", "PARTNER_OF" to "partner")
 
         /** Returns the graph in relate-memory's graph data [g] ("entities" and "facts"). Unreadable entries are left out. */
         fun parse(g: JsonObject): MemoryGraph {
@@ -208,7 +215,7 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>, val prefere
          * the form for "You" ("You live at"). Unknown types are their own words, e.g. "FRIEND_OF" → "friend of".
          */
         fun verb(type: String, you: Boolean = false): String = when (type.uppercase()) {
-            "RESIDES_AT", "LIVES_IN", "LIVES_AT" -> if (you) "live at" else "lives at"
+            "RESIDES_AT", "LIVES_IN", "LIVES_AT" -> if (you) "live in" else "lives in"
             "WORKS_AT", "EMPLOYED_BY" -> if (you) "work at" else "works at"
             "KNOWS" -> if (you) "know" else "knows"
             "LIKES" -> if (you) "like" else "likes"
@@ -222,7 +229,7 @@ class MemoryGraph(val entities: List<Entity>, val facts: List<Fact>, val prefere
             "WANTS_TO_WORK_AT" -> if (you) "want to work at" else "wants to work at"
             "ALIAS_OF" -> if (you) "are called" else "is also called"
             "PARTICIPATED_IN" -> "took part in"
-            "LOCATED_AT" -> "at"
+            "LOCATED_AT" -> if (you) "are in" else "at"
             "OCCURRED_AT" -> "happened at"
             "HEADQUARTERS_AT" -> "based at"
             "RELATED_TO" -> "linked to"

@@ -74,17 +74,20 @@ object RouterRules {
      * I'm an engineer", "Remember that the spare key is under the blue pot", "I'm allergic to peanuts", "I work at a
      * construction company but my dream is to work for Google". Memory learns it; it is not a note.
      */
-    fun tells(text: String): Boolean = !isNote(text) && (isSave(text) || isAboutMe(text) || isStatement(text) || isPersonal(text))
+    fun tells(text: String): Boolean = !isNote(text) && (isSave(text) || isAboutMe(text) || isStatement(text) || isPersonal(text) ||
+        (!text.trim().endsWith("?") && TASTE.containsMatchIn(DeviceRules.norm(text))))
 
-    // A longer first-person statement that starts like chit-chat ("I am work at the construction company but my dream
-    // is…"): about the user's life, not a passing remark ("I'm tired").
+    // A first-person statement of five words or more that isn't a question or a request ("I'm learning Japanese because
+    // I want to visit Kyoto", "I am work at the construction company…"): about the user's life, for memory to learn
+    // from; memory's extractor decides what in it is worth keeping. A short remark ("I'm tired") is not.
     private fun isPersonal(text: String): Boolean {
-        val raw = text.lowercase().replace('’', '\'').trim()
         val n = DeviceRules.norm(text)
         if (asksOrRequests(text)) return false
-        return n.split(Regex("\\s+")).size >= 6 && FIRST_PERSON.containsMatchIn(n.replace(HELPER_ME, " ")) &&
-            (FACT.containsMatchIn(raw) || PAST.containsMatchIn(raw))
+        return n.split(Regex("\\s+")).size >= 5 && FIRST_PERSON.containsMatchIn(n.replace(HELPER_ME, " "))
     }
+
+    /** What the user likes or can't stand ("I love eating apples", "I hate coriander"): told to memory, never a meal to log. */
+    private val TASTE = Regex("^(?:i|i'?m|i am|i really|i do)\\s+(?:really\\s+|absolutely\\s+|just\\s+)?(?:love|like|enjoy|adore|hate|dislike|prefer|can'?t stand|don'?t like|am (?:a )?fan of)\\b")
 
     /**
      * Needs today's information from the web: weather, news, scores, prices and rates, opening hours, what's on.
@@ -138,6 +141,8 @@ object RouterRules {
         if (isSave(text) || isAboutMe(text)) return Intent.MEMORY
         // "What time is it in San Francisco?": the phone's clock answers, in the general agent.
         if (WorldClock.asks(text)) return Intent.GENERAL
+        // "I love eating apples": a taste, told to memory, before food words would make it a meal to log.
+        if (!raw.endsWith("?") && TASTE.containsMatchIn(DeviceRules.norm(text))) return Intent.MEMORY
         // Food, weight and questions about calories or steps: the health agent answers from the user's own logs.
         val device = DeviceRules.parse(text)
         val health = app.kept.health.HealthRules.parse(text)
