@@ -417,6 +417,9 @@ THINK event ──▶ seal (names → tokens) ──▶ ledger ──▶ Gemini 
   - "Visa", "ONE" and other everyday words had been learned as names;
   - the home town hid as a part of longer names;
   - look-ahead findings were dropped as "gone" by the outbox.
+- **Asked in the chat (R39.9, built 2026-11-30):** `ChatViewModel.prepareFor` and `lookTomorrow`.
+  - They call the loop's `thinkAbout` and `lookAt` directly, so the chat and the loop think the same way.
+  - Ask's general memory agent had answered "…before my flight to Lisbon?" with an unrelated note about a deposit, because it searched only for "flight Lisbon". Through Think ahead it found the passport (4 memory searches).
 - **Reviewed before merging** (PR #38); fixed:
   - **The look-ahead's readable town** had un-hidden any name containing it. Now only places and the town itself are readable. People and organisations stay hidden whole, and `CloudPayload.seal(readable = …)` only stops the town being hidden as a part.
   - **Grounded text** is never logged or saved in the chat, and the stored answer is deleted once shown or once its plan has passed.

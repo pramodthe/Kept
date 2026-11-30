@@ -206,4 +206,37 @@ object ThinkAhead {
         val why = Regex("(?im)^[ \\t]*WHY:[ \\t]*(.+)$").find(t)?.groupValues?.get(1)?.trim().orEmpty()
         return Found(clip(say, 300), clip(why, 300))
     }
+
+    // "…before my flight to Lisbon", "prepare me for the dentist", "what do I need for Friday's dinner".
+    private val BEFORE = Regex("(?i)\\b(?:before|ahead of|prepare me for|get me ready for|ready for|need for|bring for|pack for|sort out for)\\s+" +
+        "(?:my |the |our |this |that )?([^?.!]+)")
+    private val NEED = Regex("(?i)\\b(?:should|need|must|have to|sort|prepare|ready|know|bring|pack|check|remember|anything|forget)\\b")
+    private val TOMORROW = Regex("(?i)\\b(?:anything|what|is there)\\b.*\\b(?:know|should|need|sort|prepare|ready|bring|check|look out|watch out)\\b.*\\btomorrow\\b|\\blook ahead\\b")
+    private val STOP = setOf("the", "and", "for", "with", "my", "our", "this", "that", "trip", "next", "on", "at", "in", "to")
+
+    /**
+     * Returns what a question asks to get ready for, e.g. "flight to Lisbon" for "Is there anything I should sort out
+     * before my flight to Lisbon?"; null if it doesn't ask that (or asks about tomorrow as a whole, see [asksTomorrow]).
+     */
+    fun asksBefore(question: String): String? {
+        if (!NEED.containsMatchIn(question)) return null
+        val what = BEFORE.find(question)?.groupValues?.get(1)?.trim()?.trimEnd('?', '.', '!', ' ') ?: return null
+        return what.takeIf { it.isNotBlank() && !it.equals("tomorrow", ignoreCase = true) && it.length <= 80 }
+    }
+
+    /** Returns true for a question about getting ready for tomorrow, e.g. "Anything I should know before tomorrow?". */
+    fun asksTomorrow(question: String): Boolean = TOMORROW.containsMatchIn(question)
+
+    /**
+     * Returns the item [phrase] names: the one sharing the most words with it (or containing it), soonest first on a
+     * tie; null if none shares a word, e.g. "flight to Lisbon" → the reminder "Flight to Lisbon".
+     */
+    fun match(phrase: String, items: List<Item>): Item? {
+        fun words(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in STOP }.toSet()
+        val want = words(phrase)
+        val p = phrase.lowercase()
+        return items.map { it to (if (it.what.lowercase() in p || p in it.what.lowercase()) 100 else (words(it.what) intersect want).size) }
+            .filter { it.second > 0 }.sortedWith(compareByDescending<Pair<Item, Int>> { it.second }.thenBy { it.first.at ?: LocalDateTime.MAX })
+            .firstOrNull()?.first
+    }
 }

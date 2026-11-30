@@ -575,6 +575,7 @@ Acceptance criteria use EARS form: *WHEN* (event), *WHILE* (state), *IF … THEN
 6. A question SHALL be dropped if its item has passed, or its reminder or appointment is done or gone, before it is posted.
 7. THE model SHALL see what memory knows about the item, and MAY search memory before deciding; it SHALL NOT save or learn anything (decision 20).
 8. WHERE Think ahead is on, THE system SHALL look ahead once each evening at tomorrow's plans with Google Search grounding. It SHALL send place names (so the search works) but SHALL hide names of people and organisations. A finding SHALL be shown in Ask with its sources and Google's Search suggestions, never as grounded text in a notification (decision 21).
+9. WHERE Think ahead is on and the phone is online, WHEN the user asks in Ask what to sort out before a plan ("…before my flight to Lisbon?"), THE system SHALL answer with Think ahead's agent and memory about the plan the question names; WHEN they ask what to know about tomorrow, THE system SHALL run the look-ahead then and show a finding with its sources and Search suggestions. Otherwise the question goes to Ask's usual route.
 
 ### Requirement 23 — Quality and performance benchmarks (P0)
 

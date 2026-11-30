@@ -151,4 +151,19 @@ class ThinkAheadTest {
         assertEquals(LocalDateTime.of(2026, 11, 30, 18, 0), Loop.nextLookAt(LocalDateTime.of(2026, 11, 30, 14, 0)))
         assertEquals(LocalDateTime.of(2027, 3, 29, 18, 0), Loop.nextLookAt(LocalDateTime.of(2027, 3, 28, 18, 1)))
     }
+
+    @Test fun aQuestionInAskFindsThePlanItIsAbout() {
+        assertEquals("flight to Lisbon", ThinkAhead.asksBefore("Is there anything I should sort out before my flight to Lisbon?"))
+        assertEquals("dentist", ThinkAhead.asksBefore("Prepare me for the dentist"))
+        assertNull(ThinkAhead.asksBefore("When is my flight to Lisbon?"))
+        assertNull("tomorrow as a whole is the look-ahead's", ThinkAhead.asksBefore("Anything I should know before tomorrow?"))
+        assertTrue(ThinkAhead.asksTomorrow("Anything I should know before tomorrow?"))
+        assertTrue(ThinkAhead.asksTomorrow("What should I watch out for tomorrow?"))
+        assertFalse(ThinkAhead.asksTomorrow("What's on tomorrow?"))
+        val items = listOf(ThinkAhead.Item("todo:1", "Blood test", LocalDateTime.of(2026, 12, 4, 9, 15), ""),
+            ThinkAhead.Item("todo:2", "Flight to Lisbon", LocalDateTime.of(2026, 12, 12, 7, 0), ""))
+        assertEquals("Flight to Lisbon", ThinkAhead.match("flight to Lisbon", items)?.what)
+        assertEquals("Flight to Lisbon", ThinkAhead.match("Lisbon trip", items)?.what)
+        assertNull(ThinkAhead.match("dentist", items))
+    }
 }
