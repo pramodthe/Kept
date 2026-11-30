@@ -73,6 +73,11 @@ object LoopNotifier {
                 .setStyle(style.setSummaryText("Worked out on this phone")).setContentIntent(open(context, messages.first()))
             messages.filter { it.actLabel != null && it.act != null }.forEach { m -> b.addAction(0, m.actLabel, open(context, m)) }
         }
+        // Connect the dots asks a yes-or-no question; the answer is kept as a note, so memory learns it.
+        if (messages.size == 1 && messages.first().job == Loop.CONNECT) {
+            b.addAction(0, "Yes", answer(context, ids, id, Loop.YES))
+            b.addAction(0, "No", answer(context, ids, id, Loop.NO))
+        }
         b.addAction(0, "Not now", answer(context, ids, id, Loop.LATER))
         NotificationManagerCompat.from(context).notify(TAG, id, b.build())
         return id
@@ -99,10 +104,10 @@ object LoopNotifier {
  */
 class NudgeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val outcome = intent.action?.removePrefix("app.kept.loop.")?.takeIf { it == Loop.LATER || it == Loop.IGNORED } ?: return
+        val outcome = intent.action?.removePrefix("app.kept.loop.")?.takeIf { it in setOf(Loop.LATER, Loop.IGNORED, Loop.YES, Loop.NO) } ?: return
         val ids = intent.getLongArrayExtra("ids")?.takeIf { it.isNotEmpty() } ?: return
         val notification = intent.getIntExtra("notification", 0)
-        if (outcome == Loop.LATER) LoopNotifier.cancel(context, notification)
+        if (outcome != Loop.IGNORED) LoopNotifier.cancel(context, notification)
         val pending = goAsync()
         // A failure here (e.g. a full disk) loses this one answer; it must not crash Kept.
         val onError = CoroutineExceptionHandler { _, t -> Log.w(Loop.TAG, "answer not saved", t) }

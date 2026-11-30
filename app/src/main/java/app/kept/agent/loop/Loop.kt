@@ -40,6 +40,13 @@ object Loop {
     const val DISPATCH = "dispatch"
     /** Think ahead about one new item (agent-v2.md §3.9). */
     const val THINK = "think"
+    /** Connect a new note with what memory holds into one gentle question (agent-v2.md §3.10). */
+    const val CONNECT = "connect"
+    /** Answers to Connect the dots' question; recorded as a note so memory learns them. */
+    const val YES = "yes"
+    const val NO = "no"
+    /** The most notes Connect the dots looks at in a day (each is a few cloud requests). */
+    const val CONNECT_PER_DAY = 12
     /** Look ahead at tomorrow's plans with today's information from Google Search (agent-v2.md §3.9). */
     const val LOOK = "look"
     /** The evening look-ahead's schedule: every day at [LOOK_HOUR] on the phone's clock. */

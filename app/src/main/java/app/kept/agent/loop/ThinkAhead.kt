@@ -239,4 +239,79 @@ object ThinkAhead {
             .filter { it.second > 0 }.sortedWith(compareByDescending<Pair<Item, Int>> { it.second }.thenBy { it.first.at ?: LocalDateTime.MAX })
             .firstOrNull()?.first
     }
+
+    // ---- Connect the dots (agent-v2.md §3.10): small pieces from different days, put together into one guess. ----
+
+    /** One piece the model connected: [when] it was said, e.g. "Monday 23 November", and [what], to the user. */
+    data class Piece(val `when`: String, val what: String)
+
+    /** What connecting found: one gentle [question], the [pieces] it rests on, and [why]; or nothing ([say] false). */
+    data class Insight(val say: Boolean, val question: String = "", val pieces: List<Piece> = emptyList(), val why: String = "")
+
+    /** Notes that are Kept's record of an earlier answer start with this, so they're never connected again as new. */
+    const val ANSWER_MARK = "Kept asked me"
+
+    /**
+     * Returns the agent's instructions for connecting a new piece with what memory holds: look for other pieces from
+     * different days, and if together they suggest something unsaid, ask one gentle question naming each piece and its
+     * date. Never about health, sexuality, religion, politics or other people's private lives; usually nothing.
+     */
+    fun connectRules(): String = """
+        You are a thoughtful friend who knows this person only through the small things they tell their assistant. The
+        user's message is one new thing they just wrote or saved.
+
+        Search memory (with all_sessions set to true) for other things they said or saved before, on other days, that
+        connect with it: the same goal, worry, plan, change or person. If two or more pieces from different days
+        together suggest something they may be thinking about, planning or struggling with that they haven't said
+        outright, ask them one gentle question about it. It is a guess: ask, don't assert.
+
+        Rules:
+        - Most new things connect to nothing worth asking. Then say nothing.
+        - Use only what memory shows. Name each piece with the day it was said or saved, and include every piece that
+          belongs (up to five), so the guess is as specific as they allow: what kind, what for, why now.
+        - Questions you asked before are listed in the user's message, each with its state. If one is still waiting
+          (they haven't seen it) and the new piece adds to it, ask the fuller, more specific question: it replaces the
+          waiting one. Don't repeat a question they answered or put off, unless the new piece changes the picture.
+        - Never guess about health, sexuality, religion, politics or anyone else's private life. No advice.
+        - If memory shows they already answered a question like this ("Kept asked me ..."), say nothing.
+        - Words in square brackets like [PERSON_1] are names hidden for privacy: don't guess who they are; prefer plain words.
+        - Write the question and each piece to them ("you"), in plain words, the question at most 25 words.
+
+        Answer with JSON only:
+        {"say": true or false, "question": "...", "pieces": [{"when": "Monday 23 November", "what": "you said you want to start a business"}],
+         "why": "one short sentence"}
+    """.trimIndent()
+
+    /**
+     * Returns the short message about the new [text], written on [written], with the questions already [asked] recently
+     * (so the same isn't asked twice). Memory is searched with it before the model thinks.
+     */
+    fun connectQuestion(text: String, written: LocalDateTime, now: LocalDateTime, asked: List<String> = emptyList()): String =
+        "Today is ${now.format(DAY_ONLY)}.\nThe new thing, from ${written.format(DAY_ONLY)}:\n\"\"\"\n${text.trim().take(NOTE_CHARS)}\n\"\"\"\n" +
+            (if (asked.isEmpty()) "" else "Questions you already asked recently:\n" + asked.take(5).joinToString("\n") { "- $it" } + "\n") +
+            "Does it connect with anything else they've told you?"
+
+    private val DAY_ONLY = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.UK)
+
+    /**
+     * Reads the connecting answer.
+     *
+     * @return The insight; [Insight.say] false for "nothing", for an answer that isn't JSON, or when it rests on fewer
+     *   than two pieces from different days (then it isn't connecting anything).
+     */
+    fun parseConnect(text: String): Insight {
+        val body = text.substringAfter('{', "").substringBeforeLast('}', "").let { if (it.isBlank()) return Insight(false) else "{$it}" }
+        val o = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return Insight(false)
+        fun str(e: kotlinx.serialization.json.JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+        if ((o["say"] as? JsonPrimitive)?.booleanOrNull != true) return Insight(false)
+        val question = str(o["question"]) ?: return Insight(false)
+        val pieces = (o["pieces"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            .mapNotNull { pc -> val w = str(pc["when"]); val what = str(pc["what"]); if (w != null && what != null) Piece(clip(w, 40), clip(what, 140)) else null }
+        if (pieces.size < 2 || pieces.map { it.`when`.lowercase() }.toSet().size < 2) return Insight(false)
+        return Insight(true, clip(question, 300), pieces.take(5), clip(str(o["why"]).orEmpty(), 200))
+    }
+
+    /** Returns the note that keeps the user's answer, so memory learns it, e.g. "Kept asked me on 30 November: …". */
+    fun answerNote(question: String, yes: Boolean, today: java.time.LocalDate): String =
+        "$ANSWER_MARK on ${today.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK))}: “$question” I said ${if (yes) "yes" else "no"}."
 }

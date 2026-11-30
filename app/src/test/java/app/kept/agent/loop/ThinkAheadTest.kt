@@ -166,4 +166,25 @@ class ThinkAheadTest {
         assertEquals("Flight to Lisbon", ThinkAhead.match("Lisbon trip", items)?.what)
         assertNull(ThinkAhead.match("dentist", items))
     }
+
+    @Test fun connectingNeedsPiecesFromDifferentDays() {
+        val good = ThinkAhead.parseConnect("""{"say": true, "question": "Are you considering starting your own AI company?",
+            "pieces": [{"when": "Monday 23 November", "what": "you said you want to start a business"},
+                       {"when": "Wednesday 25 November", "what": "you saved an article about AI startups"},
+                       {"when": "Friday 27 November", "what": "you said you're unhappy in your job"}], "why": "Three things point the same way."}""")
+        assertTrue(good.say); assertEquals(3, good.pieces.size); assertEquals("Are you considering starting your own AI company?", good.question)
+        val one = ThinkAhead.parseConnect("""{"say": true, "question": "Starting something?", "pieces": [{"when": "Monday", "what": "a business"}]}""")
+        assertFalse("one piece connects nothing", one.say)
+        val sameDay = ThinkAhead.parseConnect("""{"say": true, "question": "?", "pieces": [{"when": "Monday", "what": "a"}, {"when": "monday", "what": "b"}]}""")
+        assertFalse("pieces from one day aren't a pattern", sameDay.say)
+        assertFalse(ThinkAhead.parseConnect("""{"say": false}""").say)
+        assertFalse(ThinkAhead.parseConnect("Nothing connects.").say)
+    }
+
+    @Test fun theAnswerIsKeptAsANoteMemoryCanLearn() {
+        assertEquals("Kept asked me on 30 November 2026: “Are you considering starting your own AI company?” I said yes.",
+            ThinkAhead.answerNote("Are you considering starting your own AI company?", true, java.time.LocalDate.of(2026, 11, 30)))
+        assertTrue(ThinkAhead.connectQuestion("Unhappy at work again.", LocalDateTime.of(2026, 11, 27, 18, 0), now)
+            .contains("The new thing, from Friday 27 November 2026"))
+    }
 }
